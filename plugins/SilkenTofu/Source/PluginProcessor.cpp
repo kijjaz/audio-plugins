@@ -10,8 +10,10 @@ SilkenTofuAudioProcessor::SilkenTofuAudioProcessor()
 {
     for (size_t i = 0; i < 4; ++i)
     {
-        oversamplers_[i] = std::make_unique<juce::dsp::Oversampling<float>>(
-            2, i, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true);
+        oversamplersIIR_[i] = std::make_unique<juce::dsp::Oversampling<float>>(
+            2, i, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
+        oversamplersFIR_[i] = std::make_unique<juce::dsp::Oversampling<float>>(
+            2, i, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
     }
     smStereoLink_.reset(80.0);
     applyPreset(0);
@@ -33,7 +35,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SilkenTofuAudioProcessor::cr
 
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{"gainDb" + suffix, 1}, namePrefix + "Makeup Gain",
-            juce::NormalisableRange<float>(-12.0f, 24.0f, 0.1f), 1.5f,
+            juce::NormalisableRange<float>(-12.0f, 24.0f, 0.1f), 1.6f,
             juce::AudioParameterFloatAttributes().withLabel("dB")));
 
         params.push_back(std::make_unique<juce::AudioParameterChoice>(
@@ -126,10 +128,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout SilkenTofuAudioProcessor::cr
     // Bank 1: Independent SIDE Channel Parameters (for Mid/Side Mastering & Sculpting)
     addChannelBank("_side", "Side ");
 
-    // Global Oversampling, Stereo Link, Routing Mode, VU Meter Mode, M/S Solo & Soft Bypass
+    // Global Oversampling (Min-Phase IIR & Linear-Phase FIR), Offline 8x Render, Stereo Link, Routing, VU Mode, M/S Solo & Soft Bypass
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"oversampling", 1}, "Oversampling",
-        juce::StringArray{"1x (Off)", "2x Polyphase", "4x Polyphase", "8x Polyphase"}, 2));
+        juce::StringArray{
+            "1x (Off)",
+            "2x Min-Phase IIR",
+            "4x Min-Phase IIR",
+            "8x Min-Phase IIR",
+            "2x Linear-Phase FIR",
+            "4x Linear-Phase FIR",
+            "8x Linear-Phase FIR"
+        }, 2));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID{"offline8x", 1}, "Auto 8x Offline Bounce", true));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"stereoLink", 1}, "Stereo / M-S Link",
@@ -351,6 +364,65 @@ SilkenTofuDSP::Parameters SilkenTofuAudioProcessor::readChannelParameters(int ch
     return p;
 }
 
+juce::dsp::Oversampling<float>& SilkenTofuAudioProcessor::resolveActiveOversampler(int& outStageIdx, bool& outLinearPhase) noexcept
+{
+    const int osMenu = std::clamp(static_cast<int>(apvts_.getRawParameterValue("oversampling")->load()), 0, 6);
+    if (osMenu == 0)
+    {
+        outLinearPhase = false;
+        outStageIdx    = 0;
+    }
+    else if (osMenu <= 3)
+    {
+        outLinearPhase = false;
+        outStageIdx    = osMenu;
+    }
+    else
+    {
+        outLinearPhase = true;
+        outStageIdx    = osMenu - 3;
+    }
+
+    const bool autoOffline8x = apvts_.getRawParameterValue("offline8x")->load() > 0.5f;
+    if (autoOffline8x && isNonRealtime())
+        outStageIdx = 3; // Automatic 8x upgrade on offline DAW bounce/freeze (preserves Min-IIR vs Lin-FIR phase topology)
+
+    activeOsFactor_.store(1 << outStageIdx, std::memory_order_relaxed);
+    activeOsLinearPhase_.store(outLinearPhase, std::memory_order_relaxed);
+
+    auto& bank = outLinearPhase ? oversamplersFIR_ : oversamplersIIR_;
+    return *bank[static_cast<size_t>(outStageIdx)];
+}
+
+void SilkenTofuAudioProcessor::updateReportedLatency() noexcept
+{
+    if (!isPrepared_)
+        return;
+
+    int stageIdx = 0;
+    bool linPhase = false;
+    auto& os = resolveActiveOversampler(stageIdx, linPhase);
+    const int osKey = (linPhase ? 4 : 0) + stageIdx;
+    if (osKey != lastActiveOsKey_)
+    {
+        os.reset();
+        lastActiveOsKey_ = osKey;
+    }
+
+    const int currentLatency = juce::roundToInt(os.getLatencyInSamples());
+    if (currentLatency != lastReportedLatency_)
+    {
+        lastReportedLatency_ = currentLatency;
+        setLatencySamples(currentLatency);
+    }
+}
+
+void SilkenTofuAudioProcessor::setNonRealtime(bool newNonRealtime) noexcept
+{
+    juce::AudioProcessor::setNonRealtime(newNonRealtime);
+    updateReportedLatency();
+}
+
 void SilkenTofuAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     currentSampleRate_ = std::max(22050.0, sampleRate);
@@ -358,17 +430,22 @@ void SilkenTofuAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBl
     engines_[1].prepare(currentSampleRate_, +0.35f); // Right / Side canister micro-tolerance
 
     const int maxBlock = std::max(64, samplesPerBlock);
-    for (auto& os : oversamplers_)
+    for (size_t i = 0; i < 4; ++i)
     {
-        os->initProcessing(static_cast<size_t>(maxBlock));
-        os->reset();
+        oversamplersIIR_[i]->initProcessing(static_cast<size_t>(maxBlock));
+        oversamplersIIR_[i]->reset();
+        oversamplersFIR_[i]->initProcessing(static_cast<size_t>(maxBlock));
+        oversamplersFIR_[i]->reset();
     }
 
-    const int osChoice = std::clamp(static_cast<int>(apvts_.getRawParameterValue("oversampling")->load()), 0, 3);
-    lastReportedLatency_ = juce::roundToInt(oversamplers_[static_cast<size_t>(osChoice)]->getLatencyInSamples());
-    setLatencySamples(lastReportedLatency_);
+    isPrepared_           = true;
+    lastActiveOsKey_      = -1;
+    lastReportedLatency_  = -1;
+    updateReportedLatency();
 
     smStereoLink_.reset(apvts_.getRawParameterValue("stereoLink")->load());
+    prevBlockEndGain_[0] = 1.0f;
+    prevBlockEndGain_[1] = 1.0f;
 
     t4bGainBuffer_.setSize(2, maxBlock);
     scMonitorBuffer_.setSize(2, maxBlock);
@@ -410,8 +487,15 @@ void SilkenTofuAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         scMonitorBuffer_.setSize(2, numSamples, false, false, true);
     }
 
-    const int osChoice = std::clamp(static_cast<int>(apvts_.getRawParameterValue("oversampling")->load()), 0, 3);
-    auto& os = *oversamplers_[static_cast<size_t>(osChoice)];
+    int osStageIdx = 0;
+    bool osLinPhase = false;
+    auto& os = resolveActiveOversampler(osStageIdx, osLinPhase);
+    const int osKey = (osLinPhase ? 4 : 0) + osStageIdx;
+    if (osKey != lastActiveOsKey_)
+    {
+        os.reset();
+        lastActiveOsKey_ = osKey;
+    }
     const int currentLatency = juce::roundToInt(os.getLatencyInSamples());
     if (currentLatency != lastReportedLatency_)
     {
@@ -480,18 +564,18 @@ void SilkenTofuAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
 
         if (numChannels == 2)
         {
-            const float avgG = 0.5f * (gCh[0] + gCh[1]);
-            const float g0 = (1.0f - linkFrac) * gCh[0] + linkFrac * avgG;
-            const float g1 = (1.0f - linkFrac) * gCh[1] + linkFrac * avgG;
+            float g0 = gCh[0];
+            float g1 = gCh[1];
+            SilkenTofuDSP::computePin6StereoLink(gCh[0], gCh[1], linkFrac, g0, g1);
             t4bGainBuffer_.setSample(0, i, g0);
             t4bGainBuffer_.setSample(1, i, g1);
-            engines_[0].setEffectiveGainReductionLin(g0);
-            engines_[1].setEffectiveGainReductionLin(g1);
+            engines_[0].setEffectiveGainReductionLin(g0, gCh[0]);
+            engines_[1].setEffectiveGainReductionLin(g1, gCh[1]);
         }
         else
         {
             t4bGainBuffer_.setSample(0, i, gCh[0]);
-            engines_[0].setEffectiveGainReductionLin(gCh[0]);
+            engines_[0].setEffectiveGainReductionLin(gCh[0], gCh[0]);
         }
     }
 
@@ -511,7 +595,7 @@ void SilkenTofuAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     }
 
     // --- PASS 2: Oversampled Non-Linear Analog Stage & Phase-Locked Dry/Wet Blend ---
-    const int osFactor = 1 << osChoice;
+    const int osFactor = 1 << osStageIdx;
     const double osRate = currentSampleRate_ * static_cast<double>(osFactor);
 
     SilkenTofuDSP::AnalogStageCoeffs osCoeffs;
@@ -521,20 +605,31 @@ void SilkenTofuAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     auto osBlock = os.processSamplesUp(baseBlock);
     const int osNumSamples = static_cast<int>(osBlock.getNumSamples());
 
+    const float invOsFactor = 1.0f / static_cast<float>(osFactor);
     for (int ch = 0; ch < numChannels; ++ch)
     {
         auto* osSamples = osBlock.getChannelPointer(static_cast<size_t>(ch));
         const auto* gBase = t4bGainBuffer_.getReadPointer(ch);
+        float gPrev = prevBlockEndGain_[ch];
 
-        for (int k = 0; k < osNumSamples; ++k)
+        int k = 0;
+        for (int i = 0; i < numSamples; ++i)
         {
-            const int baseIdx = std::min(numSamples - 1, k / osFactor);
-            const int nextIdx = std::min(numSamples - 1, baseIdx + 1);
-            const float frac  = static_cast<float>(k % osFactor) / static_cast<float>(osFactor);
-            const float gVal  = gBase[baseIdx] + frac * (gBase[nextIdx] - gBase[baseIdx]);
-
-            osSamples[k] = engines_[ch].processAnalogAndMixOsSample(osSamples[k], gVal, pCh[ch], osCoeffs);
+            const float gCurr = gBase[i];
+            const float gStep = (gCurr - gPrev) * invOsFactor;
+            for (int m = 0; m < osFactor && k < osNumSamples; ++m, ++k)
+            {
+                const float gVal = gPrev + gStep * static_cast<float>(m + 1);
+                osSamples[k] = engines_[ch].processAnalogAndMixOsSample(osSamples[k], gVal, pCh[ch], osCoeffs);
+            }
+            gPrev = gCurr;
         }
+        while (k < osNumSamples)
+        {
+            osSamples[k] = engines_[ch].processAnalogAndMixOsSample(osSamples[k], gPrev, pCh[ch], osCoeffs);
+            ++k;
+        }
+        prevBlockEndGain_[ch] = gPrev;
     }
 
     os.processSamplesDown(baseBlock);

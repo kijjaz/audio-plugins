@@ -35,6 +35,7 @@ private:
     juce::ComboBox routingBox_;
     juce::ToggleButton msSoloBtn_     { "Solo M/S" };
     juce::TextButton   copyMidToSideBtn_ { "Copy M>S" };
+    juce::ToggleButton offline8xBtn_  { "HQ 8x" };
     juce::ToggleButton bypassBtn_     { "BYP" };
 
     // 1. Classic Teletronix Front Panel Knobs (including flexible Stereo / M-S Link)
@@ -65,7 +66,7 @@ private:
 
     std::unique_ptr<ComboAttachment>  osAttach_, routingAttach_, modeAttach_, crystalAttach_;
     std::unique_ptr<SliderAttachment> stereoLinkAttach_;
-    std::unique_ptr<ButtonAttachment> msSoloAttach_, bypassAttach_;
+    std::unique_ptr<ButtonAttachment> msSoloAttach_, offline8xAttach_, bypassAttach_;
     std::unique_ptr<SliderAttachment> prAttach_, gainAttach_, mixAttach_, trimAttach_;
     std::unique_ptr<SliderAttachment> trapAttach_, topoAttach_, punchAttach_, biasAttach_, ageAttach_;
     std::unique_ptr<SliderAttachment> driveAttach_, sagAttach_, millerAttach_;

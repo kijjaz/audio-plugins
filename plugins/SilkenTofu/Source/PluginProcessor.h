@@ -15,6 +15,7 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void setNonRealtime(bool isNonRealtime) noexcept override;
 
    #ifndef JucePlugin_PreferredChannelConfigurations
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
@@ -65,6 +66,9 @@ public:
     void setActiveABSlot(int slot);
     void copyActiveSlotToOther();
 
+    int  getActiveOversamplingFactor() const noexcept { return activeOsFactor_.load(std::memory_order_relaxed); }
+    bool isActiveOversamplingLinearPhase() const noexcept { return activeOsLinearPhase_.load(std::memory_order_relaxed); }
+
     SilkenTofuDSP::Parameters readCurrentParameters() const { return readChannelParameters(0); }
     SilkenTofuDSP::Parameters readChannelParameters(int channelIndex) const;
     void applyPreset(int presetIndex);
@@ -79,15 +83,24 @@ private:
     juce::ValueTree abStates_[2];
     double currentSampleRate_ = 48000.0;
     int lastReportedLatency_ = -1;
+    int lastActiveOsKey_     = -1;
+    bool isPrepared_         = false;
+
+    juce::dsp::Oversampling<float>& resolveActiveOversampler(int& outStageIdx, bool& outLinearPhase) noexcept;
+    void updateReportedLatency() noexcept;
 
     // Stereo / Mid-Side Dual-Canister T4B + Tube/Transformer Engines (0 = Left/Mid, 1 = Right/Side)
     SilkenTofuDSP::ChannelEngine engines_[2];
     SilkenTofuDSP::SmoothedParam smStereoLink_;
 
-    // Selectable Polyphase Oversamplers (index 0 = 1x, 1 = 2x, 2 = 4x, 3 = 8x)
-    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 4> oversamplers_;
+    // Selectable Integer-Latency Polyphase IIR (Min-Phase) & Equiripple FIR (Linear-Phase) Oversamplers (0=1x, 1=2x, 2=4x, 3=8x)
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 4> oversamplersIIR_;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 4> oversamplersFIR_;
+    std::atomic<int>  activeOsFactor_      { 4 };
+    std::atomic<bool> activeOsLinearPhase_ { false };
     juce::AudioBuffer<float> t4bGainBuffer_;
     juce::AudioBuffer<float> scMonitorBuffer_;
+    float prevBlockEndGain_[2] { 1.0f, 1.0f };
 
     // Atomic UI Telemetry per channel (0 = Left/Mid, 1 = Right/Side)
     std::atomic<float> telemetryGrDb_[2]  { { 0.0f },   { 0.0f } };

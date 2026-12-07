@@ -37,7 +37,15 @@ SilkenTofuAudioProcessorEditor::SilkenTofuAudioProcessorEditor(SilkenTofuAudioPr
     crystalLabel_.setColour(juce::Label::textColourId, juce::Colour(0xff1e1711));
     addAndMakeVisible(crystalLabel_);
 
-    oversamplingBox_.addItemList({ "1x (Off)", "2x OS", "4x OS", "8x OS" }, 1);
+    oversamplingBox_.addItemList({
+        "1x (Off)",
+        "2x Min-IIR",
+        "4x Min-IIR",
+        "8x Min-IIR",
+        "2x Lin-FIR",
+        "4x Lin-FIR",
+        "8x Lin-FIR"
+    }, 1);
     addAndMakeVisible(oversamplingBox_);
 
     routingBox_.addItemList({ "Stereo (L/R)", "M/S: Edit MID", "M/S: Edit SIDE" }, 1);
@@ -52,6 +60,7 @@ SilkenTofuAudioProcessorEditor::SilkenTofuAudioProcessorEditor(SilkenTofuAudioPr
     };
     addAndMakeVisible(copyMidToSideBtn_);
     addAndMakeVisible(msSoloBtn_);
+    addAndMakeVisible(offline8xBtn_);
     addAndMakeVisible(bypassBtn_);
 
     // 2. Knobs Setup (High-Contrast Warm 1970s Tungsten/Amber/Phosphor Accents + Units)
@@ -90,6 +99,7 @@ SilkenTofuAudioProcessorEditor::SilkenTofuAudioProcessorEditor(SilkenTofuAudioPr
     routingAttach_    = std::make_unique<ComboAttachment>(apvts,  "channelRouting", routingBox_);
     stereoLinkAttach_ = std::make_unique<SliderAttachment>(apvts, "stereoLink",     stereoLinkSlider_);
     msSoloAttach_     = std::make_unique<ButtonAttachment>(apvts, "msSolo",         msSoloBtn_);
+    offline8xAttach_  = std::make_unique<ButtonAttachment>(apvts, "offline8x",      offline8xBtn_);
     bypassAttach_     = std::make_unique<ButtonAttachment>(apvts, "bypass",         bypassBtn_);
 
     const int initialBank = (processorRef_.getChannelRoutingMode() == 2) ? 1 : 0;
@@ -368,8 +378,8 @@ void SilkenTofuAudioProcessorEditor::updateHoverReadout()
     if (active(stereoLinkSlider_, &stereoLinkLabel_))
     {
         setInfo("STEREO & M/S",
-                "STEREO / M-S OPTICAL LINK [" + juce::String(stereoLinkSlider_.getValue(), 1) + " %]  -  Dual T4B Cell Gain-Reduction Coupling",
-                "LEFT (0%): Unlinked Dual Mono or Independent Mid/Side   |   80%: 1965 Pin-6 Link   |   RIGHT (100%): Locked Stereo/M-S GR",
+                "PIN-6 OPTICAL LINK [" + juce::String(stereoLinkSlider_.getValue(), 1) + " %]  -  Parallel T4B Photoconductance Coupling",
+                "0%: Unlinked Dual-Mono / M-S   |   80%: 1965 Pin-6 Link (dominant T4B holds stereo image centered)   |   100%: Locked GR",
                 colCyan);
         return;
     }
@@ -582,9 +592,20 @@ void SilkenTofuAudioProcessorEditor::updateHoverReadout()
     }
     if (active(oversamplingBox_))
     {
+        const int pdcSamples = processorRef_.getLatencySamples();
+        const juce::String phaseTag = processorRef_.isActiveOversamplingLinearPhase() ? "LINEAR-PHASE FIR" : "MIN-PHASE IIR";
         setInfo("TOP BAR",
-                "POLYPHASE OVERSAMPLING [" + oversamplingBox_.getText() + "]  -  Anti-Aliasing Filter for Tube & Iron Harmonics",
-                "1x: Zero-latency CPU saver   |   2x / 4x / 8x: Eliminates harmonic foldback aliasing when driving Tube & Iron hard",
+                "OVERSAMPLING [" + oversamplingBox_.getText() + " | " + phaseTag + " | PDC: " + juce::String(pdcSamples) + " smp]",
+                "Min-IIR: Lowest latency & CPU for live tracking   |   Lin-FIR: Zero phase dispersion & integer PDC for mastering / aux buses",
+                colAmber);
+        return;
+    }
+    if (active(offline8xBtn_))
+    {
+        const juce::String state = offline8xBtn_.getToggleState() ? "ON (AUTO 8x BOUNCE)" : "OFF (MATCH LIVE)";
+        setInfo("TOP BAR",
+                "AUTO 8x OFFLINE RENDER [" + state + "]  -  Automatic High-Precision DAW Bounce & Freeze Upgrade",
+                "ON: Track at 1x/2x low CPU & latency, and automatically render offline DAW bounces at 8x (preserving Min-IIR or Lin-FIR phase)",
                 colAmber);
         return;
     }
@@ -660,8 +681,8 @@ void SilkenTofuAudioProcessorEditor::paint(juce::Graphics& g)
     g.setGradientFill(headerGrad);
     g.fillRoundedRectangle(headerRect, 5.0f);
 
-    // Riveted Brass Nameplate on Left of Header (x = 62..376)
-    auto badgeRect = juce::Rectangle<float>(62.0f, 11.0f, 314.0f, 36.0f);
+    // Riveted Brass Nameplate on Left of Header (x = 62..358)
+    auto badgeRect = juce::Rectangle<float>(62.0f, 11.0f, 296.0f, 36.0f);
     juce::ColourGradient brassGrad(juce::Colour(0xffd2b173), badgeRect.getX(), badgeRect.getY(),
                                    juce::Colour(0xff94733b), badgeRect.getRight(), badgeRect.getBottom(), false);
     g.setGradientFill(brassGrad);
@@ -679,12 +700,12 @@ void SilkenTofuAudioProcessorEditor::paint(juce::Graphics& g)
     }
 
     g.setColour(juce::Colour(0xff171108));
-    g.setFont(juce::FontOptions(16.8f, juce::Font::bold));
-    g.drawText("SILKEN TOFU   LA-2A / T4B", 71, 12, 298, 20, juce::Justification::centredLeft);
+    g.setFont(juce::FontOptions(16.5f, juce::Font::bold));
+    g.drawText("SILKEN TOFU   LA-2A / T4B", 70, 12, 282, 20, juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(0xff362813));
-    g.setFont(juce::FontOptions(8.7f, juce::Font::bold));
-    g.drawText("SER. NO. 1974-0420  |  ELECTRO-OPTICAL LEVELER", 71, 29, 298, 14, juce::Justification::centredLeft);
+    g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+    g.drawText("SER. NO. 1974-0420  |  ELECTRO-OPTICAL LEVELER", 70, 29, 282, 14, juce::Justification::centredLeft);
 
     // 2B. Top Header [ A | B | A>B ] Hardware Comparison Switch (x = 565..651)
     if (!abSwitchBounds_.isEmpty())
@@ -1164,10 +1185,10 @@ void SilkenTofuAudioProcessorEditor::paint(juce::Graphics& g)
         {
             const float u = static_cast<float>(i) / static_cast<float>(nPts - 1);
             const float xIn = (u * 2.0f - 1.0f) * (0.75f + 2.2f * driveNorm);
-            const float posLim = is600 ? 0.82f : 1.0f;
-            const float negLim = (is600 ? 0.65f : 0.85f) * (isFat ? 0.85f : 1.0f);
-            const float ySat = (xIn >= 0.0f) ? (posLim * std::tanh(xIn / posLim))
-                                             : (negLim * std::tanh(xIn / negLim));
+            const float hScale = is600 ? 0.80f : 0.96f;
+            const float asym   = (is600 ? 0.14f : 0.06f) + (isFat ? 0.08f : 0.0f);
+            const float sechSq = 1.0f - std::tanh(asym) * std::tanh(asym);
+            const float ySat   = std::clamp(hScale * (std::tanh(xIn / hScale + asym) - std::tanh(asym)) / sechSq, -1.0f, 1.0f);
             const float px = ts.getX() + 8.0f + u * (waveW - 12.0f);
             const float py = ts.getCentreY() - ySat * (ts.getHeight() * 0.38f);
             if (i == 0)
@@ -1235,11 +1256,12 @@ void SilkenTofuAudioProcessorEditor::paint(juce::Graphics& g)
 void SilkenTofuAudioProcessorEditor::resized()
 {
     // 1. Header Bar Controls (inset inside the 1970s faceplate x = 54..926, with seam at 43 and 936)
-    presetBox_.setBounds(382, 15, 178, 28);
-    abSwitchBounds_ = { 565, 15, 86, 28 };
-    modeBox_.setBounds(656, 15, 108, 28);
-    oversamplingBox_.setBounds(769, 15, 88, 28);
-    bypassBtn_.setBounds(862, 15, 58, 28);
+    presetBox_.setBounds(364, 15, 152, 28);
+    abSwitchBounds_ = { 520, 15, 78, 28 };
+    modeBox_.setBounds(602, 15, 96, 28);
+    oversamplingBox_.setBounds(702, 15, 98, 28);
+    offline8xBtn_.setBounds(804, 15, 60, 28);
+    bypassBtn_.setBounds(868, 15, 52, 28);
 
     // 2. Top Row: Classic Teletronix LA-2A Front Panel
     // Left: Peak Reduction (Large Scalloped Bakelite Knob — inset at x = 54)

@@ -30,7 +30,10 @@ plugins/Bossman/Tone/
 __pycache__/
 *.pyc
 .venv/
+venv/
 *.pt
+*.ts
+libtorch/
 
 # Node
 node_modules/
