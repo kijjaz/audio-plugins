@@ -56,15 +56,17 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     registerHelp(pickupBox_, "Pickup Sensor: Choose 'Matched' for each reed's classic pickup, or freely swap magnetic coils, 150V/Tube combs, zero-drag infrared optical beams, or harp-bridge piezos!");
 
     // 3. Touch / Velocity Curve Selector
-    setupHeaderLabel(touchLabel_, "TOUCH FEEL");
+    setupHeaderLabel(touchLabel_, "VELOCITY CURVE");
     touchBox_.addItemList({
         "Light Touch (Easy Bark)",
         "Natural Touch",
-        "Heavy Touch (Wide Dynamic)"
+        "Heavy Touch (Weighted)",
+        "Delicate pp (Soft Action)",
+        "Firm Punchy (Fast Bark)"
     }, 1);
     addAndMakeVisible(touchBox_);
     touchAttach_ = std::make_unique<ComboBoxAttachment>(audioProcessor_.getAPVTS(), "velCurve", touchBox_);
-    registerHelp(touchBox_, "Touch Feel: Adapts keyboard velocity response to your MIDI controller (Light for synth keys, Natural for balanced play, Heavy for weighted 88-key hammer controllers).");
+    registerHelp(touchBox_, "Velocity Curve: Shapes incoming MIDI velocity for BOTH reed tone/bark AND key-on felt/wood noises (use 'Delicate pp' for whisper-quiet soft notes, or 'Light/Firm' for synth keyboards).");
 
     // 4. Preset Browser
     const auto& presets = FluxHarpAudio::getFactoryPresets();
@@ -348,7 +350,7 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
 
     g.setColour(juce::Colour(0xFF7AE582));
     g.setFont(juce::Font(11.0f, juce::Font::bold));
-    g.drawText("v0.3", 142, 11, 44, 20, juce::Justification::centredLeft);
+    g.drawText("v0.3.1", 142, 11, 52, 20, juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(0xFFBBA78C));
     g.setFont(juce::Font(10.5f, juce::Font::plain));

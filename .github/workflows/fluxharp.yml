@@ -114,21 +114,21 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fluxharp-v0.3.0
-          name: "FluxHarp v0.3.0 — Seeded 88-Reed Randomness, Moving-Reed Collision Physics & Mono/Stereo Acoustic Mic"
+          tag_name: fluxharp-v0.3.1
+          name: "FluxHarp v0.3.1 — Singing Treble Voicing, Reed-Energy Key-Off & Velocity-Curved Action"
           fail_on_unmatched_files: false
           body: |
-            ### FluxHarp v0.3.0 — Seeded 88-Reed Randomness, Moving-Reed Electric Piano & Mono/Stereo Acoustic Microphone
+            ### FluxHarp v0.3.1 — Singing Treble Voicing, Reed-Energy Key-Off, Velocity-Curved Action & Seeded 88-Reed Engine
             
             #### 📦 Direct Downloads:
-            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.0/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.0/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.1/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
+            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.1/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
 
-            #### 🌟 What's New in v0.3.0:
-            - **Seeded 88-Reed Randomness Engine (`Seed #0001–#9999` + One-Click `RND` + 4 Variance Styles):** Every seed deterministically generates a unique, repeatable 88-reed physical harp varying per-reed solder-tip overtone skew, upper-mode Q, root-bolt chime, Alnico/comb bark magnetization, wood mass, and tuning drift—with 4 styles (**Balanced Vintage**, **Quirky Boutique**, **Road-Worn Tour**, **Harmonic Pure**) plus **Strike Var** per-hit micro-variation and a live 3-trace 88-reed seed visualizer.
-            - **Zero-Click Moving-Reed Hunt–Crossley Hammer Collision Physics:** Sub-stepped (`~2.55 µs`) physical hammer-on-moving-reed solver preserves continuous cantilever displacement $y(t)$ across rapid re-strikes and sustain-pedal playing.
-            - **8 Reed / Resonator Models × 7 Pickup Sensor Options:** Mix and match **Iron Fork**, **Bell Dyno**, **Amber Reed (200A)**, **Velvet Reed (140B)**, **Dual Flux Billet**, **Sticky Pad (Plucked Pianet)**, **Tangential Clav-Tine**, and **Glass Celeste** with **Alnico V Coil**, **Dyno FET Split-Flux**, **150V Electrostatic Comb**, **Tube Triode Comb**, **Zero-Drag Optical Beam Shutter**, and **Ceramic Piezo Harp Bridge**.
-            - **External Acoustic Piano Microphone (`MONO` or `STEREO`) + 24 Calibrated Presets:** Studio condenser microphone capturing physical movements and faint acoustic reed singing (Mono Center Cardioid or Stereo AB Harp Pair with Haas ITD), plus 24 factory presets strictly calibrated at `0.0 dB` unity trim.
+            #### 🌟 What's New in v0.3.1:
+            - **Singing High-Register (`C5–C8`) Voicing & Pitch-Scaled Hammer Rebound:** Added key-tracked pickup coil cutoffs (never choking high fundamentals on warm presets), graded 88-key treble hammer durometer, pitch-scaled stiff cantilever rebound (`< 0.45` cycle contact duration up to `C8`), and close-voiced treble magnetic pole alignment.
+            - **Reed-Energy-Proportional Key-Off Damping:** Key-off damper graze and back-rail settle now scale strictly with the reed's instantaneous phase-space vibrational energy (`0` sound when a note has already rung out, subtle natural felt mute when releasing a ringing reed).
+            - **Velocity-Curved Key-On Action + 5 Velocity Curves:** All key-on felt/wood/harp action sounds scale super-linearly (`v^1.4–1.5`, zero loud floor at `pp`) and track 5 selectable **Velocity Curves** (`Light Touch`, `Natural Touch`, `Heavy Touch`, `Delicate pp`, `Firm Punchy`).
+            - **Seeded 88-Reed Randomness (`#0001–#9999` + `RND`), Moving-Reed Collision & Mono/Stereo Acoustic Mic:** Includes deterministic 88-reed randomness with 4 styles, zero-click moving-reed Hunt–Crossley collision, 8 reed × 7 pickup models, Mono/Stereo Acoustic Piano Mic, and 24 presets at `0.0 dB` unity trim.
           files: |
             release_pkgs/FluxHarp-macOS-Universal.zip
             release_pkgs/FluxHarp-Windows-x64.zip

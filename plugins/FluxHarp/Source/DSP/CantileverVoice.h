@@ -96,9 +96,11 @@ public:
         sampleRate_ = (sampleRate > 8000.0) ? sampleRate : 44100.0;
         dt_ = static_cast<float>(1.0 / sampleRate_);
 
-        // Choose fixed physical sub-step (~2.55 us) for sample-rate-invariant Hunt-Crossley hammer contact!
+        // Choose fixed physical base sub-step (~2.55 us) for sample-rate-invariant Hunt-Crossley hammer contact!
         contactSubSteps_ = std::max(4, static_cast<int>(std::round(dt_ / 0.00000255f)));
         subDt_ = dt_ / static_cast<float>(contactSubSteps_);
+        activeSubSteps_ = contactSubSteps_;
+        activeSubDt_    = subDt_;
 
         // Continuous parameter/envelope smoothers (zero click on moving-reed re-strike)
         paramSlewCoeff_  = std::exp(-dt_ / 0.0032f);
@@ -318,8 +320,12 @@ public:
             kDecay *= 1.15f; // Zero magnetic eddy-current pull
 
         float sustainScale = 0.12f + 1.65f * (params.tonebarSustain * params.tonebarSustain);
-        float tauFund = (kDecay / std::sqrt(f0_)) * sustainScale
+        // Gentle f0^0.38 treble decay curve (calibrated at C4=261.6 Hz) + treble bell ring floor so high notes sing!
+        float pitchDecayDenom = 16.17f * std::pow(std::max(27.5f, f0_) / 261.63f, 0.36f);
+        float tauFund = (kDecay / pitchDecayDenom) * sustainScale
                       * (1.0f + params.unevenness * (profile_.decayVarRatio - 1.0f));
+        float minTrebleRing = (0.16f + 0.55f * params.tonebarSustain) * (isFlatReed ? 0.72f : 1.0f);
+        tauFund = std::max(minTrebleRing, tauFund);
 
         float hfModeDamp = 1.0f - 0.68f * params.coilInductance;
         float beatHz = profile_.tonebarBeatHz * (0.4f + 1.1f * params.unevenness);
@@ -402,6 +408,11 @@ public:
             tauFund * 0.042f * hfModeDamp * upperSustainBoost * chimeDecayScale
         };
 
+        // Adaptive sub-stepping for stiff high-register reeds (>1 kHz) so sub-step integration stays exact up to C8 (4186 Hz)
+        int pitchSubMult = (f0_ > 2200.0f) ? 3 : ((f0_ > 1050.0f) ? 2 : 1);
+        activeSubSteps_ = contactSubSteps_ * pitchSubMult;
+        activeSubDt_    = dt_ / static_cast<float>(activeSubSteps_);
+
         float audibleCeiling = std::min(static_cast<float>(sampleRate_ * 0.45), 16500.0f);
         for (int m = 0; m < kNumModes; ++m)
         {
@@ -420,38 +431,46 @@ public:
             modeDecay_[m] = std::exp(-dt_ / tau);
             modeDamperDecay_[m] = std::exp(-dt_ / damperTau);
 
-            float wSub = 2.0f * 3.14159265358979323846f * modeFreqs[m] * subDt_;
+            float wSub = 2.0f * 3.14159265358979323846f * modeFreqs[m] * activeSubDt_;
             subCos_[m] = std::cos(wSub);
             subSin_[m] = std::sin(wSub);
-            subDecay_[m] = std::exp(-subDt_ / tau);
+            subDecay_[m] = std::exp(-activeSubDt_ / tau);
         }
 
-        // 3. Live Body Emergence (Thin-to-Full Velocity Bloom target)
+        // Graded 88-key treble hammer hardness (above C4=60, real Rhodes/Wurli hammers grade toward hard 90-duro tips)
+        float trebleGrade = std::max(0.0f, std::min(1.0f, (static_cast<float>(midiNote_) - 60.0f) / 48.0f));
+        float gradedHammerParam = params.hammerHardness + trebleGrade * (1.0f - params.hammerHardness) * 0.65f;
+
+        // 3. Live Body Emergence (lighter treble tines/reeds bloom more easily than heavy bass tonebars)
         float effVel = action_.getEffectiveHammerVel();
-        float keyMass = 1.0f + params.unevenness * (profile_.woodMassRatio - 1.0f) * 1.5f;
+        float keyMass = (1.0f + params.unevenness * (profile_.woodMassRatio - 1.0f) * 1.5f) * (1.0f - 0.25f * trebleGrade);
         float pivot = 0.08f + 0.56f * params.bloomThreshold * keyMass;
         float ratio = effVel / std::max(0.06f, pivot);
         float r4 = (ratio * ratio) * (ratio * ratio);
         float hillBloom = 0.06f + 0.94f * (r4 / (1.0f + r4));
         targetBloom_ = (1.0f - params.bloomThreshold) * 0.95f + params.bloomThreshold * hillBloom;
 
-        // 4. Live Pickup Inductance / Aperture Filter
-        float hammerSpecScale = 0.55f + 1.15f * (params.hammerHardness * params.hammerHardness);
+        // 4. Key-Tracked Pickup Inductance / Warmth Filter (NEVER cuts below the note's own fundamental f0_!)
+        float hammerSpecScale = 0.55f + 1.15f * (gradedHammerParam * gradedHammerParam);
         float pickupOpenBoost = (resolvedPickup == PickupModel::OpticalShutter
                               || resolvedPickup == PickupModel::DynoFetSplit
                               || resolvedPickup == PickupModel::PiezoBridge) ? 1.38f : 1.0f;
         float fCoil = (6800.0f * std::pow(0.068f, params.coilInductance) + 0.25f * f0_) * hammerSpecScale * pickupOpenBoost;
-        fCoil = std::max(320.0f, std::min(14800.0f, fCoil));
+        // Key-tracked fundamental protection floor: Warmth damps harsh overtones without ever erasing C6-C8 fundamentals!
+        float minPitchCutoff = f0_ * (1.90f + 1.85f * (1.0f - params.coilInductance));
+        fCoil = std::max(minPitchCutoff, fCoil);
+        float nyquistSafeMax = std::min(16500.0f, static_cast<float>(sampleRate_ * 0.44));
+        fCoil = std::max(320.0f, std::min(nyquistSafeMax, fCoil));
         float qCoil = (resolvedPickup == PickupModel::OpticalShutter)
                     ? 0.58f
-                    : (0.65f + 0.45f * params.hammerHardness);
+                    : (0.65f + 0.45f * gradedHammerParam);
         setupCoilSvf(fCoil, qCoil);
 
-        float fWarmth = std::min(15000.0f, fCoil * (1.25f + 0.5f * params.hammerHardness));
+        float fWarmth = std::min(nyquistSafeMax, fCoil * (1.28f + 0.5f * gradedHammerParam));
         warmthLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * fWarmth * dt_);
 
-        float attackTau = 0.00035f + 0.0055f * std::pow(1.0f - params.hammerHardness, 2.0f);
-        attackEnvCoeff_ = std::exp(-dt_ / attackTau);
+        float attackTau = (0.00035f + 0.0055f * std::pow(1.0f - gradedHammerParam, 2.0f)) * (1.0f - 0.72f * trebleGrade);
+        attackEnvCoeff_ = std::exp(-dt_ / std::max(0.00012f, attackTau));
 
         dcBlockCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 20.0f * dt_);
         thinHpCoeff_  = std::exp(-2.0f * 3.14159265358979323846f * 380.0f * dt_);
@@ -640,16 +659,21 @@ public:
 
             float currentFlux = 1.0f / (1.0f + 0.5f * (yDriven + asymBias) * (yDriven + asymBias));
 
-            auto evalMagneticCoil = [&](bool dynoFet) -> float {
-                float fundSymmetryWeight = 0.38f + 0.62f * params.pickupSymmetry;
-                float octaveSymmetryWeight = (1.0f - params.pickupSymmetry) * (0.95f + 0.65f * barkAmount);
+            float trebleGrade = std::max(0.0f, std::min(1.0f, (static_cast<float>(midiNote_) - 60.0f) / 48.0f));
 
-                float yShifted = yDriven + asymBias;
+            auto evalMagneticCoil = [&](bool dynoFet) -> float {
+                // On real tine harps, treble pole pieces (above C5) are voiced closer and aligned onto the
+                // fundamental lobe so short high tines sing with full, round bell authority!
+                float baseFundWeight = 0.38f + 0.62f * params.pickupSymmetry;
+                float fundSymmetryWeight = baseFundWeight + trebleGrade * (0.98f - baseFundWeight) * 0.88f;
+                float octaveSymmetryWeight = (1.0f - params.pickupSymmetry) * (0.95f + 0.65f * barkAmount) * (1.0f - 0.55f * trebleGrade);
+
+                float yShifted = yDriven + asymBias * (1.0f - 0.55f * trebleGrade);
                 float fluxEnvelope = 1.0f / (1.0f + 0.42f * yShifted * yShifted);
 
                 float rawEmf = vDriven * fluxEnvelope * (fundSymmetryWeight - 0.95f * octaveSymmetryWeight * yDriven
                                                          - 0.32f * barkAmount * (yDriven * yDriven));
-                float normEmf = rawEmf / (0.22f + 0.72f * drive);
+                float normEmf = (rawEmf / (0.22f + 0.72f * drive)) * (1.0f + 0.38f * trebleGrade);
 
                 float coreOut = std::tanh(normEmf * (dynoFet ? 0.92f : 0.85f)) * 1.18f + bellChimeLinear * 0.45f;
                 if (dynoFet)
@@ -724,8 +748,8 @@ public:
                         float bendingStrain = (0.42f * yDriven + 0.72f * vDriven) / (0.22f + 0.70f * drive);
                         piezoBodyState_ = (1.0f - piezoBodyLpCoeff_) * bendingStrain + piezoBodyLpCoeff_ * piezoBodyState_;
                         float piezoCrisp = bendingStrain - 0.38f * piezoBodyState_; // Natural woody bridge contour
-                        float piezoOut = std::tanh(piezoCrisp * 0.95f) * 1.14f + bellChimeLinear * 0.68f;
-                        pickupOut = processCoilAndWarmthFilter(piezoOut) * 0.96f;
+                        float piezoOut = std::tanh(piezoCrisp * 0.92f) * 1.06f + bellChimeLinear * 0.44f;
+                        pickupOut = processCoilAndWarmthFilter(piezoOut) * 0.94f;
                         break;
                     }
                     case PickupModel::AutoMatched:
@@ -803,7 +827,16 @@ public:
     bool isKeyHeld() const { return keyHeld_; }
     int getMidiNote() const { return midiNote_; }
     uint64_t getVoiceAge() const { return voiceAge_; }
-    float getCurrentAmplitude() const { return std::abs(modeU_[0]) + std::abs(modeU_[1]); }
+    float getCurrentAmplitude() const
+    {
+        if (!resonatorAwake_)
+            return 0.0f;
+        // Phase-invariant instantaneous modal energy norm (never drops to 0 at a sine zero-crossing!)
+        float e0 = std::sqrt(modeU_[0] * modeU_[0] + modeV_[0] * modeV_[0]);
+        float e1 = std::sqrt(modeU_[1] * modeU_[1] + modeV_[1] * modeV_[1]) * (0.15f + 0.85f * smoothBloom_);
+        float e2 = std::sqrt(modeU_[2] * modeU_[2] + modeV_[2] * modeV_[2]) * 0.30f;
+        return (e0 + e1 + e2) * smoothVelGain_;
+    }
 
 private:
     static float computeVelocityGain(float effVel, float bloom)
@@ -824,7 +857,7 @@ private:
     void triggerDamperMute()
     {
         isMutedByDamper_ = true;
-        action_.triggerKeyUp(getCurrentAmplitude(), f0_);
+        action_.triggerKeyUp(getCurrentAmplitude(), f0_, cachedParams_.damperNoiseLevel);
     }
 
     /**
@@ -838,9 +871,16 @@ private:
         const bool alreadyMoving = resonatorAwake_;
         isMutedByDamper_ = false;
 
+        float normKey = static_cast<float>(std::max(21, std::min(108, midiNote_)) - 21) / 87.0f;
+        float trebleGrade = std::max(0.0f, std::min(1.0f, (static_cast<float>(midiNote_) - 60.0f) / 48.0f));
+        // Close-voiced treble pickup proximity compensation so C6-C8 sing with bell clarity on every preset
+        float trebleLift = std::pow(std::max(0.0f, (normKey - 0.50f) / 0.50f), 1.22f);
+        registerGainComp_ = 1.00f - 0.06f * normKey + 0.10f * std::sin(normKey * 3.14159265f) + 0.54f * trebleLift;
+
         // Only apply zero-start cushion when starting from stillness; moving reeds stay 100% continuous!
+        float gradedHammer = params.hammerHardness + trebleGrade * (1.0f - params.hammerHardness) * 0.65f;
         if (!alreadyMoving)
-            attackCushionEnv_ = params.hammerHardness * 0.65f;
+            attackCushionEnv_ = gradedHammer * 0.65f + 0.25f * trebleGrade;
 
         // Optional tangential clavichord bar pitch bend chirp on firm strikes
         if (params.model == TransducerModel::ClavTine)
@@ -854,9 +894,6 @@ private:
             smoothBloom_   = targetBloom_;
             smoothVelGain_ = targetVelGain_;
         }
-
-        float normKey = static_cast<float>(std::max(21, std::min(108, midiNote_)) - 21) / 87.0f;
-        registerGainComp_ = 1.02f - 0.28f * normKey + 0.12f * std::sin(normKey * 3.14159265f);
 
         bool isFlatReed = (params.model == TransducerModel::AmberReed
                         || params.model == TransducerModel::VelvetReed
@@ -891,13 +928,17 @@ private:
             modeCompliance_[m] = modeAmps[m] / baseRef;
         }
 
+        // Stiff, short treble reeds/tines (f0 > 340 Hz) rebound hammers & sticky pads proportionally faster
+        // so contact duration stays < 0.45 periods (preventing multi-cycle phase cancellation on C6-C8!)
+        pitchContactScale_ = std::max(1.0f, f0_ / 340.0f);
+
         if (params.model == TransducerModel::StickyPad)
         {
-            // Pianet Sticky Pad: adhesive foam pad pulls reed upward smoothly over 1.8..3.4 ms then peels free!
+            // Pianet Sticky Pad: adhesive foam pad pulls reed upward smoothly then peels free!
             hammerFlightActive_ = false;
             stickyPluckActive_  = true;
             stickyElapsed_      = 0.0f;
-            stickyDuration_     = 0.0017f + 0.0016f * (1.0f - effVel);
+            stickyDuration_     = (0.0017f + 0.0016f * (1.0f - effVel)) / pitchContactScale_;
             stickyTargetPull_   = baseRef * 1.48f;
             return;
         }
@@ -908,7 +949,7 @@ private:
         hammerTouchedReed_   = false;
         hammerFlightElapsed_ = 0.0f;
 
-        float hardness = std::max(0.03f, std::min(1.0f, params.hammerHardness * profile_.hammerDurometer * strikeHardnessJitter_));
+        float hardness = std::max(0.03f, std::min(1.0f, gradedHammer * profile_.hammerDurometer * strikeHardnessJitter_));
         hammerExponent_   = 2.15f - 0.55f * hardness;           // Soft felt = 2.15, Hard 90-duro = 1.60
         hammerStiffness_  = 18.0f + 86.0f * hardness * hardness; // Controls physical contact duration (0.45..2.1 ms)
         hammerHysteresis_ = 0.88f - 0.42f * hardness;           // Viscoelastic Hunt-Crossley felt damping
@@ -955,11 +996,11 @@ private:
      */
     float stepMovingReedHammerCollision()
     {
-        constexpr float kContactOmega = 2050.0f; // Physical contact angular rate scale (rad/s)
-        const float step = kContactOmega * subDt_;
+        const float contactOmega = 2050.0f * pitchContactScale_; // Pitch-scaled cantilever rebound stiffness
+        const float step = contactOmega * activeSubDt_;
         float acousticImpactSum = 0.0f;
 
-        for (int s = 0; s < contactSubSteps_; ++s)
+        for (int s = 0; s < activeSubSteps_; ++s)
         {
             // 1. Advance active cantilever modes by subDt_
             for (int m = 0; m < kNumModes; ++m)
@@ -1026,7 +1067,7 @@ private:
             hammerVel_ -= (fc / hammerMass_) * step;
             hammerPos_ += hammerVel_ * step;
 
-            hammerFlightElapsed_ += subDt_;
+            hammerFlightElapsed_ += activeSubDt_;
 
             // 4. Hammer rebounds clear of the reed -> contact complete!
             if (hammerTouchedReed_ && delta <= 0.0f && hammerVel_ <= 0.0f)
@@ -1035,14 +1076,14 @@ private:
                 break;
             }
 
-            if (hammerFlightElapsed_ >= 0.0052f)
+            if (hammerFlightElapsed_ >= (0.0052f / pitchContactScale_ + 0.0005f))
             {
                 hammerFlightActive_ = false;
                 break;
             }
         }
 
-        return acousticImpactSum / static_cast<float>(contactSubSteps_);
+        return acousticImpactSum / static_cast<float>(activeSubSteps_);
     }
 
     /**
@@ -1052,8 +1093,9 @@ private:
     float stepStickyPadPluck()
     {
         float peelAcoustic = 0.0f;
+        const float safeDur = std::max(0.00008f, stickyDuration_);
 
-        for (int s = 0; s < contactSubSteps_; ++s)
+        for (int s = 0; s < activeSubSteps_; ++s)
         {
             for (int m = 0; m < kNumModes; ++m)
             {
@@ -1065,7 +1107,7 @@ private:
                 modeV_[m] = subDecay_[m] * (subSin_[m] * u + subCos_[m] * v);
             }
 
-            float phase = stickyElapsed_ / std::max(0.0005f, stickyDuration_);
+            float phase = stickyElapsed_ / safeDur;
             if (phase >= 1.0f)
             {
                 stickyPluckActive_ = false;
@@ -1074,7 +1116,7 @@ private:
 
             // Adhesive pad tension builds as sin(pi * phase) and peels smoothly at phase -> 1
             float adhesionEnv = std::sin(3.14159265358979323846f * phase);
-            float pullRate = (2.35f / std::max(0.0005f, stickyDuration_)) * subDt_;
+            float pullRate = (2.35f / safeDur) * activeSubDt_;
 
             for (int m = 0; m < kNumModes; ++m)
             {
@@ -1090,10 +1132,10 @@ private:
             if (phase > 0.68f)
                 peelAcoustic += std::sin((phase - 0.68f) * 28.0f) * stickyTargetPull_ * 0.14f;
 
-            stickyElapsed_ += subDt_;
+            stickyElapsed_ += activeSubDt_;
         }
 
-        return peelAcoustic / static_cast<float>(contactSubSteps_);
+        return peelAcoustic / static_cast<float>(activeSubSteps_);
     }
 
     void setupCoilSvf(float cutoffHz, float Q)
@@ -1122,6 +1164,9 @@ private:
     float  dt_    = 1.0f / 44100.0f;
     int    contactSubSteps_ = 9;
     float  subDt_ = 1.0f / (44100.0f * 9.0f);
+    int    activeSubSteps_  = 9;
+    float  activeSubDt_     = 1.0f / (44100.0f * 9.0f);
+    float  pitchContactScale_ = 1.0f;
 
     bool active_ = false;
     bool keyHeld_ = false;

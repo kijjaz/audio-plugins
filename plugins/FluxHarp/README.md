@@ -1,4 +1,4 @@
-# FluxHarp (v0.3.0)
+# FluxHarp (v0.3.1)
 
 **Moving-Reed Electro-Mechanical Cantilever, Multi-Pickup Flux & Acoustic Microphone Piano Synthesizer (VST3, AU, Standalone)**
 
@@ -6,13 +6,16 @@
 
 ## 📦 Direct 1-Click Downloads (GitHub Releases — No Login Required)
 
-* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.0/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
-* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.0/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.1/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
+* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.1/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
 * ⚙️ **[View GitHub Actions CI Build Runs](https://github.com/kijjaz/audio-plugins/actions/workflows/fluxharp.yml)**
 
 ---
 
-## 🌟 What's New in v0.3.0
+## 🌟 What's New in v0.3.1
+
+* **Singing High-Register (`C5–C8`) Voicing & Pitch-Scaled Hammer Rebound:** Key-tracked pickup coil cutoffs protect upper-register fundamentals on dark/warm presets, graded treble hammer hardness and close-voiced treble magnetic poles bring out crystalline bell tone, and pitch-scaled stiff cantilever rebound prevents multi-cycle hammer/sticky-pad phase cancellation up to `C8`.
+* **Reed-Energy-Proportional Key-Off & Velocity-Curved Key-On Action:** Key-off damper graze & key settle scale strictly with instantaneous reed vibration energy (silent when a note has already decayed), while key-on felt/wood action noises scale super-linearly (`v^1.4–1.5`, zero floor at `pp`) across 5 selectable **Velocity Curves** (`Light`, `Natural`, `Heavy`, `Delicate pp`, `Firm Punchy`).
 
 0. **Seeded 88-Reed Randomness & Live Strike Variation (`Seed #0001–#9999` + `RND`):**
    - Every seed deterministically constructs a unique, 100% repeatable 88-reed physical instrument varying per-reed solder-tip overtone skew, upper-mode damping Q, root-bolt chime, Alnico/comb bark magnetization, keywood mass, and tuning drift.

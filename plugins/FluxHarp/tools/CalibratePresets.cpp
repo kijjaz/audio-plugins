@@ -63,13 +63,14 @@ int main()
     std::vector<float> bufL(kNumSamples, 0.0f);
     std::vector<float> bufR(kNumSamples, 0.0f);
 
-    std::cout << std::left << std::setw(48) << "Preset Name"
-              << std::setw(10) << "Trim(dB)"
-              << std::setw(12) << "Peak(dBFS)"
-              << std::setw(12) << "RMS(dBFS)"
-              << std::setw(12) << "Bloom(pp/mf)"
+    std::cout << std::left << std::setw(46) << "Preset Name"
+              << std::setw(8)  << "Trim"
+              << std::setw(11) << "Peak(dB)"
+              << std::setw(11) << "MidRMS"
+              << std::setw(11) << "HiC7_RMS"
+              << std::setw(11) << "Bloom"
               << "Status\n";
-    std::cout << std::string(100, '-') << "\n";
+    std::cout << std::string(106, '-') << "\n";
 
     bool allPassed = true;
 
@@ -83,7 +84,22 @@ int main()
         engine.processBlock(bufL.data(), bufR.data(), 4096);
         float bloomPP = engine.getLastBloom();
 
-        // 2. Test sweet-spot musical chord (C3, G3, E4, B4 at mf = 0.78)
+        // 2. Test High Register (C7 = MIDI 96, E7 = MIDI 100 at mf = 0.78 over first 0.6s singing window)
+        applyFullPreset(engine, p);
+        constexpr int kHiWindow = 26460; // 0.60 s
+        std::vector<float> hiL(kHiWindow, 0.0f), hiR(kHiWindow, 0.0f);
+        engine.noteOn(96,  0.78f);
+        engine.noteOn(100, 0.78f);
+        engine.processBlock(hiL.data(), hiR.data(), kHiWindow);
+        double hiSq = 0.0;
+        for (int i = 0; i < kHiWindow; ++i)
+        {
+            float v = 0.5f * (std::abs(hiL[static_cast<size_t>(i)]) + std::abs(hiR[static_cast<size_t>(i)]));
+            hiSq += static_cast<double>(v * v);
+        }
+        float hiRmsDb = 20.0f * std::log10(static_cast<float>(std::sqrt(hiSq / kHiWindow)) + 1e-9f);
+
+        // 3. Test sweet-spot musical chord (C3, G3, E4, B4 at mf = 0.78)
         applyFullPreset(engine, p);
         std::fill(bufL.begin(), bufL.end(), 0.0f);
         std::fill(bufR.begin(), bufR.end(), 0.0f);
@@ -111,21 +127,104 @@ int main()
 
         bool trimValid  = (std::abs(p.masterTrimDb - 0.0f) < 0.001f);
         bool levelValid = (peakDb <= -2.5f && rmsDb > -30.0f && rmsDb < -12.0f);
+        bool hiValid    = (hiRmsDb > -31.0f); // High C7/E7 must NEVER vanish!
         bool bloomValid = (bloomMF > bloomPP + 0.20f);
 
-        bool pass = trimValid && levelValid && bloomValid;
+        bool pass = trimValid && levelValid && hiValid && bloomValid;
         if (!pass)
             allPassed = false;
 
         std::ostringstream bloomStr;
         bloomStr << static_cast<int>(bloomPP * 100.0f) << "%->" << static_cast<int>(bloomMF * 100.0f) << "%";
 
-        std::cout << std::left << std::setw(48) << p.name
-                  << std::setw(10) << std::fixed << std::setprecision(1) << p.masterTrimDb
-                  << std::setw(12) << peakDb
-                  << std::setw(12) << rmsDb
-                  << std::setw(12) << bloomStr.str()
+        std::cout << std::left << std::setw(46) << p.name
+                  << std::setw(8)  << std::fixed << std::setprecision(1) << p.masterTrimDb
+                  << std::setw(11) << peakDb
+                  << std::setw(11) << rmsDb
+                  << std::setw(11) << hiRmsDb
+                  << std::setw(11) << bloomStr.str()
                   << (pass ? "[PASS]" : "[FAIL]") << "\n";
+    }
+
+    std::cout << "\n=================================================================\n";
+    std::cout << "  KEY-OFF REED ENERGY & KEY-ON VELOCITY CURVE AUDIT              \n";
+    std::cout << "=================================================================\n";
+    {
+        // A. Key-Off Reed Energy Audit (using Preset 13 Close ASMR Mono Mic — most sensitive to action sounds!)
+        auto measureKeyOffTailRms = [&](float noteVel, int holdSamples) -> float {
+            applyFullPreset(engine, presets[12]); // Preset 13: Felt & Wood ASMR Mechanics
+            engine.setRoomMix(0.0f);              // Dry so we measure pure key-off sound without reverb tail
+            std::vector<float> preL(static_cast<size_t>(holdSamples), 0.0f), preR(static_cast<size_t>(holdSamples), 0.0f);
+            engine.noteOn(60, noteVel);
+            engine.processBlock(preL.data(), preR.data(), holdSamples);
+            // Wait 8ms after noteOff for reed damper mute to settle, or measure post-release mechanical burst
+            engine.noteOff(60);
+            std::vector<float> relL(4410, 0.0f), relR(4410, 0.0f); // 100 ms release window
+            engine.processBlock(relL.data(), relR.data(), 4410);
+            double sq = 0.0;
+            // Measure 35ms..100ms after noteOff (after vibrating reed itself is damped, capturing pure key-off thud!)
+            for (int i = 1543; i < 4410; ++i)
+                sq += static_cast<double>(relL[static_cast<size_t>(i)] * relL[static_cast<size_t>(i)]);
+            return 20.0f * std::log10(static_cast<float>(std::sqrt(sq / (4410 - 1543))) + 1e-9f);
+        };
+
+        // 1) Decayed note (held 7 seconds with short sustain = 0.0 -> reed energy == 0 at key-off!)
+        float keyOffDecayedDb = 0.0f;
+        {
+            applyFullPreset(engine, presets[12]);
+            engine.setRoomMix(0.0f);
+            engine.setTonebarSustain(0.0f);
+            std::vector<float> waitL(44100 * 4, 0.0f), waitR(44100 * 4, 0.0f);
+            engine.noteOn(60, 0.50f);
+            engine.processBlock(waitL.data(), waitR.data(), static_cast<int>(waitL.size()));
+            engine.noteOff(60);
+            std::vector<float> relL(4410, 0.0f), relR(4410, 0.0f);
+            engine.processBlock(relL.data(), relR.data(), 4410);
+            float pk = 0.0f;
+            for (float s : relL) pk = std::max(pk, std::abs(s));
+            keyOffDecayedDb = 20.0f * std::log10(pk + 1e-9f);
+        }
+
+        float keyOffSoftDb = measureKeyOffTailRms(0.18f, 6000);
+        float keyOffHardDb = measureKeyOffTailRms(0.95f, 6000);
+
+        bool keyOffPass = (keyOffDecayedDb < -70.0f && keyOffHardDb > keyOffSoftDb + 8.0f && keyOffHardDb < -34.0f);
+        if (!keyOffPass)
+            allPassed = false;
+
+        std::cout << "Key-Off Sound vs Reed Energy: Decayed=" << std::fixed << std::setprecision(1) << keyOffDecayedDb
+                  << " dBFS | SoftRing=" << keyOffSoftDb << " dBFS | LoudRing=" << keyOffHardDb << " dBFS -> "
+                  << (keyOffPass ? "[PASS: Quiet & Energy-Proportional]" : "[FAIL]") << "\n";
+
+        // B. Key-On Mechanical Noise vs Velocity & User Velocity Curve Audit
+        auto measurePureKeyOnNoiseDb = [&](float vel, int velCurve) -> float {
+            applyFullPreset(engine, presets[12]);
+            engine.setRoomMix(0.0f);
+            engine.setVelocityCurve(velCurve);
+            // Isolate pure mechanical key-on movements in the Acoustic Mic (Faint Reed = 0%, Mic = 100%)
+            engine.setAcousticMic(1.0f, 1.0f, 0.0f, false);
+            std::vector<float> l(4410, 0.0f), r(4410, 0.0f);
+            engine.noteOn(60, vel);
+            engine.processBlock(l.data(), r.data(), 4410);
+            double sq = 0.0;
+            for (float s : l) sq += static_cast<double>(s * s);
+            return 20.0f * std::log10(static_cast<float>(std::sqrt(sq / l.size())) + 1e-9f);
+        };
+
+        float keyOnPP   = measurePureKeyOnNoiseDb(0.14f, 1); // Natural curve, pp
+        float keyOnFF   = measurePureKeyOnNoiseDb(0.96f, 1); // Natural curve, ff
+        float curveDelicate = measurePureKeyOnNoiseDb(0.32f, 3); // Delicate pp curve at vel=0.32
+        float curveNatural  = measurePureKeyOnNoiseDb(0.32f, 1); // Natural curve at vel=0.32
+        float curveFirm     = measurePureKeyOnNoiseDb(0.32f, 4); // Firm Punchy curve at vel=0.32
+
+        bool keyOnPass = ((keyOnFF - keyOnPP) > 16.0f && curveDelicate < curveNatural - 3.5f && curveFirm > curveNatural + 3.5f);
+        if (!keyOnPass)
+            allPassed = false;
+
+        std::cout << "Key-On Noise (pp=" << keyOnPP << " dB -> ff=" << keyOnFF << " dB, span=" << (keyOnFF - keyOnPP) << " dB)\n"
+                  << "Key-On Curve @ vel=0.32 (Delicate=" << curveDelicate << " dB < Natural=" << curveNatural
+                  << " dB < Firm=" << curveFirm << " dB) -> "
+                  << (keyOnPass ? "[PASS: Velocity & Curve Locked]" : "[FAIL]") << "\n";
     }
 
     std::cout << "\n=================================================================\n";

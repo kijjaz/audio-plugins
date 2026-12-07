@@ -115,8 +115,10 @@ public:
         // Stage 3: Key-bottoming into front-rail felt occurs slightly AFTER hammer strike
         keyBottomTimeSec_ = escapementTimeSec_ + (0.0020f + 0.0050f * (1.0f - effectiveHammerVel_)) * feltCushion;
 
-        // Stage 1 pedestal/cam felt scrape envelope (continuous envelope top-up)
-        scrapeAmp_ = (0.10f + 0.35f * std::pow(effectiveHammerVel_, 0.65f)) / feltCushion;
+        // Stage 1 pedestal/cam felt scrape envelope:
+        // Strictly scales with velocity (and user Touch Feel curve) with ZERO constant floor at v -> 0!
+        float velActionScale = std::pow(effectiveHammerVel_, 1.42f);
+        scrapeAmp_ = (0.38f * velActionScale) / feltCushion;
         scrapeEnv_ = std::max(scrapeEnv_, 1.0f);
         scrapeDecayCoeff_ = std::exp(-dt_ / std::max(0.0014f, (escapementTimeSec_ + 0.0012f) * 0.85f));
 
@@ -139,34 +141,51 @@ public:
         // Update filter coefficients WITHOUT zeroing filter state on re-strike
         updateScrapeFilter(780.0f * woodStiff, 1.3f, !wasActive);
 
-        // Stage 2: Smooth low-frequency tonebar structural thud (couples into tonebar & pickup)
+        // Stage 2: Smooth low-frequency tonebar structural thud (strictly velocity-scaled, zero floor at pp)
         float hardness = std::max(0.05f, std::min(1.0f, hammerHardnessParam * profile.hammerDurometer));
         thudDecayCoeff_ = std::exp(-dt_ / (0.0085f - 0.0035f * hardness));
-        thudTargetAmp_  = (0.06f + 0.22f * std::pow(effectiveHammerVel_, 0.95f)) * (0.65f + 0.55f * hardness);
+        thudTargetAmp_  = (0.26f * std::pow(effectiveHammerVel_, 1.38f)) * (0.65f + 0.55f * hardness);
 
-        // Stage 3: Wooden keybed bottoming impulse strength (audible even at soft velocities!)
-        keyBottomTargetAmp_ = (0.24f + 0.76f * std::pow(vNorm, 0.68f)) * keyMass / feltCushion;
+        // Stage 3: Wooden keybed bottoming impulse strength (kinetic impact proportional to v^1.48, whisper-soft at pp!)
+        keyBottomTargetAmp_ = (0.88f * std::pow(vNorm, 1.48f)) * keyMass / feltCushion;
     }
 
-    void triggerKeyUp(float currentTineAmplitude, float f0)
+    /**
+     * Triggered on Note-Off / Sustain Pedal Release:
+     * Both the damper-felt graze AND key-off mechanical settle are strictly proportional to the
+     * actual instantaneous vibrational energy of the reed (0 energy -> 0 key-off sound!).
+     */
+    void triggerKeyUp(float reedVibratingEnergy, float f0, float damperHaloAmount = 0.5f)
     {
-        if (!active_)
-            active_ = true;
         if (inReleasePhase_)
             return;
 
         inReleasePhase_ = true;
         f0Release_ = f0;
 
-        // 1. Felt damper touching vibrating tine/reed causes brief mute thump + graze
-        chokeEnv_ = std::min(0.85f, currentTineAmplitude * 1.2f + 0.14f);
-        chokeDecayCoeff_ = std::exp(-dt_ / 0.0075f);
+        // Normalize instantaneous reed vibrational energy (0 when reed has decayed, ~1 at fresh fortissimo ring)
+        float normEnergy = std::max(0.0f, std::min(1.0f, reedVibratingEnergy * 1.15f));
+        if (normEnergy < 0.002f || damperHaloAmount <= 0.001f)
+        {
+            chokeEnv_ = 0.0f;
+            return;
+        }
 
-        // 2. Wooden key back-rail felt return thud
-        float returnImpulse = 0.28f;
-        woodModeV_[0] += returnImpulse * 0.70f;
-        woodModeV_[1] += returnImpulse * 0.35f;
-        woodModeV_[2] += returnImpulse * 0.15f;
+        if (!active_)
+            active_ = true;
+
+        // Kinetic energy absorbed by the felt damper pad scales super-linearly with reed vibration energy
+        float energyWeight = normEnergy * std::sqrt(normEnergy) * (0.25f + 0.85f * damperHaloAmount);
+
+        // 1. Subtle felt damper pad grazing the vibrating reed (zero constant floor!)
+        chokeEnv_ = 0.14f * energyWeight;
+        chokeDecayCoeff_ = std::exp(-dt_ / 0.0055f);
+
+        // 2. Gentle back-rail key settle scaled by remaining reed energy (never a loud fixed thump!)
+        float returnImpulse = 0.042f * energyWeight;
+        woodModeV_[0] += returnImpulse * 0.65f;
+        woodModeV_[1] += returnImpulse * 0.30f;
+        woodModeV_[2] += returnImpulse * 0.12f;
     }
 
     OutputSample processSample()
@@ -245,16 +264,16 @@ public:
             maxWoodEnergy = std::max(maxWoodEnergy, std::abs(uNext) + std::abs(vNext));
         }
 
-        // Process Stage 4: Note-off damper felt choke (continues even if re-triggered, decaying smoothly)
+        // Process Stage 4: Subtle note-off damper felt brush (strictly proportional to reed energy, no loud fake tone)
         float chokeSig = 0.0f;
-        if (chokeEnv_ > 0.0003f)
+        if (chokeEnv_ > 0.0002f)
         {
-            releasePhase_ += 2.0f * 3.14159265358979323846f * std::min(f0Release_, 1200.0f) * dt_;
+            releasePhase_ += 2.0f * 3.14159265358979323846f * std::min(f0Release_, 900.0f) * dt_;
             if (releasePhase_ > 6.2831853f)
                 releasePhase_ -= 6.2831853f;
 
-            float muteWave = std::sin(releasePhase_) * 0.65f + white * 0.25f;
-            chokeSig = muteWave * chokeEnv_ * 0.16f;
+            float muteWave = std::sin(releasePhase_) * 0.35f + white * 0.45f;
+            chokeSig = muteWave * chokeEnv_ * 0.11f;
             chokeEnv_ *= chokeDecayCoeff_;
         }
 

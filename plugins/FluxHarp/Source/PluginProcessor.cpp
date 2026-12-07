@@ -99,13 +99,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
     };
     params.push_back(std::make_unique<juce::AudioParameterChoice>("pickupModel", "Pickup Model", pickupChoices, 0));
 
-    // 3. Keyboard Velocity / Touch Feel
+    // 3. Keyboard Velocity / Touch Feel (shapes BOTH reed response AND key-on mechanical noises)
     juce::StringArray touchChoices{
         "Light Touch (Easy Bark)",
         "Natural Touch",
-        "Heavy Touch (Wide Dynamic)"
+        "Heavy Touch (Weighted)",
+        "Delicate pp (Soft Action)",
+        "Firm Punchy (Fast Bark)"
     };
-    params.push_back(std::make_unique<juce::AudioParameterChoice>("velCurve", "Touch Feel", touchChoices, 1));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("velCurve", "Touch / Vel Curve", touchChoices, 1));
 
     // Bay 1: Reed & Pickup Voicing
     params.push_back(std::make_unique<juce::AudioParameterFloat>(

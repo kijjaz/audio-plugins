@@ -135,7 +135,7 @@ public:
 
     void setVelocityCurve(int curveIdx)
     {
-        velCurveMode_ = std::max(0, std::min(2, curveIdx));
+        velCurveMode_ = std::max(0, std::min(4, curveIdx));
     }
 
     void setPickupDistance(float val)   { voiceParams_.pickupDistance   = std::max(0.0f, std::min(1.0f, val)); }
@@ -227,12 +227,17 @@ public:
             return;
         }
 
-        // Apply user Touch / Velocity Feel curve
+        // Apply user Touch / Velocity Feel curve (governs BOTH reed dynamics AND key-on mechanical noises!)
         float shapedVel = std::max(0.01f, std::min(1.0f, velocity01));
-        if (velCurveMode_ == 0)
-            shapedVel = std::pow(shapedVel, 0.68f); // Light / Effortless Touch
-        else if (velCurveMode_ == 2)
-            shapedVel = std::pow(shapedVel, 1.38f); // Heavy / Weighted Dynamic Touch
+        switch (velCurveMode_)
+        {
+            case 0: shapedVel = std::pow(shapedVel, 0.65f); break; // Light Touch (Easy Bark & Action)
+            case 1: break;                                         // Natural Physical Touch (1.00)
+            case 2: shapedVel = std::pow(shapedVel, 1.38f); break; // Heavy Weighted Touch
+            case 3: shapedVel = std::pow(shapedVel, 1.78f); break; // Delicate pp (Whisper-Quiet Soft Touch)
+            case 4: shapedVel = std::pow(shapedVel, 0.48f); break; // Firm Punchy (Fast Full Bark)
+            default: break;
+        }
 
         int targetIdx = findVoiceForNote(midiNote);
         const auto& profile = keybed_.getProfile(midiNote);
