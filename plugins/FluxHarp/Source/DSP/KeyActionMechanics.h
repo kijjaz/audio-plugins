@@ -155,7 +155,7 @@ public:
      * Both the damper-felt graze AND key-off mechanical settle are strictly proportional to the
      * actual instantaneous vibrational energy of the reed (0 energy -> 0 key-off sound!).
      */
-    void triggerKeyUp(float reedVibratingEnergy, float f0, float damperHaloAmount = 0.5f)
+    void triggerKeyUp(float reedVibratingEnergy, float f0, float damperHaloAmount = 0.5f, float releaseTimeNorm = 0.22f)
     {
         if (inReleasePhase_)
             return;
@@ -174,12 +174,14 @@ public:
         if (!active_)
             active_ = true;
 
-        // Kinetic energy absorbed by the felt damper pad scales super-linearly with reed vibration energy
-        float energyWeight = normEnergy * std::sqrt(normEnergy) * (0.25f + 0.85f * damperHaloAmount);
+        // Loose / long release times cushion the damper pad landing smoothly; tight release times snap crisply
+        float releaseSoftness = 1.0f / (1.0f + 1.8f * std::max(0.0f, releaseTimeNorm - 0.25f));
+        float energyWeight = normEnergy * std::sqrt(normEnergy) * (0.25f + 0.85f * damperHaloAmount) * releaseSoftness;
 
         // 1. Subtle felt damper pad grazing the vibrating reed (zero constant floor!)
         chokeEnv_ = 0.14f * energyWeight;
-        chokeDecayCoeff_ = std::exp(-dt_ / 0.0055f);
+        float grazeTau = 0.0045f + 0.010f * releaseTimeNorm;
+        chokeDecayCoeff_ = std::exp(-dt_ / grazeTau);
 
         // 2. Gentle back-rail key settle scaled by remaining reed energy (never a loud fixed thump!)
         float returnImpulse = 0.042f * energyWeight;

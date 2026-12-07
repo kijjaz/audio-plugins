@@ -45,6 +45,7 @@ struct VoiceParameters
     float unevenness               = 0.55f; // 0.0 (Blueprint Ideal) .. 1.0 (Vintage Per-Key Seeded Variance)
     float strikeJitter             = 0.25f; // 0.0 (Identical Strikes) .. 1.0 (Organic Per-Strike Reed/Hammer Jitter)
     float tonebarSustain           = 0.60f; // 0.0 (Short 0.35s) .. 1.0 (Long Singing 14s)
+    float releaseTime              = 0.20f; // 0.0 (8ms Tight Funk Mute) .. 1.0 (2.2s Loose Half-Damped Tail)
     float bloomThreshold           = 0.52f; // 0.0 (Always Full) .. 1.0 (Strong Thin-to-Full Sweet Spot)
     float damperNoiseLevel         = 0.52f; // 0.0 .. 1.0 (Sympathetic Harp Coupling & Note-Off Damper)
 };
@@ -413,6 +414,12 @@ public:
         activeSubSteps_ = contactSubSteps_ * pitchSubMult;
         activeSubDt_    = dt_ / static_cast<float>(activeSubSteps_);
 
+        // Physical Release Time (felt damper stiffness / bridle-strap clearance):
+        // Sweeps exponentially from 8 ms (0.0 = Tight Funk Mute) -> 24 ms (0.20 = Classic Vintage) -> 2.20 s (1.0 = Loose Singing Tail)
+        float baseRelSec = 0.008f * std::pow(275.0f, params.releaseTime);
+        float normKeyRel = std::max(0.0f, std::min(1.0f, (static_cast<float>(midiNote_) - 21.0f) / 87.0f));
+        float fundReleaseTau = baseRelSec * (1.16f - 0.28f * normKeyRel);
+
         float audibleCeiling = std::min(static_cast<float>(sampleRate_ * 0.45), 16500.0f);
         for (int m = 0; m < kNumModes; ++m)
         {
@@ -423,7 +430,8 @@ public:
             }
             modeEnabled_[m] = true;
             float tau = std::max(0.003f, modeTaus[m]);
-            float damperTau = 0.022f / static_cast<float>(1 + m);
+            // Upper overtones damp faster against soft wool felt than the fundamental, and release never exceeds held sustain!
+            float damperTau = std::min(tau, std::max(0.002f, fundReleaseTau / (1.0f + 0.90f * static_cast<float>(m))));
 
             float w = 2.0f * 3.14159265358979323846f * modeFreqs[m] * dt_;
             modeCos_[m] = std::cos(w);
@@ -857,7 +865,7 @@ private:
     void triggerDamperMute()
     {
         isMutedByDamper_ = true;
-        action_.triggerKeyUp(getCurrentAmplitude(), f0_, cachedParams_.damperNoiseLevel);
+        action_.triggerKeyUp(getCurrentAmplitude(), f0_, cachedParams_.damperNoiseLevel, cachedParams_.releaseTime);
     }
 
     /**

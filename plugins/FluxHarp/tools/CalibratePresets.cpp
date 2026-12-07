@@ -36,14 +36,17 @@ static void applyFullPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpA
     engine.setStrikeJitter(p.strikeJitter);
     engine.setReedRandomSeed(p.reedSeed, p.reedStyle);
     engine.setTonebarSustain(p.tonebarSustain);
+    engine.setReleaseTime(p.releaseTime);
     engine.setBloomThreshold(p.bloomThreshold);
     engine.setDamperNoiseLevel(p.damperNoiseLevel);
-    engine.setAcousticMic(p.micLevel, p.micMovements, p.micAir, p.micStereo);
+    engine.setAcousticMic(p.micLevel, p.micMovements, p.micAir, p.micStereo, p.micTone);
+    engine.setPreampModel(p.preampModel);
     engine.setPreampDrive(p.preampDrive);
     engine.setToneControls(p.bassBoost, p.bellTreble, p.midEq);
     engine.setVibrato(p.vibRateHz, p.vibDepth, p.vibStereo);
     engine.setChorusMix(p.chorusMix);
     engine.setRoomMix(p.roomMix);
+    engine.setStereoWidth(p.stereoWidth);
     engine.setMasterTrimDb(p.masterTrimDb);
 }
 
@@ -352,6 +355,7 @@ int main()
     checkParam("4. Warmth (HF Damping)",    [](auto& e){ e.setCoilInductance(0.0f); },   [](auto& e){ e.setCoilInductance(1.0f); });
     checkParam("5. Overtone Bell Chime",    [](auto& e){ e.setChimeLevel(0.0f); },       [](auto& e){ e.setChimeLevel(1.0f); });
     checkParam("6. Tonebar Sustain",        [](auto& e){ e.setTonebarSustain(0.0f); },   [](auto& e){ e.setTonebarSustain(1.0f); });
+    checkParam("6b. Key-Off Release Time",  [](auto& e){ e.setReleaseTime(0.0f); },      [](auto& e){ e.setReleaseTime(1.0f); });
     checkParam("7. Wood Key Thud",          [](auto& e){ e.setKeyWoodLevel(0.0f); },     [](auto& e){ e.setKeyWoodLevel(1.0f); });
     checkParam("8. Hammer Tip Hardness",    [](auto& e){ e.setHammerHardness(0.0f); },   [](auto& e){ e.setHammerHardness(1.0f); });
     checkParam("9. Touch Bloom",            [](auto& e){ e.setBloomThreshold(0.0f); },   [](auto& e){ e.setBloomThreshold(1.0f); });
@@ -377,6 +381,8 @@ int main()
     checkParam("12. Acoustic Mic Level",    [](auto& e){ e.setAcousticMic(0.0f, 0.7f, 0.7f, true); }, [](auto& e){ e.setAcousticMic(1.0f, 0.7f, 0.7f, true); });
     checkParam("13. Mic Key Movements",     [](auto& e){ e.setAcousticMic(0.8f, 0.0f, 0.3f, true); }, [](auto& e){ e.setAcousticMic(0.8f, 1.0f, 0.3f, true); });
     checkParam("14. Mic Faint Reed Air",    [](auto& e){ e.setAcousticMic(0.8f, 0.3f, 0.0f, true); }, [](auto& e){ e.setAcousticMic(0.8f, 0.3f, 1.0f, true); });
+    checkParam("14b. Mic Lid / Air Tone",   [](auto& e){ e.setAcousticMic(0.8f, 0.5f, 0.7f, true, -1.0f); }, [](auto& e){ e.setAcousticMic(0.8f, 0.5f, 0.7f, true, 1.0f); });
+    checkParam("15a. Preamp Circuit Model", [](auto& e){ e.setPreampModel(1); e.setPreampDrive(0.45f); }, [](auto& e){ e.setPreampModel(2); e.setPreampDrive(0.45f); });
     checkParam("15. Tube Preamp Drive",     [](auto& e){ e.setPreampDrive(0.0f); },      [](auto& e){ e.setPreampDrive(1.0f); });
     checkParam("16. Bass EQ (115Hz)",       [](auto& e){ e.setToneControls(-1.0f, 0.0f, 0.0f); }, [](auto& e){ e.setToneControls(1.0f, 0.0f, 0.0f); });
     checkParam("17. Mid Bite EQ (850Hz)",   [](auto& e){ e.setToneControls(0.0f, 0.0f, -1.0f); }, [](auto& e){ e.setToneControls(0.0f, 0.0f, 1.0f); });

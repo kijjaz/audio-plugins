@@ -114,21 +114,20 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fluxharp-v0.3.1
-          name: "FluxHarp v0.3.1 — Singing Treble Voicing, Reed-Energy Key-Off & Velocity-Curved Action"
+          tag_name: fluxharp-v0.4.0
+          name: "FluxHarp v0.4.0 — 6-Card Intuitive UI, Floating Hover Tooltips, Release Time & Preamp Circuits"
           fail_on_unmatched_files: false
           body: |
-            ### FluxHarp v0.3.1 — Singing Treble Voicing, Reed-Energy Key-Off, Velocity-Curved Action & Seeded 88-Reed Engine
+            ### FluxHarp v0.4.0 — Intuitive 6-Card Electric Piano, Floating Hover Tooltips, Key-Off Release Time & Mono/Stereo Acoustic Mic
             
             #### 📦 Direct Downloads:
-            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.1/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.1/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.4.0/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
+            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.4.0/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
 
-            #### 🌟 What's New in v0.3.1:
-            - **Singing High-Register (`C5–C8`) Voicing & Pitch-Scaled Hammer Rebound:** Added key-tracked pickup coil cutoffs (never choking high fundamentals on warm presets), graded 88-key treble hammer durometer, pitch-scaled stiff cantilever rebound (`< 0.45` cycle contact duration up to `C8`), and close-voiced treble magnetic pole alignment.
-            - **Reed-Energy-Proportional Key-Off Damping:** Key-off damper graze and back-rail settle now scale strictly with the reed's instantaneous phase-space vibrational energy (`0` sound when a note has already rung out, subtle natural felt mute when releasing a ringing reed).
-            - **Velocity-Curved Key-On Action + 5 Velocity Curves:** All key-on felt/wood/harp action sounds scale super-linearly (`v^1.4–1.5`, zero loud floor at `pp`) and track 5 selectable **Velocity Curves** (`Light Touch`, `Natural Touch`, `Heavy Touch`, `Delicate pp`, `Firm Punchy`).
-            - **Seeded 88-Reed Randomness (`#0001–#9999` + `RND`), Moving-Reed Collision & Mono/Stereo Acoustic Mic:** Includes deterministic 88-reed randomness with 4 styles, zero-click moving-reed Hunt–Crossley collision, 8 reed × 7 pickup models, Mono/Stereo Acoustic Piano Mic, and 24 presets at `0.0 dB` unity trim.
+            #### 🌟 What's New in v0.4.0:
+            - **Redesigned 6-Section Signal-Flow UI + Floating Mouse Hover Tooltips:** Every knob, dropdown, button, and display now shows a formatted floating mouse-hover explanation card AND a zero-flicker live inspector bar with real physical units (`mm`, `ms`, `s`, `dB`, `Hz`, `%`), organized cleanly into `1. Reed & Pickup`, `2. Envelope & Touch`, `3. Mechanics & Reed Seed`, `4. Acoustic Piano Mic`, `5. Preamp & Tone EQ`, and `6. Tremolo, Chorus & Space`.
+            - **Physical Key-Off `Release` Control (`8 ms` to `2.20 s`):** Dial anything from ultra-tight `8 ms` funk/Clav damper cuts to warm vintage felt (`30–120 ms`) and lush `2.2 s` half-damped singing release tails.
+            - **3 Preamp Circuits, Mic Lid/Air Tilt, Stereo Harp Width & 28 Presets:** Added `12AX7 Warm Tube`, `Studio JFET Clean`, and `Suitcase 2x12 Speaker Amp` topologies, `Lid / Air Tone` tilt on the Mono/Stereo Acoustic Piano Mic, `Stereo Harp Width` (`Mono 0% .. 150% Wide`), quick Tremolo mode pills, and 28 factory presets calibrated strictly at `0.0 dB` unity trim.
           files: |
             release_pkgs/FluxHarp-macOS-Universal.zip
             release_pkgs/FluxHarp-Windows-x64.zip

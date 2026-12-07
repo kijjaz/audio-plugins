@@ -62,9 +62,13 @@ public:
         micCaseIdx_ = 0;
         micShadowLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 3400.0f * dt_);
         micHpCoeff_       = std::exp(-2.0f * 3.14159265358979323846f * 85.0f * dt_);
+        micTiltLpCoeff_   = std::exp(-2.0f * 3.14159265358979323846f * 1350.0f * dt_);
 
         dampCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 2600.0f * dt_);
-        preampSmoothCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 4200.0f * dt_);
+        preampSmoothCoeff_   = std::exp(-2.0f * 3.14159265358979323846f * 4200.0f * dt_);
+        fetSmoothCoeff_      = std::exp(-2.0f * 3.14159265358979323846f * 11500.0f * dt_);
+        suitcaseConeLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 3100.0f * dt_);
+        suitcaseCabHpCoeff_  = std::exp(-2.0f * 3.14159265358979323846f * 68.0f * dt_);
 
         updateToneFilters();
         reset();
@@ -115,6 +119,8 @@ public:
         micCaseIdx_ = 0;
         micShadowL_ = micShadowR_ = 0.0f;
         micHpX1L_ = micHpY1L_ = micHpX1R_ = micHpY1R_ = 0.0f;
+        micTiltLpL_ = micTiltLpR_ = 0.0f;
+        cabHpX1L_ = cabHpY1L_ = cabHpX1R_ = cabHpY1R_ = 0.0f;
 
         for (auto& a : keyActivity_)
             a = 0.0f;
@@ -147,6 +153,7 @@ public:
     void setUnevenness(float val)       { voiceParams_.unevenness       = std::max(0.0f, std::min(1.0f, val)); }
     void setStrikeJitter(float val)     { voiceParams_.strikeJitter     = std::max(0.0f, std::min(1.0f, val)); }
     void setTonebarSustain(float val)   { voiceParams_.tonebarSustain   = std::max(0.0f, std::min(1.0f, val)); }
+    void setReleaseTime(float val)      { voiceParams_.releaseTime      = std::max(0.0f, std::min(1.0f, val)); }
     void setBloomThreshold(float val)   { voiceParams_.bloomThreshold   = std::max(0.0f, std::min(1.0f, val)); }
     void setDamperNoiseLevel(float val) { voiceParams_.damperNoiseLevel = std::max(0.0f, std::min(1.0f, val)); }
 
@@ -171,15 +178,18 @@ public:
         }
     }
 
-    void setAcousticMic(float level01, float movements01, float faintAir01, bool stereoPair)
+    void setAcousticMic(float level01, float movements01, float faintAir01, bool stereoPair, float micToneTilt = 0.0f)
     {
         micLevel_     = std::max(0.0f, std::min(1.0f, level01));
         micMovements_ = std::max(0.0f, std::min(1.0f, movements01));
         micAir_       = std::max(0.0f, std::min(1.0f, faintAir01));
         micStereo_    = stereoPair;
+        micTone_      = std::max(-1.0f, std::min(1.0f, micToneTilt));
     }
 
+    void setPreampModel(int modelIdx)   { preampModel_ = std::max(0, std::min(2, modelIdx)); }
     void setPreampDrive(float val)      { preampDrive_ = std::max(0.0f, std::min(1.0f, val)); }
+    void setStereoWidth(float val)      { stereoWidth_ = std::max(0.0f, std::min(1.5f, val)); }
 
     void setToneControls(float bassBoostNorm, float bellTrebleNorm, float midEqNorm = 0.0f)
     {
@@ -433,23 +443,60 @@ public:
             }
 
             // =========================================================================
-            // PATH A: INTERNAL ELECTRIC PIANO DI -> TUBE PREAMP -> EQ -> VIBRATO -> CHORUS
+            // PATH A: INTERNAL ELECTRIC PIANO DI -> PREAMP CIRCUIT -> EQ -> VIBRATO -> CHORUS
             // =========================================================================
             float cleanL = sumDiL * 0.52f;
             float cleanR = sumDiR * 0.52f;
 
+            float preL = cleanL;
+            float preR = cleanR;
             float satBlend = preampDrive_ * preampDrive_;
-            float driveMult = 1.0f + 2.4f * satBlend;
-            float makeup = 1.0f / (1.0f + 0.55f * satBlend);
 
-            float drivenL = std::tanh(cleanL * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
-            float drivenR = std::tanh(cleanR * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
+            if (preampModel_ == 1)
+            {
+                // 1: Studio JFET Clean Buffer (High headroom, wide 11.5 kHz transient clarity, subtle 2nd-harmonic sheen)
+                float driveMult = 1.0f + 1.55f * satBlend;
+                float makeup = 1.0f / (1.0f + 0.36f * satBlend);
+                float bias = 0.14f * satBlend;
+                float dL = std::tanh(cleanL * driveMult + bias) - std::tanh(bias);
+                float dR = std::tanh(cleanR * driveMult + bias) - std::tanh(bias);
+                preampSmoothL_ = (1.0f - fetSmoothCoeff_) * dL + fetSmoothCoeff_ * preampSmoothL_;
+                preampSmoothR_ = (1.0f - fetSmoothCoeff_) * dR + fetSmoothCoeff_ * preampSmoothR_;
+                preL = ((1.0f - satBlend) * cleanL + satBlend * preampSmoothL_ * makeup) * 1.03f;
+                preR = ((1.0f - satBlend) * cleanR + satBlend * preampSmoothR_ * makeup) * 1.03f;
+            }
+            else if (preampModel_ == 2)
+            {
+                // 2: Suitcase Twin-12" Speaker Amp (Push-pull compression + 68 Hz cabinet punch + 3.1 kHz paper-cone contour)
+                float driveMult = 1.15f + 2.95f * satBlend;
+                float makeup = 1.0f / (1.06f + 0.62f * satBlend);
+                float dL = std::tanh(cleanL * driveMult + 0.05f * satBlend) - std::tanh(0.05f * satBlend);
+                float dR = std::tanh(cleanR * driveMult + 0.05f * satBlend) - std::tanh(0.05f * satBlend);
+                preampSmoothL_ = (1.0f - suitcaseConeLpCoeff_) * dL + suitcaseConeLpCoeff_ * preampSmoothL_;
+                preampSmoothR_ = (1.0f - suitcaseConeLpCoeff_) * dR + suitcaseConeLpCoeff_ * preampSmoothR_;
 
-            preampSmoothL_ = (1.0f - preampSmoothCoeff_) * drivenL + preampSmoothCoeff_ * preampSmoothL_;
-            preampSmoothR_ = (1.0f - preampSmoothCoeff_) * drivenR + preampSmoothCoeff_ * preampSmoothR_;
+                float cabL = preampSmoothL_ - cabHpX1L_ + suitcaseCabHpCoeff_ * cabHpY1L_;
+                cabHpX1L_ = preampSmoothL_;
+                cabHpY1L_ = cabL;
+                float cabR = preampSmoothR_ - cabHpX1R_ + suitcaseCabHpCoeff_ * cabHpY1R_;
+                cabHpX1R_ = preampSmoothR_;
+                cabHpY1R_ = cabR;
 
-            float preL = (1.0f - satBlend) * cleanL + satBlend * preampSmoothL_ * makeup;
-            float preR = (1.0f - satBlend) * cleanR + satBlend * preampSmoothR_ * makeup;
+                preL = cabL * makeup * 1.08f;
+                preR = cabR * makeup * 1.08f;
+            }
+            else
+            {
+                // 0: Warm 12AX7 Triode Preamp (Classic asymmetric tube warmth)
+                float driveMult = 1.0f + 2.4f * satBlend;
+                float makeup = 1.0f / (1.0f + 0.55f * satBlend);
+                float drivenL = std::tanh(cleanL * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
+                float drivenR = std::tanh(cleanR * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
+                preampSmoothL_ = (1.0f - preampSmoothCoeff_) * drivenL + preampSmoothCoeff_ * preampSmoothL_;
+                preampSmoothR_ = (1.0f - preampSmoothCoeff_) * drivenR + preampSmoothCoeff_ * preampSmoothR_;
+                preL = (1.0f - satBlend) * cleanL + satBlend * preampSmoothL_ * makeup;
+                preR = (1.0f - satBlend) * cleanR + satBlend * preampSmoothR_ * makeup;
+            }
 
             // 3-Band Tone Stack (Bass 115 Hz + Mid Bite 850 Hz + Bell Air 2.8 kHz)
             float eqL = processLowShelf(preL, lowShelfIc1L_, lowShelfIc2L_);
@@ -556,8 +603,18 @@ public:
                 micHpX1R_ = micFinalR;
                 micHpY1R_ = hpR;
 
-                micFinalL = std::tanh(hpL * 0.92f) * 0.62f;
-                micFinalR = std::tanh(hpR * 0.92f) * 0.62f;
+                // Acoustic Mic Tilt Voicing (micTone_ < 0: Close Warm Under-Lid Wood; micTone_ > 0: Open-Lid Air Shimmer)
+                micTiltLpL_ = (1.0f - micTiltLpCoeff_) * hpL + micTiltLpCoeff_ * micTiltLpL_;
+                micTiltLpR_ = (1.0f - micTiltLpCoeff_) * hpR + micTiltLpCoeff_ * micTiltLpR_;
+                float airL = hpL - micTiltLpL_;
+                float airR = hpR - micTiltLpR_;
+                float lowGain  = 1.0f - 0.45f * micTone_;
+                float highGain = 1.0f + 0.75f * micTone_;
+                float voicedL = micTiltLpL_ * lowGain + airL * highGain;
+                float voicedR = micTiltLpR_ * lowGain + airR * highGain;
+
+                micFinalL = std::tanh(voicedL * 0.92f) * 0.62f;
+                micFinalR = std::tanh(voicedR * 0.92f) * 0.62f;
             }
 
             // Combine DI Preamp Path + External Acoustic Piano Microphone
@@ -596,9 +653,11 @@ public:
                 mixR = mixR * (1.0f - 0.22f * roomMix_) + wetR * wetScale;
             }
 
-            // 5. Master Trim & Gentle Safety Ceiling
-            float finalL = mixL * masterTrimLinear_ * 0.85f;
-            float finalR = mixR * masterTrimLinear_ * 0.85f;
+            // 5. Mid-Side Stereo Harp Width (0.0 = Mono, 1.0 = Natural Stereo, 1.5 = Wide Stage) & Master Trim
+            float mid  = 0.5f * (mixL + mixR);
+            float side = 0.5f * (mixL - mixR) * stereoWidth_;
+            float finalL = (mid + side) * masterTrimLinear_ * 0.85f;
+            float finalR = (mid - side) * masterTrimLinear_ * 0.85f;
 
             if (std::abs(finalL) > 0.95f)
                 finalL = 0.95f * std::tanh(finalL / 0.95f);
@@ -772,6 +831,7 @@ private:
     float micLevel_     = 0.0f;
     float micMovements_ = 0.55f;
     float micAir_       = 0.60f;
+    float micTone_      = 0.0f;
     bool  micStereo_    = true;
 
     std::vector<float> micItdLtoR_, micItdRtoL_;
@@ -784,11 +844,20 @@ private:
     float micShadowL_ = 0.0f, micShadowR_ = 0.0f;
     float micHpCoeff_ = 0.98f;
     float micHpX1L_ = 0.0f, micHpY1L_ = 0.0f, micHpX1R_ = 0.0f, micHpY1R_ = 0.0f;
+    float micTiltLpCoeff_ = 0.7f;
+    float micTiltLpL_ = 0.0f, micTiltLpR_ = 0.0f;
 
+    int   preampModel_ = 0; // 0 = 12AX7 Tube, 1 = Studio JFET, 2 = Suitcase Speaker Amp
     float preampDrive_ = 0.15f;
     float preampSmoothCoeff_ = 0.5f;
+    float fetSmoothCoeff_ = 0.2f;
+    float suitcaseConeLpCoeff_ = 0.6f;
+    float suitcaseCabHpCoeff_ = 0.99f;
     float preampSmoothL_ = 0.0f;
     float preampSmoothR_ = 0.0f;
+    float cabHpX1L_ = 0.0f, cabHpY1L_ = 0.0f, cabHpX1R_ = 0.0f, cabHpY1R_ = 0.0f;
+
+    float stereoWidth_ = 1.0f;
 
     float bassBoost_   = 0.15f;
     float midEq_       = 0.0f;
