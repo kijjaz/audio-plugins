@@ -7,19 +7,22 @@
 int main()
 {
     std::cout << "=================================================================\n";
-    std::cout << "  FLUXHARP 96 kHz SAMPLE-RATE INVARIANCE & STABILITY AUDIT       \n";
+    std::cout << "  FLUXHARP v0.2.0 96 kHz SAMPLE-RATE INVARIANCE & STABILITY AUDIT\n";
     std::cout << "=================================================================\n";
 
     bool allPassed = true;
-    const char* modelNames[5] = {
-        "Iron Fork (Inductive Tine)",
-        "Bell Dyno (FET Tine)",
-        "Amber Reed (200A Comb)",
-        "Velvet Reed (140B Tube)",
-        "Dual Flux (Fork + Comb)"
+    const char* modelNames[8] = {
+        "0. Iron Fork (Stage Tine)",
+        "1. Bell Dyno (Hardened Tine)",
+        "2. Amber Reed (200A Solder)",
+        "3. Velvet Reed (140B Tube)",
+        "4. Dual Flux (Studio Billet)",
+        "5. Sticky Pad (Plucked Reed)",
+        "6. Clav-Tine (Tangential Bar)",
+        "7. Glass Celeste (Alloy Bar)"
     };
 
-    for (int m = 0; m < 5; ++m)
+    for (int m = 0; m < 8; ++m)
     {
         FluxHarpDSP::FluxHarpEngine eng44;
         FluxHarpDSP::FluxHarpEngine eng96;
@@ -27,8 +30,15 @@ int main()
         eng44.setSampleRate(44100.0);
         eng96.setSampleRate(96000.0);
 
-        eng44.setTransducerModel(m);
-        eng96.setTransducerModel(m);
+        auto configure = [m](FluxHarpDSP::FluxHarpEngine& e) {
+            e.setTransducerModel(m);
+            e.setPickupModel(0); // Matched signature pickup (covers Alnico, Dyno FET, 150V Comb, Tube Comb, Optical, Dual)
+            e.setAcousticMic(0.38f, 0.65f, 0.70f, (m & 1) == 0); // Test both Stereo & Mono mic engines!
+            e.setChorusMix(0.25f);
+            e.setToneControls(0.18f, 0.08f, 0.12f);
+        };
+        configure(eng44);
+        configure(eng96);
 
         constexpr int kSamples44 = 44100;
         constexpr int kSamples96 = 96000;
@@ -36,17 +46,22 @@ int main()
         std::vector<float> buf44L(kSamples44, 0.0f), buf44R(kSamples44, 0.0f);
         std::vector<float> buf96L(kSamples96, 0.0f), buf96R(kSamples96, 0.0f);
 
-        // Trigger bass (A1=33), mid (C4=60), and treble (C6=84) across velocities
+        // Trigger bass (A1=33), mid (C4=60), and treble (C6=84), plus a moving-reed retrigger at 0.25s!
+        eng44.setSustainPedal(true);
         eng44.noteOn(33, 0.65f);
         eng44.noteOn(60, 0.85f);
         eng44.noteOn(84, 0.92f);
+        eng44.processBlock(buf44L.data(), buf44R.data(), kSamples44 / 4);
+        eng44.noteOn(60, 0.78f); // Re-strike moving reed!
+        eng44.processBlock(buf44L.data() + kSamples44 / 4, buf44R.data() + kSamples44 / 4, kSamples44 - (kSamples44 / 4));
 
+        eng96.setSustainPedal(true);
         eng96.noteOn(33, 0.65f);
         eng96.noteOn(60, 0.85f);
         eng96.noteOn(84, 0.92f);
-
-        eng44.processBlock(buf44L.data(), buf44R.data(), kSamples44);
-        eng96.processBlock(buf96L.data(), buf96R.data(), kSamples96);
+        eng96.processBlock(buf96L.data(), buf96R.data(), kSamples96 / 4);
+        eng96.noteOn(60, 0.78f); // Re-strike moving reed!
+        eng96.processBlock(buf96L.data() + kSamples96 / 4, buf96R.data() + kSamples96 / 4, kSamples96 - (kSamples96 / 4));
 
         bool hasNaN = false;
         for (int i = 0; i < kSamples96; ++i)
@@ -85,7 +100,7 @@ int main()
         if (!pass)
             allPassed = false;
 
-        std::cout << std::left << std::setw(28) << modelNames[m]
+        std::cout << std::left << std::setw(30) << modelNames[m]
                   << " | 44.1k RMS: " << std::fixed << std::setprecision(2) << rms44Db << " dB"
                   << " | 96.0k RMS: " << rms96Db << " dB"
                   << " | Delta: " << deltaDb << " dB "
@@ -95,9 +110,8 @@ int main()
     std::cout << std::string(98, '-') << "\n";
     if (allPassed)
     {
-        std::cout << ">>> 96 kHz SAMPLE-RATE INVARIANCE PASSED across all 5 Transducer Models (Delta <= 0.20 dB)! <<<\n";
+        std::cout << ">>> 96 kHz SAMPLE-RATE INVARIANCE PASSED across all 8 Models + Acoustic Mic + Moving-Reed Retrigger (Delta <= 0.20 dB)! <<<\n";
         return 0;
     }
     return 1;
 }
-

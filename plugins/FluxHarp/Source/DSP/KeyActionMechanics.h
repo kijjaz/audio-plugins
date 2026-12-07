@@ -11,23 +11,22 @@ namespace FluxHarpDSP
 /**
  * Models the 4-stage physical mechanics of pressing and releasing a wooden key:
  *   1. Pre-strike pedestal/cam/whippen felt friction (t = 0 -> t_escapement)
- *   2. Hammer-to-Tine/Reed non-linear Hunt-Crossley structural impact (t = t_escapement)
+ *   2. Hammer-to-Tine/Reed arrival trigger (or immediate Sticky-Pad pull for Pianet reeds)
  *   3. Wooden keystick bottoming into front-rail punching felt & pine keybed box (t = t_escapement + dt_dip)
  *   4. Note-off felt damper / bridle-strap mute & back-rail wooden key return
  *
- * Also outputs discrete structural impulses (`harpRailImpactImpulse`) when the wooden key
- * strikes the keybed and when the hammer hits the root block, which feed the whole-instrument
- * `SharedHarpResonator` (exciting all tonebars across the harp into the pickups).
+ * Preserves all ongoing resonator & filter states continuously across rapid re-strikes so
+ * re-pressing an active key never introduces state-reset clicks.
  */
 class KeyActionMechanics
 {
 public:
     struct OutputSample
     {
-        float acousticWoodAndFelt   = 0.0f; // Direct wooden keystick & felt action sound
+        float acousticWoodAndFelt   = 0.0f; // Direct wooden keystick, felt slide, key return & damper kiss
         float localTonebarThud      = 0.0f; // Smooth low-frequency thud coupled into this key's tonebar
         float harpRailImpactImpulse = 0.0f; // Impulse sent into the Shared 88-Key Harp Frame & Tonebar Bus
-        bool  hammerStrikeNow       = false; // True on the exact sample when hammer reaches tine/reed
+        bool  hammerStrikeNow       = false; // True on the exact sample when hammer reaches strike plane
         float effectiveHammerVel    = 0.0f; // Momentum-adjusted velocity after wood inertia & escapement
         float bodyBloomFactor       = 0.0f; // 0..1 non-linear "full sound emergence" factor
     };
@@ -66,20 +65,28 @@ public:
                         float rawVelocity,
                         float unevennessAmt,
                         float hammerHardnessParam,
+                        bool isPluckedPad,
                         const KeyPhysicalProfile& profile)
     {
+        const bool wasActive = active_;
         active_ = true;
         inReleasePhase_ = false;
         hammerFired_ = false;
         keyBottomFired_ = false;
         elapsedSec_ = 0.0f;
 
+        // If damper choke was still decaying from a rapid release, let it decay faster smoothly (no hard cut)
+        if (wasActive && chokeEnv_ > 0.0f)
+            chokeDecayCoeff_ = std::exp(-dt_ / 0.0018f);
+
         midiNote_ = midiNote;
-        rngState_ = static_cast<uint32_t>(midiNote * 7919 + static_cast<int>(rawVelocity * 1000.0f) + 12345);
+        rngState_ ^= static_cast<uint32_t>(midiNote * 7919 + static_cast<int>(rawVelocity * 1000.0f) + 12345);
+        if (rngState_ == 0)
+            rngState_ = 19730514u;
 
         // Apply per-key wooden keystick mass inertia (scaled by unevennessAmt)
-        float keyMass   = 1.0f + unevennessAmt * (profile.woodMassRatio - 1.0f) * 1.6f;
-        float woodStiff = 1.0f + unevennessAmt * (profile.woodStiffnessRatio - 1.0f) * 1.6f;
+        float keyMass     = 1.0f + unevennessAmt * (profile.woodMassRatio - 1.0f) * 1.6f;
+        float woodStiff   = 1.0f + unevennessAmt * (profile.woodStiffnessRatio - 1.0f) * 1.6f;
         float feltCushion = 1.0f + unevennessAmt * (profile.feltThicknessRatio - 1.0f) * 1.4f;
 
         float vNorm = std::max(0.01f, std::min(1.0f, rawVelocity));
@@ -97,17 +104,21 @@ public:
         bodyBloomFactor_ = 0.06f + 0.94f * (vPow3 / (1.0f + vPow3));
 
         // Stage 1: Escapement travel time before hammer strikes tine/reed
-        escapementTimeSec_ = (0.0010f + 0.0048f * std::pow(1.0f - effectiveHammerVel_, 1.6f)) * keyMass;
+        // (Sticky-pad plucked reeds lift immediately as the key descends!)
+        if (isPluckedPad)
+            escapementTimeSec_ = 0.00025f * keyMass;
+        else
+            escapementTimeSec_ = (0.0010f + 0.0045f * std::pow(1.0f - effectiveHammerVel_, 1.6f)) * keyMass;
 
         // Stage 3: Key-bottoming into front-rail felt occurs slightly AFTER hammer strike
         keyBottomTimeSec_ = escapementTimeSec_ + (0.0020f + 0.0050f * (1.0f - effectiveHammerVel_)) * feltCushion;
 
-        // Stage 1 pedestal/cam felt scrape envelope
+        // Stage 1 pedestal/cam felt scrape envelope (continuous envelope top-up)
         scrapeAmp_ = (0.10f + 0.35f * std::pow(effectiveHammerVel_, 0.65f)) / feltCushion;
-        scrapeEnv_ = 1.0f;
-        scrapeDecayCoeff_ = std::exp(-dt_ / std::max(0.0014f, escapementTimeSec_ * 0.85f));
+        scrapeEnv_ = std::max(scrapeEnv_, 1.0f);
+        scrapeDecayCoeff_ = std::exp(-dt_ / std::max(0.0014f, (escapementTimeSec_ + 0.0012f) * 0.85f));
 
-        // Configure 3 wooden keystick & pine keybed cavity modal resonators
+        // Configure 3 wooden keystick & pine keybed cavity modal resonators (preserve existing modal U/V!)
         float keyNorm = static_cast<float>(std::max(21, std::min(108, midiNote)) - 21) / 87.0f;
         float keyLengthFactor = 1.0f + 0.22f * (keyNorm - 0.5f);
 
@@ -123,7 +134,8 @@ public:
             woodSin_[i] = r * std::sin(omega);
         }
 
-        updateScrapeFilter(780.0f * woodStiff, 1.3f);
+        // Update filter coefficients WITHOUT zeroing filter state on re-strike
+        updateScrapeFilter(780.0f * woodStiff, 1.3f, !wasActive);
 
         // Stage 2: Smooth low-frequency tonebar structural thud (couples into tonebar & pickup)
         float hardness = std::max(0.05f, std::min(1.0f, hammerHardnessParam * profile.hammerDurometer));
@@ -143,7 +155,6 @@ public:
 
         inReleasePhase_ = true;
         f0Release_ = f0;
-        releasePhase_ = 0.0f;
 
         // 1. Felt damper touching vibrating tine/reed causes brief mute thump + graze
         chokeEnv_ = std::min(0.85f, currentTineAmplitude * 1.2f + 0.14f);
@@ -162,7 +173,7 @@ public:
         if (!active_)
             return out;
 
-        // 1. Hammer reaches tine/reed
+        // 1. Hammer reaches tine/reed strike plane
         if (!hammerFired_ && elapsedSec_ >= escapementTimeSec_)
         {
             hammerFired_ = true;
@@ -170,7 +181,7 @@ public:
             out.effectiveHammerVel    = effectiveHammerVel_;
             out.bodyBloomFactor       = bodyBloomFactor_;
             out.harpRailImpactImpulse += thudTargetAmp_ * 0.45f;
-            thudEnv_ = thudTargetAmp_;
+            thudEnv_ = std::min(0.65f, thudEnv_ + thudTargetAmp_);
         }
 
         // 2. Wooden keystick bottoms out on front-rail punching felt -> sends wooden thud into the whole harp!
@@ -183,14 +194,14 @@ public:
 
             // Inject the wooden key-bottoming shockwave into the Shared 88-Key Harp Frame & Tonebars!
             out.harpRailImpactImpulse += keyBottomTargetAmp_ * 0.85f;
-            thudEnv_ += keyBottomTargetAmp_ * 0.18f;
+            thudEnv_ = std::min(0.75f, thudEnv_ + keyBottomTargetAmp_ * 0.18f);
         }
 
         float white = nextWhiteNoise();
 
         // Process Stage 1: Pedestal / Whippen felt-on-wood friction scrape
         float scrapeSig = 0.0f;
-        if (scrapeEnv_ > 0.0005f)
+        if (scrapeEnv_ > 0.0005f || std::abs(scrapeBpY1_) > 0.00005f)
         {
             float bpIn = white * scrapeEnv_ * scrapeAmp_;
             float bpOut = bpB0_ * bpIn + bpB1_ * scrapeBpZ1_ + bpB2_ * scrapeBpZ2_
@@ -232,9 +243,9 @@ public:
             maxWoodEnergy = std::max(maxWoodEnergy, std::abs(uNext) + std::abs(vNext));
         }
 
-        // Process Stage 4: Note-off damper felt choke
+        // Process Stage 4: Note-off damper felt choke (continues even if re-triggered, decaying smoothly)
         float chokeSig = 0.0f;
-        if (inReleasePhase_ && chokeEnv_ > 0.0004f)
+        if (chokeEnv_ > 0.0003f)
         {
             releasePhase_ += 2.0f * 3.14159265358979323846f * std::min(f0Release_, 1200.0f) * dt_;
             if (releasePhase_ > 6.2831853f)
@@ -245,12 +256,12 @@ public:
             chokeEnv_ *= chokeDecayCoeff_;
         }
 
-        out.acousticWoodAndFelt = scrapeSig * 0.32f + woodSum * 0.58f + chokeSig;
+        out.acousticWoodAndFelt = scrapeSig * 0.34f + woodSum * 0.58f + chokeSig;
 
         elapsedSec_ += dt_;
 
         if (hammerFired_ && keyBottomFired_ && scrapeEnv_ <= 0.0005f
-            && thudEnv_ <= 0.0001f && maxWoodEnergy <= 0.0003f && chokeEnv_ <= 0.0004f)
+            && thudEnv_ <= 0.0001f && maxWoodEnergy <= 0.0003f && chokeEnv_ <= 0.0003f)
         {
             active_ = false;
         }
@@ -271,7 +282,7 @@ private:
         return (static_cast<float>(rngState_ & 0x00FFFFFFu) / static_cast<float>(0x00800000u)) - 1.0f;
     }
 
-    void updateScrapeFilter(float centerHz, float Q)
+    void updateScrapeFilter(float centerHz, float Q, bool clearState)
     {
         float fClamped = std::max(80.0f, std::min(static_cast<float>(sampleRate_ * 0.42), centerHz));
         float w0 = 2.0f * 3.14159265358979323846f * fClamped / static_cast<float>(sampleRate_);
@@ -286,7 +297,8 @@ private:
         bpA1_ = (-2.0f * cosW0) / a0;
         bpA2_ = (1.0f - alpha) / a0;
 
-        scrapeBpZ1_ = scrapeBpZ2_ = scrapeBpY1_ = scrapeBpY2_ = 0.0f;
+        if (clearState)
+            scrapeBpZ1_ = scrapeBpZ2_ = scrapeBpY1_ = scrapeBpY2_ = 0.0f;
     }
 
     double sampleRate_ = 44100.0;

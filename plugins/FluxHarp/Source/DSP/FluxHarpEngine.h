@@ -15,7 +15,7 @@ namespace FluxHarpDSP
 class FluxHarpEngine
 {
 public:
-    static constexpr int kMaxVoices = 16;
+    static constexpr int kMaxVoices = 32;
     static constexpr int kScopeSize = 256;
 
     FluxHarpEngine()
@@ -33,7 +33,7 @@ public:
 
         sharedHarp_.prepare(sampleRate_);
 
-        // Configure sample-rate-invariant delay buffers for studio spring/room ambience
+        // 1. Sample-rate-invariant delay buffers for studio spring/room ambience
         double rateScale = sampleRate_ / 44100.0;
         const int baseDelays[4] = { 613, 947, 1361, 1879 };
         for (int i = 0; i < 4; ++i)
@@ -43,6 +43,26 @@ public:
             delayIdx_[i] = 0;
             dampState_[i] = 0.0f;
         }
+
+        // 2. Sample-rate-invariant Analog BBD Stereo Chorus buffer (~24 ms capacity)
+        chorusBufLen_ = std::max(64, static_cast<int>(std::ceil(0.024 * sampleRate_)) + 4);
+        chorusBufL_.assign(static_cast<size_t>(chorusBufLen_), 0.0f);
+        chorusBufR_.assign(static_cast<size_t>(chorusBufLen_), 0.0f);
+        chorusWriteIdx_ = 0;
+        chorusLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 3900.0f * dt_);
+
+        // 3. Sample-rate-invariant Stereo Acoustic Mic Time-of-Flight (Haas ITD ~0.56 ms) & Case Early Reflection (~1.85 ms)
+        micItdSamples_ = std::max(2, static_cast<int>(std::round(0.00056 * sampleRate_)));
+        micCaseReflSamples_ = std::max(4, static_cast<int>(std::round(0.00185 * sampleRate_)));
+        micItdLtoR_.assign(static_cast<size_t>(micItdSamples_), 0.0f);
+        micItdRtoL_.assign(static_cast<size_t>(micItdSamples_), 0.0f);
+        micCaseBufL_.assign(static_cast<size_t>(micCaseReflSamples_), 0.0f);
+        micCaseBufR_.assign(static_cast<size_t>(micCaseReflSamples_), 0.0f);
+        micItdIdx_ = 0;
+        micCaseIdx_ = 0;
+        micShadowLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 3400.0f * dt_);
+        micHpCoeff_       = std::exp(-2.0f * 3.14159265358979323846f * 85.0f * dt_);
+
         dampCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 2600.0f * dt_);
         preampSmoothCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 4200.0f * dt_);
 
@@ -59,12 +79,16 @@ public:
 
         sustainPedalDown_ = false;
         lfoPhase_ = 0.0f;
+        chorusPhase_ = 0.0f;
         lampStateL_ = 0.5f;
         lampStateR_ = 0.5f;
         preampSmoothL_ = 0.0f;
         preampSmoothR_ = 0.0f;
+        chorusLpL_ = 0.0f;
+        chorusLpR_ = 0.0f;
 
-        lowShelfIc1L_ = lowShelfIc2L_ = lowShelfIc1R_ = lowShelfIc2R_ = 0.0f;
+        lowShelfIc1L_  = lowShelfIc2L_  = lowShelfIc1R_  = lowShelfIc2R_  = 0.0f;
+        midPeakIc1L_   = midPeakIc2L_   = midPeakIc1R_   = midPeakIc2R_   = 0.0f;
         highShelfIc1L_ = highShelfIc2L_ = highShelfIc1R_ = highShelfIc2R_ = 0.0f;
 
         for (int i = 0; i < 4; ++i)
@@ -74,6 +98,19 @@ public:
             dampState_[i] = 0.0f;
         }
 
+        std::fill(chorusBufL_.begin(), chorusBufL_.end(), 0.0f);
+        std::fill(chorusBufR_.begin(), chorusBufR_.end(), 0.0f);
+        chorusWriteIdx_ = 0;
+
+        std::fill(micItdLtoR_.begin(), micItdLtoR_.end(), 0.0f);
+        std::fill(micItdRtoL_.begin(), micItdRtoL_.end(), 0.0f);
+        std::fill(micCaseBufL_.begin(), micCaseBufL_.end(), 0.0f);
+        std::fill(micCaseBufR_.begin(), micCaseBufR_.end(), 0.0f);
+        micItdIdx_ = 0;
+        micCaseIdx_ = 0;
+        micShadowL_ = micShadowR_ = 0.0f;
+        micHpX1L_ = micHpY1L_ = micHpX1R_ = micHpY1R_ = 0.0f;
+
         for (auto& a : keyActivity_)
             a = 0.0f;
     }
@@ -81,13 +118,25 @@ public:
     // --- Parameter Setters ---
     void setTransducerModel(int modelIdx)
     {
-        int clamped = std::max(0, std::min(4, modelIdx));
+        int clamped = std::max(0, std::min(7, modelIdx));
         voiceParams_.model = static_cast<TransducerModel>(clamped);
+    }
+
+    void setPickupModel(int pickupIdx)
+    {
+        int clamped = std::max(0, std::min(6, pickupIdx));
+        voiceParams_.pickupModel = static_cast<PickupModel>(clamped);
+    }
+
+    void setVelocityCurve(int curveIdx)
+    {
+        velCurveMode_ = std::max(0, std::min(2, curveIdx));
     }
 
     void setPickupDistance(float val)   { voiceParams_.pickupDistance   = std::max(0.0f, std::min(1.0f, val)); }
     void setPickupSymmetry(float val)   { voiceParams_.pickupSymmetry   = std::max(0.0f, std::min(1.0f, val)); }
     void setCoilInductance(float val)   { voiceParams_.coilInductance   = std::max(0.0f, std::min(1.0f, val)); }
+    void setChimeLevel(float val)       { voiceParams_.chimeLevel       = std::max(0.0f, std::min(1.0f, val)); }
     void setKeyWoodLevel(float val)     { voiceParams_.keyWoodLevel     = std::max(0.0f, std::min(1.0f, val)); }
     void setHammerHardness(float val)   { voiceParams_.hammerHardness   = std::max(0.0f, std::min(1.0f, val)); }
     void setUnevenness(float val)       { voiceParams_.unevenness       = std::max(0.0f, std::min(1.0f, val)); }
@@ -95,15 +144,27 @@ public:
     void setBloomThreshold(float val)   { voiceParams_.bloomThreshold   = std::max(0.0f, std::min(1.0f, val)); }
     void setDamperNoiseLevel(float val) { voiceParams_.damperNoiseLevel = std::max(0.0f, std::min(1.0f, val)); }
 
+    void setAcousticMic(float level01, float movements01, float faintAir01, bool stereoPair)
+    {
+        micLevel_     = std::max(0.0f, std::min(1.0f, level01));
+        micMovements_ = std::max(0.0f, std::min(1.0f, movements01));
+        micAir_       = std::max(0.0f, std::min(1.0f, faintAir01));
+        micStereo_    = stereoPair;
+    }
+
     void setPreampDrive(float val)      { preampDrive_ = std::max(0.0f, std::min(1.0f, val)); }
 
-    void setToneControls(float bassBoostNorm, float bellTrebleNorm)
+    void setToneControls(float bassBoostNorm, float bellTrebleNorm, float midEqNorm = 0.0f)
     {
         float clampedBass = std::max(-1.0f, std::min(1.0f, bassBoostNorm));
+        float clampedMid  = std::max(-1.0f, std::min(1.0f, midEqNorm));
         float clampedBell = std::max(-1.0f, std::min(1.0f, bellTrebleNorm));
-        if (std::abs(clampedBass - bassBoost_) > 0.001f || std::abs(clampedBell - bellTreble_) > 0.001f)
+        if (std::abs(clampedBass - bassBoost_) > 0.001f
+         || std::abs(clampedMid  - midEq_)     > 0.001f
+         || std::abs(clampedBell - bellTreble_) > 0.001f)
         {
             bassBoost_  = clampedBass;
+            midEq_      = clampedMid;
             bellTreble_ = clampedBell;
             updateToneFilters();
         }
@@ -116,11 +177,14 @@ public:
         vibStereo_ = std::max(0.0f, std::min(1.0f, stereoSpread01));
     }
 
+    void setChorusMix(float val)        { chorusMix_ = std::max(0.0f, std::min(1.0f, val)); }
     void setRoomMix(float val)          { roomMix_ = std::max(0.0f, std::min(1.0f, val)); }
     void setMasterTrimDb(float db)      { masterTrimLinear_ = std::pow(10.0f, db / 20.0f); }
 
     const VoiceParameters& getVoiceParameters() const { return voiceParams_; }
     const KeybedProfile88& getKeybedProfile88() const { return keybed_; }
+    float getMicLevel() const  { return micLevel_; }
+    bool  isMicStereo() const  { return micStereo_; }
 
     // --- MIDI Events ---
     void noteOn(int midiNote, float velocity01)
@@ -134,14 +198,21 @@ public:
             return;
         }
 
+        // Apply user Touch / Velocity Feel curve
+        float shapedVel = std::max(0.01f, std::min(1.0f, velocity01));
+        if (velCurveMode_ == 0)
+            shapedVel = std::pow(shapedVel, 0.68f); // Light / Effortless Touch
+        else if (velCurveMode_ == 2)
+            shapedVel = std::pow(shapedVel, 1.38f); // Heavy / Weighted Dynamic Touch
+
         int targetIdx = findVoiceForNote(midiNote);
         const auto& profile = keybed_.getProfile(midiNote);
-        voices_[static_cast<size_t>(targetIdx)].noteOn(midiNote, velocity01, voiceParams_, profile);
+        voices_[static_cast<size_t>(targetIdx)].noteOn(midiNote, shapedVel, voiceParams_, profile);
 
         lastTriggeredVoice_ = targetIdx;
         lastMidiNote_.store(midiNote, std::memory_order_relaxed);
-        lastVelocity_.store(velocity01, std::memory_order_relaxed);
-        keyActivity_[static_cast<size_t>(midiNote)] = std::max(0.25f, velocity01);
+        lastVelocity_.store(shapedVel, std::memory_order_relaxed);
+        keyActivity_[static_cast<size_t>(midiNote)] = std::max(0.25f, shapedVel);
     }
 
     void noteOff(int midiNote)
@@ -157,6 +228,11 @@ public:
     {
         bool wasDown = sustainPedalDown_;
         sustainPedalDown_ = down;
+        if (wasDown != down)
+        {
+            // Physical sustain-pedal rod & 88-key damper bar lift/drop mechanical sound!
+            sharedHarp_.triggerSustainPedalAction(down);
+        }
         if (wasDown && !down)
         {
             for (auto& v : voices_)
@@ -177,6 +253,9 @@ public:
     // --- Audio Rendering ---
     void processBlock(float* outL, float* outR, int numSamples)
     {
+        if (numSamples <= 0)
+            return;
+
         // 1. Update live parameters on all active voices so turning knobs works immediately!
         for (auto& v : voices_)
         {
@@ -192,10 +271,40 @@ public:
         // Incandescent optocoupler filament thermal time constant (~8.5 ms lag)
         float lampAlpha = 1.0f - std::exp(-dt_ / 0.0085f);
 
+        const float micMovScale = micMovements_ * 0.96f;
+        const float micAirScale = micAir_ * 1.32f;
+        const bool  micActive   = (micLevel_ > 0.0005f);
+
+        // Equal-loudness DI / Acoustic Mic console blend:
+        // 0% -> Pure DI; 35-55% -> Studio DI + Close Mic; 85-100% -> Intimate Unplugged Acoustic Electric Piano!
+        float diConsoleGain = 1.0f;
+        float micConsoleGain = 0.0f;
+        if (micActive)
+        {
+            if (micLevel_ <= 0.55f)
+            {
+                float t = micLevel_ / 0.55f;
+                diConsoleGain  = 1.0f - 0.12f * t;
+                micConsoleGain = 0.78f * t;
+            }
+            else
+            {
+                float t = (micLevel_ - 0.55f) / 0.45f;
+                diConsoleGain  = 0.88f - 0.64f * t;
+                micConsoleGain = 0.78f + 0.44f * t;
+            }
+        }
+
         for (int i = 0; i < numSamples; ++i)
         {
-            float sumL = 0.0f;
-            float sumR = 0.0f;
+            float sumDiL = 0.0f;
+            float sumDiR = 0.0f;
+
+            // Acoustic Microphone accumulators (direct capsule L/R + inter-mic Haas crossfeed)
+            float micDirectL = 0.0f;
+            float micDirectR = 0.0f;
+            float micCrossLtoR = 0.0f;
+            float micCrossRtoL = 0.0f;
 
             CantileverVoice::TelemetrySample tele;
             bool capturedTele = false;
@@ -209,22 +318,49 @@ public:
                 if (!v.isActive())
                     continue;
 
-                // Cross-inject whole-instrument harp-rail wooden thud into this voice's Tonebar!
                 if (std::abs(harpRailAccel) > 1e-6f)
                     v.injectSharedHarpThud(lastStruckKey, harpRailAccel, voiceParams_.damperNoiseLevel);
 
                 float voiceHarpImpulse = 0.0f;
+                CantileverVoice::MicAcousticSample vMic;
                 if (vIdx == lastTriggeredVoice_)
                 {
-                    v.renderSample(voiceParams_, sumL, sumR, voiceHarpImpulse, &tele);
+                    v.renderSample(voiceParams_, sumDiL, sumDiR, voiceHarpImpulse, vMic, &tele);
                     capturedTele = true;
                 }
                 else
                 {
-                    v.renderSample(voiceParams_, sumL, sumR, voiceHarpImpulse, nullptr);
+                    v.renderSample(voiceParams_, sumDiL, sumDiR, voiceHarpImpulse, vMic, nullptr);
                 }
 
-                // If this voice's wooden key or hammer just struck the keybed/harp, excite the Shared 88-Key Harp!
+                if (micActive)
+                {
+                    float pointAcoustic = vMic.movements * micMovScale + vMic.faintReed * micAirScale;
+                    if (micStereo_)
+                    {
+                        // Spaced AB / ORTF Stereo Pair above Bass (-0.35) & Treble (+0.35) harp sections
+                        float normPan = std::max(-1.0f, std::min(1.0f, vMic.keyPan * 1.65f));
+                        float nearL = std::max(0.08f, 0.72f - 0.58f * normPan);
+                        float nearR = std::max(0.08f, 0.72f + 0.58f * normPan);
+                        micDirectL += pointAcoustic * nearL;
+                        micDirectR += pointAcoustic * nearR;
+
+                        // Far-capsule acoustic travel path (~0.56 ms ITD across harp width)
+                        if (normPan < 0.0f)
+                            micCrossLtoR += pointAcoustic * (-normPan) * 0.34f;
+                        else
+                            micCrossRtoL += pointAcoustic * (normPan) * 0.34f;
+                    }
+                    else
+                    {
+                        // Single Center Cardioid Overhead Condenser (Mono)
+                        float cardioidAxis = 1.0f - 0.18f * (vMic.keyPan * vMic.keyPan);
+                        float centerMono = pointAcoustic * cardioidAxis * 0.78f;
+                        micDirectL += centerMono;
+                        micDirectR += centerMono;
+                    }
+                }
+
                 if (voiceHarpImpulse > 0.0001f)
                 {
                     int note = v.getMidiNote();
@@ -235,13 +371,17 @@ public:
                 }
             }
 
-            // Advance the O(1) Shared 88-Key Harp Frame & Sympathetic Tonebar Bank (coupled through pickup coil)
+            // Advance Shared 88-Key Harp Frame, Keybed Plate & Sustain Pedal Damper-Bar Mechanics
+            float sharedMicMechL = 0.0f;
+            float sharedMicMechR = 0.0f;
             sharedHarp_.processSample(sustainPedalDown_,
                                       voiceParams_.keyWoodLevel,
                                       voiceParams_.damperNoiseLevel,
                                       voiceParams_.coilInductance,
-                                      sumL,
-                                      sumR);
+                                      sumDiL,
+                                      sumDiR,
+                                      sharedMicMechL,
+                                      sharedMicMechR);
 
             if (capturedTele)
             {
@@ -249,6 +389,8 @@ public:
                 lastAirGapX_.store(tele.airGapX, std::memory_order_relaxed);
                 lastFlux_.store(tele.magneticFlux, std::memory_order_relaxed);
                 lastBloom_.store(tele.bodyBloom, std::memory_order_relaxed);
+                lastHammerPos_.store(tele.hammerPos, std::memory_order_relaxed);
+                lastHammerContact_.store(tele.hammerInContact, std::memory_order_relaxed);
 
                 int w = scopeWriteIdx_.load(std::memory_order_relaxed);
                 scopeDisp_[static_cast<size_t>(w)] = tele.displacementY;
@@ -256,11 +398,11 @@ public:
                 scopeWriteIdx_.store((w + 1) & (kScopeSize - 1), std::memory_order_relaxed);
             }
 
-            // 1. Clean Polyphonic Headroom Scaling + Smooth Preamp Tube/JFET Stage
-            // At preampDrive = 0.0..0.25, signal is completely linear & clean.
-            // Above 0.25, warm asymmetric tube saturation blends in smoothly without harsh clipping!
-            float cleanL = sumL * 0.52f;
-            float cleanR = sumR * 0.52f;
+            // =========================================================================
+            // PATH A: INTERNAL ELECTRIC PIANO DI -> TUBE PREAMP -> EQ -> VIBRATO -> CHORUS
+            // =========================================================================
+            float cleanL = sumDiL * 0.52f;
+            float cleanR = sumDiR * 0.52f;
 
             float satBlend = preampDrive_ * preampDrive_;
             float driveMult = 1.0f + 2.4f * satBlend;
@@ -269,20 +411,21 @@ public:
             float drivenL = std::tanh(cleanL * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
             float drivenR = std::tanh(cleanR * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
 
-            // Smooth any sharp saturation edges with preamp HF rolloff
             preampSmoothL_ = (1.0f - preampSmoothCoeff_) * drivenL + preampSmoothCoeff_ * preampSmoothL_;
             preampSmoothR_ = (1.0f - preampSmoothCoeff_) * drivenR + preampSmoothCoeff_ * preampSmoothR_;
 
             float preL = (1.0f - satBlend) * cleanL + satBlend * preampSmoothL_ * makeup;
             float preR = (1.0f - satBlend) * cleanR + satBlend * preampSmoothR_ * makeup;
 
-            // 2. Tone Stack (Bass Boost Shelf @ 115 Hz + Bell Air Shelf @ 2.8 kHz, +/- 11 dB range)
+            // 3-Band Tone Stack (Bass 115 Hz + Mid Bite 850 Hz + Bell Air 2.8 kHz)
             float eqL = processLowShelf(preL, lowShelfIc1L_, lowShelfIc2L_);
             float eqR = processLowShelf(preR, lowShelfIc1R_, lowShelfIc2R_);
+            eqL = processMidPeak(eqL, midPeakIc1L_, midPeakIc2L_);
+            eqR = processMidPeak(eqR, midPeakIc1R_, midPeakIc2R_);
             eqL = processHighShelf(eqL, highShelfIc1L_, highShelfIc2L_);
             eqR = processHighShelf(eqR, highShelfIc1R_, highShelfIc2R_);
 
-            // 3. Incandescent Optocoupler Stereo Panning Vibrato / Vari-Tremolo
+            // Incandescent Optocoupler Stereo Panning Vibrato / Vari-Tremolo
             if (vibDepth_ > 0.001f)
             {
                 lfoPhase_ += 2.0f * 3.14159265358979323846f * vibRateHz_ * dt_;
@@ -302,10 +445,95 @@ public:
                 eqR *= modGainR;
             }
 
+            // Analog BBD Quadrature Stereo Chorus (Always advance write ring buffer to prevent clicks on dial-in)
+            chorusBufL_[static_cast<size_t>(chorusWriteIdx_)] = eqL;
+            chorusBufR_[static_cast<size_t>(chorusWriteIdx_)] = eqR;
+            if (chorusMix_ > 0.001f)
+            {
+                chorusPhase_ += 2.0f * 3.14159265358979323846f * 0.58f * dt_;
+                if (chorusPhase_ >= 6.283185307179586f)
+                    chorusPhase_ -= 6.283185307179586f;
+
+                float centerSamples = 0.0068f * static_cast<float>(sampleRate_);
+                float depthSamples  = 0.0019f * static_cast<float>(sampleRate_);
+                float dL = centerSamples + depthSamples * std::sin(chorusPhase_);
+                float dR = centerSamples + depthSamples * std::cos(chorusPhase_);
+
+                float wetChL = readChorusInterp(chorusBufR_, dL); // Subtle stereo cross-pollinated BBD width
+                float wetChR = readChorusInterp(chorusBufL_, dR);
+
+                chorusLpL_ = (1.0f - chorusLpCoeff_) * wetChL + chorusLpCoeff_ * chorusLpL_;
+                chorusLpR_ = (1.0f - chorusLpCoeff_) * wetChR + chorusLpCoeff_ * chorusLpR_;
+
+                float dryScale = 1.0f - 0.26f * chorusMix_;
+                float wetScale = 0.66f * chorusMix_;
+                eqL = eqL * dryScale + chorusLpL_ * wetScale;
+                eqR = eqR * dryScale + chorusLpR_ * wetScale;
+            }
+            if (++chorusWriteIdx_ >= chorusBufLen_)
+                chorusWriteIdx_ = 0;
+
+            // =========================================================================
+            // PATH B: EXTERNAL ACOUSTIC PIANO MICROPHONE (MONO OR STEREO)
+            // =========================================================================
+            float micFinalL = 0.0f;
+            float micFinalR = 0.0f;
+            if (micActive)
+            {
+                if (micStereo_)
+                {
+                    float delayedFromL = micItdLtoR_[static_cast<size_t>(micItdIdx_)];
+                    float delayedFromR = micItdRtoL_[static_cast<size_t>(micItdIdx_)];
+                    micItdLtoR_[static_cast<size_t>(micItdIdx_)] = micCrossLtoR;
+                    micItdRtoL_[static_cast<size_t>(micItdIdx_)] = micCrossRtoL;
+                    if (++micItdIdx_ >= micItdSamples_)
+                        micItdIdx_ = 0;
+
+                    micShadowR_ = (1.0f - micShadowLpCoeff_) * delayedFromL + micShadowLpCoeff_ * micShadowR_;
+                    micShadowL_ = (1.0f - micShadowLpCoeff_) * delayedFromR + micShadowLpCoeff_ * micShadowL_;
+
+                    micFinalL = micDirectL + micShadowL_ + sharedMicMechL * micMovScale;
+                    micFinalR = micDirectR + micShadowR_ + sharedMicMechR * micMovScale;
+                }
+                else
+                {
+                    float sharedMono = 0.5f * (sharedMicMechL + sharedMicMechR) * micMovScale;
+                    float monoMic = micDirectL + sharedMono;
+                    micFinalL = monoMic;
+                    micFinalR = monoMic;
+                }
+
+                // Subtle wooden piano lid / harp case early acoustic reflection (~1.85 ms)
+                float caseReflL = micCaseBufL_[static_cast<size_t>(micCaseIdx_)];
+                float caseReflR = micCaseBufR_[static_cast<size_t>(micCaseIdx_)];
+                micCaseBufL_[static_cast<size_t>(micCaseIdx_)] = micFinalL;
+                micCaseBufR_[static_cast<size_t>(micCaseIdx_)] = micFinalR;
+                if (++micCaseIdx_ >= micCaseReflSamples_)
+                    micCaseIdx_ = 0;
+
+                micFinalL += caseReflL * 0.22f;
+                micFinalR += caseReflR * 0.22f;
+
+                // Studio condenser 85 Hz low-cut & gentle capsule saturation protection
+                float hpL = micFinalL - micHpX1L_ + micHpCoeff_ * micHpY1L_;
+                micHpX1L_ = micFinalL;
+                micHpY1L_ = hpL;
+                float hpR = micFinalR - micHpX1R_ + micHpCoeff_ * micHpY1R_;
+                micHpX1R_ = micFinalR;
+                micHpY1R_ = hpR;
+
+                micFinalL = std::tanh(hpL * 0.92f) * 0.62f;
+                micFinalR = std::tanh(hpR * 0.92f) * 0.62f;
+            }
+
+            // Combine DI Preamp Path + External Acoustic Piano Microphone
+            float mixL = eqL * diConsoleGain + micFinalL * micConsoleGain;
+            float mixR = eqR * diConsoleGain + micFinalR * micConsoleGain;
+
             // 4. Studio Room / Spring Ambience
             if (roomMix_ > 0.001f)
             {
-                float monoIn = 0.5f * (eqL + eqR);
+                float monoIn = 0.5f * (mixL + mixR);
                 float d0 = delayBufs_[0][static_cast<size_t>(delayIdx_[0])];
                 float d1 = delayBufs_[1][static_cast<size_t>(delayIdx_[1])];
                 float d2 = delayBufs_[2][static_cast<size_t>(delayIdx_[2])];
@@ -330,13 +558,13 @@ public:
                 float wetL = 0.50f * (d0 + d2);
                 float wetR = 0.50f * (d1 + d3);
                 float wetScale = roomMix_ * 0.48f;
-                eqL = eqL * (1.0f - 0.22f * roomMix_) + wetL * wetScale;
-                eqR = eqR * (1.0f - 0.22f * roomMix_) + wetR * wetScale;
+                mixL = mixL * (1.0f - 0.22f * roomMix_) + wetL * wetScale;
+                mixR = mixR * (1.0f - 0.22f * roomMix_) + wetR * wetScale;
             }
 
             // 5. Master Trim & Gentle Safety Ceiling
-            float finalL = eqL * masterTrimLinear_ * 0.85f;
-            float finalR = eqR * masterTrimLinear_ * 0.85f;
+            float finalL = mixL * masterTrimLinear_ * 0.85f;
+            float finalR = mixR * masterTrimLinear_ * 0.85f;
 
             if (std::abs(finalL) > 0.95f)
                 finalL = 0.95f * std::tanh(finalL / 0.95f);
@@ -355,6 +583,8 @@ public:
     float getLastAirGapX() const       { return lastAirGapX_.load(std::memory_order_relaxed); }
     float getLastFlux() const          { return lastFlux_.load(std::memory_order_relaxed); }
     float getLastBloom() const         { return lastBloom_.load(std::memory_order_relaxed); }
+    float getLastHammerPos() const     { return lastHammerPos_.load(std::memory_order_relaxed); }
+    bool  getLastHammerContact() const { return lastHammerContact_.load(std::memory_order_relaxed); }
     float getKeyActivity(int midiNote) const
     {
         if (midiNote < 0 || midiNote > 127)
@@ -375,6 +605,17 @@ public:
     }
 
 private:
+    float readChorusInterp(const std::vector<float>& buf, float delaySamples) const
+    {
+        float readPos = static_cast<float>(chorusWriteIdx_) - delaySamples;
+        while (readPos < 0.0f)
+            readPos += static_cast<float>(chorusBufLen_);
+        int idx0 = static_cast<int>(readPos) % chorusBufLen_;
+        int idx1 = (idx0 + 1) % chorusBufLen_;
+        float frac = readPos - std::floor(readPos);
+        return buf[static_cast<size_t>(idx0)] * (1.0f - frac) + buf[static_cast<size_t>(idx1)] * frac;
+    }
+
     int findVoiceForNote(int midiNote)
     {
         for (int i = 0; i < kMaxVoices; ++i)
@@ -407,7 +648,7 @@ private:
 
     void updateToneFilters()
     {
-        // Low Shelf @ 115 Hz (+/- 11.0 dB)
+        // 1. Low Shelf @ 115 Hz (+/- 11.0 dB)
         {
             float db = bassBoost_ * 11.0f;
             float A = std::pow(10.0f, db / 40.0f);
@@ -421,7 +662,21 @@ private:
             lsM2_ = (A * A - 1.0f);
         }
 
-        // High Shelf / Presence @ 1450 Hz (+/- 11.0 dB)
+        // 2. Mid Bark Peaking Bell @ 850 Hz (+/- 9.5 dB, Q = 0.90)
+        {
+            float db = midEq_ * 9.5f;
+            float A = std::pow(10.0f, db / 40.0f);
+            float g = std::tan(3.14159265358979323846f * 850.0f * dt_);
+            float k = 1.0f / (0.90f * A);
+            mpA1_ = 1.0f / (1.0f + g * (g + k));
+            mpA2_ = g * mpA1_;
+            mpA3_ = g * mpA2_;
+            mpM0_ = 1.0f;
+            mpM1_ = k * (A * A - 1.0f);
+            mpM2_ = 0.0f;
+        }
+
+        // 3. High Shelf / Bell Presence @ 1450 Hz (+/- 11.0 dB)
         {
             float db = bellTreble_ * 11.0f;
             float A = std::pow(10.0f, db / 40.0f);
@@ -447,6 +702,16 @@ private:
         return lsM0_ * v0 + lsM1_ * v1 + lsM2_ * v2;
     }
 
+    float processMidPeak(float v0, float& ic1eq, float& ic2eq)
+    {
+        float v3 = v0 - ic2eq;
+        float v1 = mpA1_ * ic1eq + mpA2_ * v3;
+        float v2 = ic2eq + mpA2_ * ic1eq + mpA3_ * v3;
+        ic1eq = 2.0f * v1 - ic1eq;
+        ic2eq = 2.0f * v2 - ic2eq;
+        return mpM0_ * v0 + mpM1_ * v1 + mpM2_ * v2;
+    }
+
     float processHighShelf(float v0, float& ic1eq, float& ic2eq)
     {
         float v3 = v0 - ic2eq;
@@ -467,6 +732,24 @@ private:
 
     bool  sustainPedalDown_ = false;
     int   lastTriggeredVoice_ = 0;
+    int   velCurveMode_ = 1; // 0 = Light, 1 = Natural, 2 = Heavy
+
+    // Acoustic Piano Microphone settings & spatial state
+    float micLevel_     = 0.0f;
+    float micMovements_ = 0.55f;
+    float micAir_       = 0.60f;
+    bool  micStereo_    = true;
+
+    std::vector<float> micItdLtoR_, micItdRtoL_;
+    std::vector<float> micCaseBufL_, micCaseBufR_;
+    int   micItdSamples_ = 25;
+    int   micCaseReflSamples_ = 82;
+    int   micItdIdx_ = 0;
+    int   micCaseIdx_ = 0;
+    float micShadowLpCoeff_ = 0.6f;
+    float micShadowL_ = 0.0f, micShadowR_ = 0.0f;
+    float micHpCoeff_ = 0.98f;
+    float micHpX1L_ = 0.0f, micHpY1L_ = 0.0f, micHpX1R_ = 0.0f, micHpY1R_ = 0.0f;
 
     float preampDrive_ = 0.15f;
     float preampSmoothCoeff_ = 0.5f;
@@ -474,6 +757,7 @@ private:
     float preampSmoothR_ = 0.0f;
 
     float bassBoost_   = 0.15f;
+    float midEq_       = 0.0f;
     float bellTreble_  = -0.05f;
 
     float vibRateHz_   = 3.8f;
@@ -483,11 +767,23 @@ private:
     float lampStateL_  = 0.5f;
     float lampStateR_  = 0.5f;
 
+    // Analog BBD Stereo Chorus state
+    float chorusMix_   = 0.0f;
+    float chorusPhase_ = 0.0f;
+    int   chorusBufLen_ = 1024;
+    int   chorusWriteIdx_ = 0;
+    std::vector<float> chorusBufL_, chorusBufR_;
+    float chorusLpCoeff_ = 0.6f;
+    float chorusLpL_ = 0.0f, chorusLpR_ = 0.0f;
+
     float roomMix_     = 0.18f;
     float masterTrimLinear_ = 1.0f; // 0.0 dB unity default
 
     float lsA1_ = 0.0f, lsA2_ = 0.0f, lsA3_ = 0.0f, lsM0_ = 1.0f, lsM1_ = 0.0f, lsM2_ = 0.0f;
     float lowShelfIc1L_ = 0.0f, lowShelfIc2L_ = 0.0f, lowShelfIc1R_ = 0.0f, lowShelfIc2R_ = 0.0f;
+
+    float mpA1_ = 0.0f, mpA2_ = 0.0f, mpA3_ = 0.0f, mpM0_ = 1.0f, mpM1_ = 0.0f, mpM2_ = 0.0f;
+    float midPeakIc1L_ = 0.0f, midPeakIc2L_ = 0.0f, midPeakIc1R_ = 0.0f, midPeakIc2R_ = 0.0f;
 
     float hsA1_ = 0.0f, hsA2_ = 0.0f, hsA3_ = 0.0f, hsM0_ = 1.0f, hsM1_ = 0.0f, hsM2_ = 0.0f;
     float highShelfIc1L_ = 0.0f, highShelfIc2L_ = 0.0f, highShelfIc1R_ = 0.0f, highShelfIc2R_ = 0.0f;
@@ -504,6 +800,8 @@ private:
     std::atomic<float> lastAirGapX_{ 0.55f };
     std::atomic<float> lastFlux_{ 0.5f };
     std::atomic<float> lastBloom_{ 0.75f };
+    std::atomic<float> lastHammerPos_{ -0.35f };
+    std::atomic<bool>  lastHammerContact_{ false };
 
     std::array<float, 128> keyActivity_{};
     std::array<float, kScopeSize> scopeDisp_{};

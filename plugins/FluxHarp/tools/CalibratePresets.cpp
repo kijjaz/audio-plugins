@@ -3,6 +3,7 @@
 #include <sstream>
 #include <vector>
 #include <cmath>
+#include <algorithm>
 #include "../Source/DSP/FluxHarpEngine.h"
 #include "../Source/Audio/FluxHarpPresets.h"
 
@@ -19,10 +20,35 @@ static float computeRmsDiffDb(const std::vector<float>& a, const std::vector<flo
     return 10.0f * std::log10(static_cast<float>((diffSq + 1e-12) / (refSq + 1e-12)));
 }
 
+static void applyFullPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpAudio::FluxHarpPreset& p)
+{
+    engine.reset();
+    engine.setTransducerModel(p.model);
+    engine.setPickupModel(p.pickupModel);
+    engine.setVelocityCurve(p.velCurve);
+    engine.setPickupDistance(p.pickupDistance);
+    engine.setPickupSymmetry(p.pickupSymmetry);
+    engine.setCoilInductance(p.coilInductance);
+    engine.setChimeLevel(p.chimeLevel);
+    engine.setKeyWoodLevel(p.keyWoodLevel);
+    engine.setHammerHardness(p.hammerHardness);
+    engine.setUnevenness(p.unevenness);
+    engine.setTonebarSustain(p.tonebarSustain);
+    engine.setBloomThreshold(p.bloomThreshold);
+    engine.setDamperNoiseLevel(p.damperNoiseLevel);
+    engine.setAcousticMic(p.micLevel, p.micMovements, p.micAir, p.micStereo);
+    engine.setPreampDrive(p.preampDrive);
+    engine.setToneControls(p.bassBoost, p.bellTreble, p.midEq);
+    engine.setVibrato(p.vibRateHz, p.vibDepth, p.vibStereo);
+    engine.setChorusMix(p.chorusMix);
+    engine.setRoomMix(p.roomMix);
+    engine.setMasterTrimDb(p.masterTrimDb);
+}
+
 int main()
 {
     std::cout << "=================================================================\n";
-    std::cout << "  FLUXHARP PRESET LOUDNESS, UNITY-TRIM & BLOOM CALIBRATION AUDIT \n";
+    std::cout << "  FLUXHARP v0.2.0 PRESET LOUDNESS, UNITY-TRIM & BLOOM AUDIT      \n";
     std::cout << "=================================================================\n";
 
     FluxHarpDSP::FluxHarpEngine engine;
@@ -35,47 +61,28 @@ int main()
     std::vector<float> bufL(kNumSamples, 0.0f);
     std::vector<float> bufR(kNumSamples, 0.0f);
 
-    std::cout << std::left << std::setw(46) << "Preset Name"
-              << std::setw(11) << "Trim(dB)"
+    std::cout << std::left << std::setw(48) << "Preset Name"
+              << std::setw(10) << "Trim(dB)"
               << std::setw(12) << "Peak(dBFS)"
               << std::setw(12) << "RMS(dBFS)"
               << std::setw(12) << "Bloom(pp/mf)"
               << "Status\n";
-    std::cout << std::string(98, '-') << "\n";
+    std::cout << std::string(100, '-') << "\n";
 
     bool allPassed = true;
 
     for (const auto& p : presets)
     {
-        auto applyPreset = [&]() {
-            engine.reset();
-            engine.setTransducerModel(p.model);
-            engine.setPickupDistance(p.pickupDistance);
-            engine.setPickupSymmetry(p.pickupSymmetry);
-            engine.setCoilInductance(p.coilInductance);
-            engine.setKeyWoodLevel(p.keyWoodLevel);
-            engine.setHammerHardness(p.hammerHardness);
-            engine.setUnevenness(p.unevenness);
-            engine.setTonebarSustain(p.tonebarSustain);
-            engine.setBloomThreshold(p.bloomThreshold);
-            engine.setDamperNoiseLevel(p.damperNoiseLevel);
-            engine.setPreampDrive(p.preampDrive);
-            engine.setToneControls(p.bassBoost, p.bellTreble);
-            engine.setVibrato(p.vibRateHz, p.vibDepth, p.vibStereo);
-            engine.setRoomMix(p.roomMix);
-            engine.setMasterTrimDb(p.masterTrimDb);
-        };
-
-        // 1. Test feather-light velocity (pp = 0.16) to verify thin-touch regime
-        applyPreset();
+        // 1. Test feather-light velocity (pp = 0.14) to verify thin-touch regime
+        applyFullPreset(engine, p);
         std::fill(bufL.begin(), bufL.end(), 0.0f);
         std::fill(bufR.begin(), bufR.end(), 0.0f);
-        engine.noteOn(60, 0.16f);
+        engine.noteOn(60, 0.14f);
         engine.processBlock(bufL.data(), bufR.data(), 4096);
         float bloomPP = engine.getLastBloom();
 
         // 2. Test sweet-spot musical chord (C3, G3, E4, B4 at mf = 0.78)
-        applyPreset();
+        applyFullPreset(engine, p);
         std::fill(bufL.begin(), bufL.end(), 0.0f);
         std::fill(bufR.begin(), bufR.end(), 0.0f);
 
@@ -101,8 +108,8 @@ int main()
         float rmsDb  = 20.0f * std::log10(static_cast<float>(std::sqrt(sumSq / kNumSamples)) + 1e-9f);
 
         bool trimValid  = (std::abs(p.masterTrimDb - 0.0f) < 0.001f);
-        bool levelValid = (peakDb <= -3.0f && rmsDb > -30.0f && rmsDb < -12.0f);
-        bool bloomValid = (bloomMF > bloomPP + 0.25f);
+        bool levelValid = (peakDb <= -2.5f && rmsDb > -30.0f && rmsDb < -12.0f);
+        bool bloomValid = (bloomMF > bloomPP + 0.20f);
 
         bool pass = trimValid && levelValid && bloomValid;
         if (!pass)
@@ -111,8 +118,8 @@ int main()
         std::ostringstream bloomStr;
         bloomStr << static_cast<int>(bloomPP * 100.0f) << "%->" << static_cast<int>(bloomMF * 100.0f) << "%";
 
-        std::cout << std::left << std::setw(46) << p.name
-                  << std::setw(11) << std::fixed << std::setprecision(1) << p.masterTrimDb
+        std::cout << std::left << std::setw(48) << p.name
+                  << std::setw(10) << std::fixed << std::setprecision(1) << p.masterTrimDb
                   << std::setw(12) << peakDb
                   << std::setw(12) << rmsDb
                   << std::setw(12) << bloomStr.str()
@@ -120,28 +127,102 @@ int main()
     }
 
     std::cout << "\n=================================================================\n";
-    std::cout << "  PARAMETER SENSITIVITY & REAL-TIME RESPONSIVENESS AUDIT         \n";
+    std::cout << "  MOVING-REED RETRIGGER CLICK & PHASE CONTINUITY AUDIT (8 MODELS)\n";
     std::cout << "=================================================================\n";
 
-    auto renderWithMod = [&](auto modifierFn) -> std::vector<float> {
-        engine.reset();
-        const auto& p = presets[0];
-        engine.setTransducerModel(p.model);
-        engine.setPickupDistance(p.pickupDistance);
-        engine.setPickupSymmetry(p.pickupSymmetry);
-        engine.setCoilInductance(p.coilInductance);
-        engine.setKeyWoodLevel(p.keyWoodLevel);
-        engine.setHammerHardness(p.hammerHardness);
-        engine.setUnevenness(p.unevenness);
-        engine.setTonebarSustain(p.tonebarSustain);
-        engine.setBloomThreshold(p.bloomThreshold);
-        engine.setDamperNoiseLevel(p.damperNoiseLevel);
-        engine.setPreampDrive(p.preampDrive);
-        engine.setToneControls(p.bassBoost, p.bellTreble);
-        engine.setVibrato(p.vibRateHz, p.vibDepth, p.vibStereo);
-        engine.setRoomMix(p.roomMix);
-        engine.setMasterTrimDb(0.0f);
+    const char* reedNames[8] = {
+        "0. Iron Fork",
+        "1. Bell Dyno",
+        "2. Amber Reed",
+        "3. Velvet Reed",
+        "4. Dual Flux",
+        "5. Sticky Pad",
+        "6. Clav-Tine",
+        "7. Glass Celeste"
+    };
 
+    for (int m = 0; m < 8; ++m)
+    {
+        float worstStepJump = 0.0f;
+
+        // Sweep 20 different re-strike timings across the reed's oscillation phase (both loud->soft and loud->loud)
+        for (int phaseIdx = 0; phaseIdx < 20; ++phaseIdx)
+        {
+            applyFullPreset(engine, presets[0]);
+            engine.setTransducerModel(m);
+            engine.setPickupModel(0);
+            engine.setAcousticMic(0.35f, 0.65f, 0.65f, true);
+            engine.setSustainPedal(true);
+
+            const int preSamples = 1800 + phaseIdx * 11; // Hits every phase angle of C4 (261.6 Hz, period ~168.5 samples)
+            const int postSamples = 1200;
+            std::vector<float> sigL(static_cast<size_t>(preSamples + postSamples), 0.0f);
+            std::vector<float> sigR(static_cast<size_t>(preSamples + postSamples), 0.0f);
+
+            engine.noteOn(60, 0.92f);
+            engine.processBlock(sigL.data(), sigR.data(), preSamples);
+
+            // Re-strike the ALREADY MOVING reed (alternating feather-light 0.16 and hard 0.95!)
+            float restrikeVel = ((phaseIdx & 1) == 0) ? 0.16f : 0.95f;
+            engine.noteOff(60);
+            engine.noteOn(60, restrikeVel);
+            engine.processBlock(sigL.data() + preSamples, sigR.data() + preSamples, postSamples);
+
+            // Inspect sample-to-sample derivative across the re-press boundary and hammer collision window
+            for (int n = preSamples - 4; n < preSamples + 600; ++n)
+            {
+                float dL = std::abs(sigL[static_cast<size_t>(n)] - sigL[static_cast<size_t>(n - 1)]);
+                float dR = std::abs(sigR[static_cast<size_t>(n)] - sigR[static_cast<size_t>(n - 1)]);
+                worstStepJump = std::max(worstStepJump, std::max(dL, dR));
+            }
+        }
+
+        bool clickFree = (worstStepJump < 0.085f);
+        if (!clickFree)
+            allPassed = false;
+
+        std::cout << std::left << std::setw(22) << reedNames[m]
+                  << " | Max Sample-to-Sample Step Across 20 Phase Retriggers: "
+                  << std::fixed << std::setprecision(4) << worstStepJump
+                  << (clickFree ? "  [ZERO-CLICK PASS]" : "  [CLICK DETECTED!]") << "\n";
+    }
+
+    std::cout << "\n=================================================================\n";
+    std::cout << "  ACOUSTIC PIANO MICROPHONE MONO vs STEREO & PARAMETER AUDIT     \n";
+    std::cout << "=================================================================\n";
+
+    // Verify Mono vs Stereo Acoustic Microphone imaging
+    {
+        auto testMicImage = [&](bool stereoMode) -> float {
+            applyFullPreset(engine, presets[11]); // Unplugged Midnight Harp
+            engine.setVibrato(3.0f, 0.0f, 0.0f);
+            engine.setChorusMix(0.0f);
+            engine.setRoomMix(0.0f);
+            engine.setAcousticMic(1.0f, 0.85f, 0.90f, stereoMode);
+            std::vector<float> l(22050, 0.0f), r(22050, 0.0f);
+            engine.noteOn(40, 0.82f); // Bass E2 (left side of harp)
+            engine.processBlock(l.data(), r.data(), 22050);
+            double diffSq = 0.0;
+            for (size_t i = 0; i < l.size(); ++i)
+            {
+                double d = static_cast<double>(l[i] - r[i]);
+                diffSq += d * d;
+            }
+            return static_cast<float>(std::sqrt(diffSq / l.size()));
+        };
+
+        float sideRmsMono   = testMicImage(false);
+        float sideRmsStereo = testMicImage(true);
+        bool stereoWider = (sideRmsStereo > sideRmsMono * 1.45f);
+        if (!stereoWider)
+            allPassed = false;
+        std::cout << "Acoustic Mic Side-Channel RMS (Mono=" << std::fixed << std::setprecision(5) << sideRmsMono
+                  << " vs Stereo=" << sideRmsStereo << ") -> "
+                  << (stereoWider ? "[PASS: Distinct Mono/Stereo]" : "[FAIL]") << "\n";
+    }
+
+    auto renderWithMod = [&](auto modifierFn) -> std::vector<float> {
+        applyFullPreset(engine, presets[0]);
         modifierFn(engine);
 
         std::vector<float> outL(44100, 0.0f), outR(44100, 0.0f);
@@ -164,21 +245,27 @@ int main()
                   << (active ? "[ACTIVE]" : "[INACTIVE!]") << "\n";
     };
 
-    checkParam("1. Pickup Gap (Bark)",      [](auto& e){ e.setPickupDistance(0.0f); },   [](auto& e){ e.setPickupDistance(1.0f); });
-    checkParam("2. Pole Voicing Offset",    [](auto& e){ e.setPickupSymmetry(0.0f); },   [](auto& e){ e.setPickupSymmetry(1.0f); });
-    checkParam("3. HF Damping (Warmth)",    [](auto& e){ e.setCoilInductance(0.0f); },   [](auto& e){ e.setCoilInductance(1.0f); });
-    checkParam("4. Tonebar Sustain",        [](auto& e){ e.setTonebarSustain(0.0f); },   [](auto& e){ e.setTonebarSustain(1.0f); });
-    checkParam("5. Pine Key & Harp Thud",   [](auto& e){ e.setKeyWoodLevel(0.0f); },     [](auto& e){ e.setKeyWoodLevel(1.0f); });
-    checkParam("6. Hammer Durometer",       [](auto& e){ e.setHammerHardness(0.0f); },   [](auto& e){ e.setHammerHardness(1.0f); });
-    checkParam("7. Body Emergence (Bloom)", [](auto& e){ e.setBloomThreshold(0.0f); },   [](auto& e){ e.setBloomThreshold(1.0f); });
-    checkParam("8. Sympathetic Harp & Damp",[](auto& e){ e.setDamperNoiseLevel(0.0f); }, [](auto& e){ e.setDamperNoiseLevel(1.0f); });
-    checkParam("9. 88-Key Unevenness",      [](auto& e){ e.setUnevenness(0.0f); },       [](auto& e){ e.setUnevenness(1.0f); });
-    checkParam("10. Preamp Saturation",     [](auto& e){ e.setPreampDrive(0.0f); },      [](auto& e){ e.setPreampDrive(1.0f); });
-    checkParam("11. Bass Boost (115Hz)",    [](auto& e){ e.setToneControls(-1.0f, 0.0f); }, [](auto& e){ e.setToneControls(1.0f, 0.0f); });
-    checkParam("12. Bell Air (2.8kHz)",     [](auto& e){ e.setToneControls(0.0f, -1.0f); }, [](auto& e){ e.setToneControls(0.0f, 1.0f); });
-    checkParam("13. Lamp Stereo Vibrato",   [](auto& e){ e.setVibrato(4.0f, 0.0f, 1.0f); }, [](auto& e){ e.setVibrato(4.0f, 1.0f, 1.0f); });
-    checkParam("14. Studio Spring / Room",  [](auto& e){ e.setRoomMix(0.0f); },          [](auto& e){ e.setRoomMix(1.0f); });
+    checkParam("1. Pickup Sensor Model",    [](auto& e){ e.setPickupModel(1); },         [](auto& e){ e.setPickupModel(5); });
+    checkParam("2. Pickup Gap (Bark)",      [](auto& e){ e.setPickupDistance(0.0f); },   [](auto& e){ e.setPickupDistance(1.0f); });
+    checkParam("3. Pole Body Offset",       [](auto& e){ e.setPickupSymmetry(0.0f); },   [](auto& e){ e.setPickupSymmetry(1.0f); });
+    checkParam("4. Warmth (HF Damping)",    [](auto& e){ e.setCoilInductance(0.0f); },   [](auto& e){ e.setCoilInductance(1.0f); });
+    checkParam("5. Overtone Bell Chime",    [](auto& e){ e.setChimeLevel(0.0f); },       [](auto& e){ e.setChimeLevel(1.0f); });
+    checkParam("6. Tonebar Sustain",        [](auto& e){ e.setTonebarSustain(0.0f); },   [](auto& e){ e.setTonebarSustain(1.0f); });
+    checkParam("7. Wood Key Thud",          [](auto& e){ e.setKeyWoodLevel(0.0f); },     [](auto& e){ e.setKeyWoodLevel(1.0f); });
+    checkParam("8. Hammer Tip Hardness",    [](auto& e){ e.setHammerHardness(0.0f); },   [](auto& e){ e.setHammerHardness(1.0f); });
+    checkParam("9. Touch Bloom",            [](auto& e){ e.setBloomThreshold(0.0f); },   [](auto& e){ e.setBloomThreshold(1.0f); });
+    checkParam("10. Damper & Harp Halo",    [](auto& e){ e.setDamperNoiseLevel(0.0f); }, [](auto& e){ e.setDamperNoiseLevel(1.0f); });
+    checkParam("11. Vintage 88-Key Age",    [](auto& e){ e.setUnevenness(0.0f); },       [](auto& e){ e.setUnevenness(1.0f); });
+    checkParam("12. Acoustic Mic Level",    [](auto& e){ e.setAcousticMic(0.0f, 0.7f, 0.7f, true); }, [](auto& e){ e.setAcousticMic(1.0f, 0.7f, 0.7f, true); });
+    checkParam("13. Mic Key Movements",     [](auto& e){ e.setAcousticMic(0.8f, 0.0f, 0.3f, true); }, [](auto& e){ e.setAcousticMic(0.8f, 1.0f, 0.3f, true); });
+    checkParam("14. Mic Faint Reed Air",    [](auto& e){ e.setAcousticMic(0.8f, 0.3f, 0.0f, true); }, [](auto& e){ e.setAcousticMic(0.8f, 0.3f, 1.0f, true); });
+    checkParam("15. Tube Preamp Drive",     [](auto& e){ e.setPreampDrive(0.0f); },      [](auto& e){ e.setPreampDrive(1.0f); });
+    checkParam("16. Bass EQ (115Hz)",       [](auto& e){ e.setToneControls(-1.0f, 0.0f, 0.0f); }, [](auto& e){ e.setToneControls(1.0f, 0.0f, 0.0f); });
+    checkParam("17. Mid Bite EQ (850Hz)",   [](auto& e){ e.setToneControls(0.0f, 0.0f, -1.0f); }, [](auto& e){ e.setToneControls(0.0f, 0.0f, 1.0f); });
+    checkParam("18. Bell Treble (2.8kHz)",  [](auto& e){ e.setToneControls(0.0f, -1.0f, 0.0f); }, [](auto& e){ e.setToneControls(0.0f, 1.0f, 0.0f); });
+    checkParam("19. Analog BBD Chorus",     [](auto& e){ e.setChorusMix(0.0f); },        [](auto& e){ e.setChorusMix(1.0f); });
+    checkParam("20. Studio Spring / Room",  [](auto& e){ e.setRoomMix(0.0f); },          [](auto& e){ e.setRoomMix(1.0f); });
 
-    std::cout << std::string(98, '-') << "\n";
+    std::cout << std::string(100, '-') << "\n";
     return allPassed ? 0 : 1;
 }

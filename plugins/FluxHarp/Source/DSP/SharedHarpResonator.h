@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <algorithm>
 #include <vector>
 #include "KeybedProfile88.h"
@@ -12,10 +13,9 @@ namespace FluxHarpDSP
 /**
  * SharedHarpResonator:
  * Models the short, heavily damped mechanical knock of the wooden keystick striking the
- * pine keybed, balance/front rail felts, and aluminum/wood harp frame, and how that brief
- * structural vibration couples into the pickup coils—WITHOUT producing any pitched or
- * long-ringing notes (all unpressed tines are muted by their felt dampers, and tonebar
- * mounting grommets damp structural knocks within 12–38 ms).
+ * pine keybed, balance/front rail felts, aluminum/wood harp frame, AND the physical
+ * sustain-pedal push-rod & 88-damper-bar lift/drop sound for both the DI coils and the
+ * external Acoustic Piano Microphone.
  */
 class SharedHarpResonator
 {
@@ -40,7 +40,6 @@ public:
         }
 
         // 2. 4-Mode Felt-Damped Harp Rail & Grommet-Mounted Tonebar Bracket Modes
-        // Very short, heavily damped mechanical decays (6ms - 18ms) so they NEVER ring as pitched notes!
         const float mhFreqs[kNumMutedHarpModes]  = { 86.0f, 152.0f, 268.0f, 470.0f };
         const float mhDecays[kNumMutedHarpModes] = { 0.018f, 0.013f, 0.009f, 0.006f };
         for (int i = 0; i < kNumMutedHarpModes; ++i)
@@ -57,8 +56,13 @@ public:
         railDelayR_.assign(static_cast<size_t>(maxDelay), 0.0f);
         railDelayLen_ = maxDelay;
 
-        // Shared pickup coil low-pass (~420 Hz warm thud filter so only low-mid woody knock passes)
+        // Shared pickup coil low-pass (~420 Hz warm thud filter so only low-mid woody knock passes into DI)
         coilLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 420.0f * dt_);
+
+        // Sustain pedal damper-bar felt brush filter (~950 Hz airy felt whoosh)
+        pedalBrushLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 1350.0f * dt_);
+        pedalBrushHpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 280.0f * dt_);
+        pedalBrushDecay_   = std::exp(-dt_ / 0.018f);
 
         reset();
     }
@@ -77,6 +81,9 @@ public:
         coilLpL_ = 0.0f;
         coilLpR_ = 0.0f;
         lastHarpRailAccel_ = 0.0f;
+        pedalBrushEnv_ = 0.0f;
+        pedalBrushLp_ = 0.0f;
+        pedalBrushHpX1_ = pedalBrushHpY1_ = 0.0f;
     }
 
     /**
@@ -109,12 +116,28 @@ public:
         lastStruckPan_  = profile.panPosition;
     }
 
+    /**
+     * Physical sustain-pedal push-rod & 88-key aluminum damper bar movement!
+     * Pedal-down lifts all 88 felt dampers off the tines/reeds; pedal-up drops the felt bar back.
+     */
+    void triggerSustainPedalAction(bool pedalDown)
+    {
+        float thump = pedalDown ? 0.24f : 0.30f;
+        kbV_[0] += thump * 0.45f;
+        kbV_[1] += thump * 0.30f;
+        mhV_[0] += thump * 0.25f;
+        mhV_[1] += thump * 0.18f;
+        pedalBrushEnv_ = std::max(pedalBrushEnv_, pedalDown ? 0.42f : 0.55f);
+    }
+
     void processSample(bool /*sustainPedalDown*/,
                        float keyWoodLevel,
                        float sympatheticLevel,
                        float /*hfDamping*/,
-                       float& outL,
-                       float& outR)
+                       float& outDiL,
+                       float& outDiR,
+                       float& outMicMechL,
+                       float& outMicMechR)
     {
         // 1. Advance 4-mode Pine Keybed & Oak Rail knock (decays in ~15-32 ms)
         float plateDispl = 0.0f;
@@ -153,7 +176,7 @@ public:
         // Export instantaneous brief mechanical displacement for pickup-gap modulation of held voices
         lastHarpRailAccel_ = (plateDispl * 0.6f + (harpKnockL + harpKnockR) * 0.4f) * keyWoodLevel;
 
-        // 3. Propagate single-reflection wave along the wooden harp rail (no feedback buildup!)
+        // 3. Propagate single-reflection wave along the wooden harp rail
         float panL = 0.707f * (1.0f - 0.65f * lastStruckPan_);
         float panR = 0.707f * (1.0f + 0.65f * lastStruckPan_);
 
@@ -167,7 +190,7 @@ public:
         if (++railWriteIdx_ >= railDelayLen_)
             railWriteIdx_ = 0;
 
-        // 4. Shared Harp Pickup Coil Low-Pass Filter (warm, tight low-mid pickup thump)
+        // 4. Shared Harp Pickup Coil Low-Pass Filter (warm, tight low-mid pickup thump into DI)
         float rawPickupL = delayedRailL * 0.45f + harpKnockL * 0.55f;
         float rawPickupR = delayedRailR * 0.45f + harpKnockR * 0.55f;
 
@@ -177,8 +200,28 @@ public:
         float woodScale = keyWoodLevel * 0.45f;
         float harpPickupScale = sympatheticLevel * 0.42f;
 
-        outL += plateDispl * panL * woodScale + coilLpL_ * (woodScale * 0.45f + harpPickupScale);
-        outR += plateDispl * panR * woodScale + coilLpR_ * (woodScale * 0.45f + harpPickupScale);
+        outDiL += plateDispl * panL * woodScale + coilLpL_ * (woodScale * 0.45f + harpPickupScale);
+        outDiR += plateDispl * panR * woodScale + coilLpR_ * (woodScale * 0.45f + harpPickupScale);
+
+        // 5. Sustain Pedal Damper-Bar Felt Brush + Acoustic Wooden Case Thock into External Microphone
+        float pedalAir = 0.0f;
+        if (pedalBrushEnv_ > 0.0003f)
+        {
+            rngState_ ^= rngState_ << 13;
+            rngState_ ^= rngState_ >> 17;
+            rngState_ ^= rngState_ << 5;
+            float n = (static_cast<float>(rngState_ & 0x00FFFFFFu) / static_cast<float>(0x00800000u)) - 1.0f;
+            pedalBrushLp_ = (1.0f - pedalBrushLpCoeff_) * (n * pedalBrushEnv_) + pedalBrushLpCoeff_ * pedalBrushLp_;
+            float hp = pedalBrushLp_ - pedalBrushHpX1_ + pedalBrushHpCoeff_ * pedalBrushHpY1_;
+            pedalBrushHpX1_ = pedalBrushLp_;
+            pedalBrushHpY1_ = hp;
+            pedalAir = hp * 0.16f;
+            pedalBrushEnv_ *= pedalBrushDecay_;
+        }
+
+        // Acoustic wood & rail body radiated directly into the room air (picked up by Acoustic Mic)
+        outMicMechL += (plateVel * 0.30f + delayedRailL * 0.35f) * panL + pedalAir * 0.85f;
+        outMicMechR += (plateVel * 0.30f + delayedRailR * 0.35f) * panR + pedalAir * 0.85f;
     }
 
     float getLastHarpRailAccel() const { return lastHarpRailAccel_; }
@@ -194,7 +237,7 @@ private:
     float kbV_[kNumKeybedModes]   = { 0.0f };
 
     float mhCos_[kNumMutedHarpModes] = { 1.0f };
-    float mhSin_[kNumMutedHarpModes] = { 0.0f };
+    float mhSin_[kNumMutedHarpModes] = { 1.0f };
     float mhU_[kNumMutedHarpModes]   = { 0.0f };
     float mhV_[kNumMutedHarpModes]   = { 0.0f };
 
@@ -206,6 +249,14 @@ private:
     float coilLpCoeff_ = 0.85f;
     float coilLpL_ = 0.0f;
     float coilLpR_ = 0.0f;
+
+    uint32_t rngState_ = 0x517CC1B7u;
+    float pedalBrushEnv_ = 0.0f;
+    float pedalBrushDecay_ = 0.99f;
+    float pedalBrushLpCoeff_ = 0.8f;
+    float pedalBrushHpCoeff_ = 0.95f;
+    float pedalBrushLp_ = 0.0f;
+    float pedalBrushHpX1_ = 0.0f, pedalBrushHpY1_ = 0.0f;
 
     float lastHarpRailAccel_ = 0.0f;
     int   lastStruckNote_ = 60;
