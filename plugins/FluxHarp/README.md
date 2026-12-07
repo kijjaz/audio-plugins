@@ -1,4 +1,4 @@
-# FluxHarp (v0.2.0)
+# FluxHarp (v0.3.0)
 
 **Moving-Reed Electro-Mechanical Cantilever, Multi-Pickup Flux & Acoustic Microphone Piano Synthesizer (VST3, AU, Standalone)**
 
@@ -6,13 +6,17 @@
 
 ## 📦 Direct 1-Click Downloads (GitHub Releases — No Login Required)
 
-* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.2.0/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
-* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.2.0/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.0/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
+* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.0/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
 * ⚙️ **[View GitHub Actions CI Build Runs](https://github.com/kijjaz/audio-plugins/actions/workflows/fluxharp.yml)**
 
 ---
 
-## 🌟 What's New in v0.2.0
+## 🌟 What's New in v0.3.0
+
+0. **Seeded 88-Reed Randomness & Live Strike Variation (`Seed #0001–#9999` + `RND`):**
+   - Every seed deterministically constructs a unique, 100% repeatable 88-reed physical instrument varying per-reed solder-tip overtone skew, upper-mode damping Q, root-bolt chime, Alnico/comb bark magnetization, keywood mass, and tuning drift.
+   - Choose from 4 **Reed Randomness Styles** (`Balanced Vintage`, `Quirky Boutique` with wide timbre & tight pitch, `Road-Worn Tour` with outlier replacement character reeds, and `Harmonic Pure`), dial **`Reed Spread`** and **`Strike Var`** (hit-to-hit micro-variation), or click **`RND`** to roll a brand-new harp live!
 
 1. **Zero-Click Moving-Reed Hunt–Crossley Hammer Collision Physics:**
    - Re-pressing an already-playing key no longer resets oscillator phase or interrupts the reed during hammer escapement.

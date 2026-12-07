@@ -44,9 +44,15 @@ private:
     juce::Slider pickupDistanceSlider_, pickupSymmetrySlider_, coilInductanceSlider_, tonebarSustainSlider_, chimeLevelSlider_;
     juce::Label  pickupDistanceLabel_,  pickupSymmetryLabel_,  coilInductanceLabel_,  tonebarSustainLabel_,  chimeLevelLabel_;
 
-    // Bay 2: Hammer & Key Action (5 Knobs)
-    juce::Slider hammerHardnessSlider_, bloomThresholdSlider_, keyWoodSlider_, damperNoiseSlider_, unevennessSlider_;
-    juce::Label  hammerHardnessLabel_,  bloomThresholdLabel_,  keyWoodLabel_,  damperNoiseLabel_,  unevennessLabel_;
+    // Bay 2: Hammer, Action & Seeded Reed Randomness (Header Seed Strip + 6 Knobs)
+    juce::ComboBox   reedStyleBox_;
+    juce::TextButton seedPrevBtn_{ "-" };
+    juce::Slider     reedSeedSlider_;
+    juce::TextButton seedNextBtn_{ "+" };
+    juce::TextButton seedDiceBtn_{ "RND" };
+
+    juce::Slider hammerHardnessSlider_, bloomThresholdSlider_, keyWoodSlider_, damperNoiseSlider_, unevennessSlider_, strikeJitterSlider_;
+    juce::Label  hammerHardnessLabel_,  bloomThresholdLabel_,  keyWoodLabel_,  damperNoiseLabel_,  unevennessLabel_,  strikeJitterLabel_;
 
     // Bay 3: Acoustic Piano Microphone (Mono / Stereo buttons + 3 Knobs)
     juce::TextButton micMonoBtn_{ "MONO" };
@@ -65,9 +71,10 @@ private:
     using SliderAttachment   = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboBoxAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
-    std::unique_ptr<ComboBoxAttachment> modelAttach_, pickupAttach_, touchAttach_;
+    std::unique_ptr<ComboBoxAttachment> modelAttach_, pickupAttach_, touchAttach_, reedStyleAttach_;
+    std::unique_ptr<SliderAttachment> reedSeedAttach_;
     std::unique_ptr<SliderAttachment> pickupDistanceAttach_, pickupSymmetryAttach_, coilInductanceAttach_, tonebarSustainAttach_, chimeLevelAttach_;
-    std::unique_ptr<SliderAttachment> hammerHardnessAttach_, bloomThresholdAttach_, keyWoodAttach_, damperNoiseAttach_, unevennessAttach_;
+    std::unique_ptr<SliderAttachment> hammerHardnessAttach_, bloomThresholdAttach_, keyWoodAttach_, damperNoiseAttach_, unevennessAttach_, strikeJitterAttach_;
     std::unique_ptr<SliderAttachment> micLevelAttach_, micMovementsAttach_, micAirAttach_;
     std::unique_ptr<SliderAttachment> preampDriveAttach_, bassBoostAttach_, midEqAttach_, bellTrebleAttach_;
     std::unique_ptr<SliderAttachment> vibRateAttach_, vibDepthAttach_, vibStereoAttach_, chorusMixAttach_, roomMixAttach_, masterTrimAttach_;

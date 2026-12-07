@@ -150,8 +150,28 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.58f, pctAttr));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "unevenness", "Vintage 88-Key Age",
+        "unevenness", "Reed Tolerance Spread",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.48f, pctAttr));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "strikeJitter", "Per-Strike Reed Variation",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.24f, pctAttr));
+
+    params.push_back(std::make_unique<juce::AudioParameterInt>(
+        "reedSeed", "Reed Random Seed",
+        1, 9999, 1973,
+        juce::AudioParameterIntAttributes().withStringFromValueFunction([](int v, int) {
+            return "#" + juce::String(v).paddedLeft('0', 4);
+        })));
+
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        "reedStyle", "Reed Randomness Style",
+        juce::StringArray{
+            "Balanced Vintage",
+            "Quirky Boutique (Tight Pitch)",
+            "Road-Worn Tour (Outlier Reeds)",
+            "Harmonic Pure (Subtle)"
+        }, 0));
 
     // Bay 3: External Acoustic Piano Microphone (Mono / Stereo)
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
@@ -234,6 +254,9 @@ void FluxHarpAudioProcessor::updateEngineParameters()
     engine_.setKeyWoodLevel(*apvts_.getRawParameterValue("keyWoodLevel"));
     engine_.setHammerHardness(*apvts_.getRawParameterValue("hammerHardness"));
     engine_.setUnevenness(*apvts_.getRawParameterValue("unevenness"));
+    engine_.setStrikeJitter(*apvts_.getRawParameterValue("strikeJitter"));
+    engine_.setReedRandomSeed(static_cast<int>( std::round(*apvts_.getRawParameterValue("reedSeed")) ),
+                              static_cast<int>( std::round(*apvts_.getRawParameterValue("reedStyle")) ));
     engine_.setTonebarSustain(*apvts_.getRawParameterValue("tonebarSustain"));
     engine_.setBloomThreshold(*apvts_.getRawParameterValue("bloomThreshold"));
     engine_.setDamperNoiseLevel(*apvts_.getRawParameterValue("damperNoise"));
@@ -275,6 +298,8 @@ void FluxHarpAudioProcessor::loadPreset(int index)
     setParam("model",          static_cast<float>(p.model));
     setParam("pickupModel",    static_cast<float>(p.pickupModel));
     setParam("velCurve",       static_cast<float>(p.velCurve));
+    setParam("reedSeed",       static_cast<float>(p.reedSeed));
+    setParam("reedStyle",      static_cast<float>(p.reedStyle));
     setParam("pickupDistance", p.pickupDistance);
     setParam("pickupSymmetry", p.pickupSymmetry);
     setParam("coilInductance", p.coilInductance);
@@ -282,6 +307,7 @@ void FluxHarpAudioProcessor::loadPreset(int index)
     setParam("keyWoodLevel",   p.keyWoodLevel);
     setParam("hammerHardness", p.hammerHardness);
     setParam("unevenness",     p.unevenness);
+    setParam("strikeJitter",   p.strikeJitter);
     setParam("tonebarSustain", p.tonebarSustain);
     setParam("bloomThreshold", p.bloomThreshold);
     setParam("damperNoise",    p.damperNoiseLevel);
@@ -301,6 +327,37 @@ void FluxHarpAudioProcessor::loadPreset(int index)
     setParam("masterTrim",     p.masterTrimDb);
 
     updateEngineParameters();
+}
+
+void FluxHarpAudioProcessor::randomizeReedSeed()
+{
+    if (auto* param = apvts_.getParameter("reedSeed"))
+    {
+        int currentSeed = static_cast<int>(std::round(*apvts_.getRawParameterValue("reedSeed")));
+        int newSeed = currentSeed;
+        auto& rng = juce::Random::getSystemRandom();
+        for (int tries = 0; tries < 8 && newSeed == currentSeed; ++tries)
+            newSeed = 1 + rng.nextInt(9999);
+
+        param->beginChangeGesture();
+        param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(newSeed)));
+        param->endChangeGesture();
+        updateEngineParameters();
+    }
+}
+
+void FluxHarpAudioProcessor::stepReedSeed(int delta)
+{
+    if (auto* param = apvts_.getParameter("reedSeed"))
+    {
+        int currentSeed = static_cast<int>(std::round(*apvts_.getRawParameterValue("reedSeed")));
+        int wrapped = ((currentSeed - 1 + delta) % 9999 + 9999) % 9999 + 1;
+
+        param->beginChangeGesture();
+        param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(wrapped)));
+        param->endChangeGesture();
+        updateEngineParameters();
+    }
 }
 
 void FluxHarpAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)

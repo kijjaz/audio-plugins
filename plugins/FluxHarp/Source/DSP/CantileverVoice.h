@@ -42,7 +42,8 @@ struct VoiceParameters
     float chimeLevel               = 0.50f; // 0.0 (Muted Bell) .. 1.0 (Sparkling Upper Overtone Tink)
     float keyWoodLevel             = 0.58f; // 0.0 .. 1.0 (Wooden keystick bottoming + shared harp thud)
     float hammerHardness           = 0.42f; // 0.0 (Soft Felt) .. 1.0 (Hard 90-Duro / Bright Strike)
-    float unevenness               = 0.55f; // 0.0 (Blueprint Ideal) .. 1.0 (Vintage Per-Key Variance)
+    float unevenness               = 0.55f; // 0.0 (Blueprint Ideal) .. 1.0 (Vintage Per-Key Seeded Variance)
+    float strikeJitter             = 0.25f; // 0.0 (Identical Strikes) .. 1.0 (Organic Per-Strike Reed/Hammer Jitter)
     float tonebarSustain           = 0.60f; // 0.0 (Short 0.35s) .. 1.0 (Long Singing 14s)
     float bloomThreshold           = 0.52f; // 0.0 (Always Full) .. 1.0 (Strong Thin-to-Full Sweet Spot)
     float damperNoiseLevel         = 0.52f; // 0.0 .. 1.0 (Sympathetic Harp Coupling & Note-Off Damper)
@@ -136,6 +137,14 @@ public:
         hammerFlightElapsed_ = 0.0f;
         contactGrazeEnv_ = 0.0f;
         pitchChirpCents_ = 0.0f;
+        targetPitchJitterCents_ = 0.0f;
+        smoothPitchJitterCents_ = 0.0f;
+        strikePosJitter_ = 0.0f;
+        strikeHardnessJitter_ = 1.0f;
+        strikeChimeJitter_ = 1.0f;
+        targetBloom_ = smoothBloom_ = 0.5f;
+        targetVelGain_ = smoothVelGain_ = 1.0f;
+        attackCushionEnv_ = 1.0f;
 
         for (int i = 0; i < kNumModes; ++i)
         {
@@ -210,6 +219,15 @@ public:
         profile_ = profile;
         cachedParams_ = params;
 
+        // Deterministic seed-driven per-strike micro-variation (round-robin hammer tracking, felt patch & reed micro-drift)
+        float jAmt = params.strikeJitter;
+        strikePosJitter_        = 0.020f * jAmt * nextStrikeBi();
+        strikeHardnessJitter_   = std::max(0.75f, 1.0f + 0.14f * jAmt * nextStrikeBi());
+        strikeChimeJitter_      = std::max(0.72f, 1.0f + 0.18f * jAmt * nextStrikeBi());
+        targetPitchJitterCents_ = 1.40f * jAmt * nextStrikeBi();
+        if (!sameNoteRetrigger)
+            smoothPitchJitterCents_ = targetPitchJitterCents_;
+
         // Stereo pan from harp position
         pan_ = profile.panPosition;
         float panAngle = (pan_ + 1.0f) * (0.25f * 3.14159265358979323846f);
@@ -251,6 +269,16 @@ public:
         }
     }
 
+    void setKeyProfile(const KeyPhysicalProfile& profile)
+    {
+        profile_ = profile;
+    }
+
+    void seedStrikeRng(uint32_t seedSalt)
+    {
+        strikeRngState_ = (seedSalt == 0u) ? 0x9E3779B9u : seedSalt;
+    }
+
     /**
      * Updates active voice filter cutoffs, sustain decays, pitch unevenness, and bloom
      * in REAL TIME on every audio block so turning any knob while notes are ringing works immediately!
@@ -263,8 +291,9 @@ public:
         cachedParams_ = params;
         PickupModel resolvedPickup = resolvePickupModel(params.model, params.pickupModel);
 
-        // 1. Live Tuning & Unevenness + Tangential Clav-Bar Pitch Chirp
+        // 1. Live Tuning & Seeded Unevenness + Per-Strike Micro-Drift + Tangential Clav-Bar Pitch Chirp
         float totalCents = params.unevenness * (profile_.railsbackCents + profile_.vintageDetuneCents * 3.8f)
+                         + smoothPitchJitterCents_
                          + pitchChirpCents_;
         f0_ = 440.0f * std::pow(2.0f, (static_cast<float>(midiNote_ - 69) + totalCents * 0.01f) / 12.0f);
 
@@ -294,7 +323,11 @@ public:
 
         float hfModeDamp = 1.0f - 0.68f * params.coilInductance;
         float beatHz = profile_.tonebarBeatHz * (0.4f + 1.1f * params.unevenness);
-        float inharmSkew = 1.0f + params.unevenness * (profile_.woodStiffnessRatio - 1.0f) * 0.16f;
+        // Seeded reed solder-tip mass & stiffness skew shifts upper inharmonic partial ratios uniquely per reed!
+        float inharmSkew = 1.0f
+                         + params.unevenness * ((profile_.woodStiffnessRatio - 1.0f) * 0.16f
+                                              + profile_.reedSolderTipSkew * 0.048f);
+        float reedUpperQSkew = 1.0f + params.unevenness * (profile_.reedDampingSkew - 1.0f);
 
         // Model-specific modal eigenfrequencies (Euler-Bernoulli beam, weighted reed, clav bar, harmonic celeste)
         float modeFreqs[kNumModes];
@@ -359,11 +392,11 @@ public:
                              || params.model == TransducerModel::ClavTine);
         float upperSustainBoost = isCelesteOrClav ? 1.85f : 1.0f;
 
-        float chimeDecayScale = 0.50f + 1.35f * params.chimeLevel;
+        float chimeDecayScale = (0.50f + 1.35f * params.chimeLevel) * reedUpperQSkew;
         float modeTaus[kNumModes] = {
             tauFund,
             tauFund * (isFlatReed ? 0.65f : 0.85f),
-            tauFund * (isFlatReed ? 0.28f : 0.36f) * (0.5f + 0.5f * hfModeDamp),
+            tauFund * (isFlatReed ? 0.28f : 0.36f) * (0.5f + 0.5f * hfModeDamp) * reedUpperQSkew,
             tauFund * (isFlatReed ? 0.055f : 0.095f) * hfModeDamp * upperSustainBoost * chimeDecayScale,
             tauFund * 0.028f * hfModeDamp * upperSustainBoost * chimeDecayScale,
             tauFund * 0.042f * hfModeDamp * upperSustainBoost * chimeDecayScale
@@ -462,15 +495,17 @@ public:
         float targetMute = isMutedByDamper_ ? 1.0f : 0.0f;
         damperMuteBlend_ = damperSlewCoeff_ * damperMuteBlend_ + (1.0f - damperSlewCoeff_) * targetMute;
 
-        // Smooth bloom & velocity scale transitions across re-strikes
-        smoothBloom_   = paramSlewCoeff_ * smoothBloom_   + (1.0f - paramSlewCoeff_) * targetBloom_;
-        smoothVelGain_ = paramSlewCoeff_ * smoothVelGain_ + (1.0f - paramSlewCoeff_) * targetVelGain_;
+        // Smooth bloom, velocity scale & per-strike pitch micro-drift transitions across re-strikes
+        smoothBloom_            = paramSlewCoeff_ * smoothBloom_            + (1.0f - paramSlewCoeff_) * targetBloom_;
+        smoothVelGain_          = paramSlewCoeff_ * smoothVelGain_          + (1.0f - paramSlewCoeff_) * targetVelGain_;
+        smoothPitchJitterCents_ = paramSlewCoeff_ * smoothPitchJitterCents_ + (1.0f - paramSlewCoeff_) * targetPitchJitterCents_;
 
         // Decay tangential clav pitch chirp smoothly if active
         if (std::abs(pitchChirpCents_) > 0.02f)
         {
             pitchChirpCents_ *= std::exp(-dt_ / 0.014f);
             float totalCents = params.unevenness * (profile_.railsbackCents + profile_.vintageDetuneCents * 3.8f)
+                             + smoothPitchJitterCents_
                              + pitchChirpCents_;
             float fChirp = 440.0f * std::pow(2.0f, (static_cast<float>(midiNote_ - 69) + totalCents * 0.01f) / 12.0f);
             float ratio = fChirp / std::max(20.0f, f0_);
@@ -502,8 +537,9 @@ public:
         float maxModeEnergy = 0.0f;
         float contactTapAcoustic = 0.0f;
 
-        float liveHardness = std::max(0.02f, std::min(1.0f, params.hammerHardness * profile_.hammerDurometer));
-        float chimeKnobScale = 1.80f * (params.chimeLevel * params.chimeLevel);
+        float liveHardness = std::max(0.02f, std::min(1.0f, params.hammerHardness * profile_.hammerDurometer * strikeHardnessJitter_));
+        float seededReedChime = (1.0f + params.unevenness * (profile_.reedChimeVar - 1.0f)) * strikeChimeJitter_;
+        float chimeKnobScale = 1.80f * (params.chimeLevel * params.chimeLevel) * seededReedChime;
         float liveChimeGain = (0.35f + 1.15f * liveHardness)
                             * (1.0f - 0.35f * params.coilInductance)
                             * chimeKnobScale;
@@ -586,9 +622,10 @@ public:
             coreDispY += thudIntoPickup;
             coreVelY  += thudIntoPickup * 0.65f;
 
-            // 4. Multi-Architecture Physical Pickup Transducer Engine
+            // 4. Multi-Architecture Physical Pickup Transducer Engine (incorporating seeded per-reed bark variance!)
             float barkAmount = (1.0f - params.pickupDistance) * (1.0f - params.pickupDistance);
-            float perKeyGapVar = 1.0f - params.unevenness * profile_.pickupGapDelta * 0.6f;
+            float seededReedBark = 1.0f + params.unevenness * (profile_.reedBarkVar - 1.0f);
+            float perKeyGapVar = (1.0f - params.unevenness * profile_.pickupGapDelta * 0.6f) * seededReedBark;
             float drive = (0.18f + 1.15f * barkAmount) * perKeyGapVar * (0.35f + 0.65f * smoothBloom_);
 
             float asymBias = (1.0f - params.pickupSymmetry) * 0.65f
@@ -700,7 +737,7 @@ public:
 
             // Inter-winding stray coil capacitance passes crystalline upper bell overtones cleanly around heavy coil inductance
             chimeAirLpState_ = (1.0f - chimeAirLpCoeff_) * bellChimeLinear + chimeAirLpCoeff_ * chimeAirLpState_;
-            pickupOut += std::tanh(chimeAirLpState_ * 1.2f) * (0.29f * params.chimeLevel);
+            pickupOut += std::tanh(chimeAirLpState_ * 1.2f) * (0.33f * params.chimeLevel);
 
             // 5. Thin-at-Light-Touch -> Full-Body Emergence Shaping
             float thinHp = pickupOut - thinHpX1_ + thinHpCoeff_ * thinHpY1_;
@@ -774,6 +811,16 @@ private:
         return (0.20f + 0.80f * std::pow(effVel, 0.82f)) * (0.48f + 0.52f * bloom);
     }
 
+    float nextStrikeBi()
+    {
+        strikeRngState_ += 0x9E3779B9u;
+        uint32_t z = strikeRngState_;
+        z = (z ^ (z >> 16)) * 0x85EBCA6Bu;
+        z = (z ^ (z >> 13)) * 0xC2B2AE35u;
+        z = z ^ (z >> 16);
+        return (static_cast<float>(z & 0x00FFFFFFu) / static_cast<float>(0x00800000u)) - 1.0f;
+    }
+
     void triggerDamperMute()
     {
         isMutedByDamper_ = true;
@@ -815,7 +862,10 @@ private:
                         || params.model == TransducerModel::VelvetReed
                         || params.model == TransducerModel::StickyPad);
 
-        float strikePos = (isFlatReed ? 0.91f : 0.84f) + params.unevenness * profile_.strikePosOffset;
+        float strikePos = (isFlatReed ? 0.91f : 0.84f)
+                        + params.unevenness * profile_.strikePosOffset
+                        + strikePosJitter_;
+        strikePos = std::max(0.65f, std::min(0.97f, strikePos));
 
         // Target modal compliance weights (normalized so rest-strike matches calibrated modal distribution)
         float modeAmps[kNumModes];
@@ -858,7 +908,7 @@ private:
         hammerTouchedReed_   = false;
         hammerFlightElapsed_ = 0.0f;
 
-        float hardness = std::max(0.03f, std::min(1.0f, params.hammerHardness * profile_.hammerDurometer));
+        float hardness = std::max(0.03f, std::min(1.0f, params.hammerHardness * profile_.hammerDurometer * strikeHardnessJitter_));
         hammerExponent_   = 2.15f - 0.55f * hardness;           // Soft felt = 2.15, Hard 90-duro = 1.60
         hammerStiffness_  = 18.0f + 86.0f * hardness * hardness; // Controls physical contact duration (0.45..2.1 ms)
         hammerHysteresis_ = 0.88f - 0.42f * hardness;           // Viscoelastic Hunt-Crossley felt damping
@@ -1100,9 +1150,15 @@ private:
 
     int midiNote_ = -1;
     uint64_t voiceAge_ = 0;
+    uint32_t strikeRngState_ = 0x9E3779B9u;
     float rawVelocity_ = 0.0f;
     float f0_ = 440.0f;
     float pitchChirpCents_ = 0.0f;
+    float targetPitchJitterCents_ = 0.0f;
+    float smoothPitchJitterCents_ = 0.0f;
+    float strikePosJitter_ = 0.0f;
+    float strikeHardnessJitter_ = 1.0f;
+    float strikeChimeJitter_ = 1.0f;
 
     float targetBloom_ = 0.5f;
     float smoothBloom_ = 0.5f;

@@ -114,21 +114,21 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fluxharp-v0.2.0
-          name: "FluxHarp v0.2.0 — Moving-Reed Collision Physics, 8 Reed & 7 Pickup Models, Mono/Stereo Acoustic Mic"
+          tag_name: fluxharp-v0.3.0
+          name: "FluxHarp v0.3.0 — Seeded 88-Reed Randomness, Moving-Reed Collision Physics & Mono/Stereo Acoustic Mic"
           fail_on_unmatched_files: false
           body: |
-            ### FluxHarp v0.2.0 — Moving-Reed Electric Piano, Multi-Pickup Flux Engine & Mono/Stereo Acoustic Microphone
+            ### FluxHarp v0.3.0 — Seeded 88-Reed Randomness, Moving-Reed Electric Piano & Mono/Stereo Acoustic Microphone
             
             #### 📦 Direct Downloads:
-            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.2.0/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.2.0/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.0/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
+            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.3.0/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
 
-            #### 🌟 What's New in v0.2.0:
-            - **Zero-Click Moving-Reed Hunt–Crossley Hammer Collision Physics:** Sub-stepped (`~2.55 µs`) physical hammer-on-moving-reed solver preserves continuous cantilever displacement $y(t)$ across rapid re-strikes and sustain-pedal playing—modeling realistic head-on felt scrub, in-phase catch-up, hammer rebound, and adhesive sticky-pad plucking with zero phase resets.
+            #### 🌟 What's New in v0.3.0:
+            - **Seeded 88-Reed Randomness Engine (`Seed #0001–#9999` + One-Click `RND` + 4 Variance Styles):** Every seed deterministically generates a unique, repeatable 88-reed physical harp varying per-reed solder-tip overtone skew, upper-mode Q, root-bolt chime, Alnico/comb bark magnetization, wood mass, and tuning drift—with 4 styles (**Balanced Vintage**, **Quirky Boutique**, **Road-Worn Tour**, **Harmonic Pure**) plus **Strike Var** per-hit micro-variation and a live 3-trace 88-reed seed visualizer.
+            - **Zero-Click Moving-Reed Hunt–Crossley Hammer Collision Physics:** Sub-stepped (`~2.55 µs`) physical hammer-on-moving-reed solver preserves continuous cantilever displacement $y(t)$ across rapid re-strikes and sustain-pedal playing.
             - **8 Reed / Resonator Models × 7 Pickup Sensor Options:** Mix and match **Iron Fork**, **Bell Dyno**, **Amber Reed (200A)**, **Velvet Reed (140B)**, **Dual Flux Billet**, **Sticky Pad (Plucked Pianet)**, **Tangential Clav-Tine**, and **Glass Celeste** with **Alnico V Coil**, **Dyno FET Split-Flux**, **150V Electrostatic Comb**, **Tube Triode Comb**, **Zero-Drag Optical Beam Shutter**, and **Ceramic Piezo Harp Bridge**.
-            - **External Acoustic Piano Microphone (`MONO` or `STEREO`):** Dedicated studio condenser microphone capturing physical key/felt/hammer/sustain-pedal movements and the delicate unamplified acoustic singing of the tines/reeds, switchable between Center **Mono** Cardioid and Spaced **Stereo** AB Harp Pair with acoustic time-of-flight (ITD).
-            - **Intuitive 5-Bay Interface + 24 Calibrated Presets:** Added **Touch Feel** velocity curves, **Overtone Bell Chime**, **Mid Bite (850 Hz) EQ**, **Analog BBD Stereo Chorus**, a live plain-English hover guide bar, 32-voice polyphony with sample-accurate MIDI slicing, and **24 factory presets** strictly calibrated at `0.0 dB` unity trim.
+            - **External Acoustic Piano Microphone (`MONO` or `STEREO`) + 24 Calibrated Presets:** Studio condenser microphone capturing physical movements and faint acoustic reed singing (Mono Center Cardioid or Stereo AB Harp Pair with Haas ITD), plus 24 factory presets strictly calibrated at `0.0 dB` unity trim.
           files: |
             release_pkgs/FluxHarp-macOS-Universal.zip
             release_pkgs/FluxHarp-Windows-x64.zip

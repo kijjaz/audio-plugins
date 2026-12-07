@@ -84,6 +84,9 @@ public:
         pedalBrushEnv_ = 0.0f;
         pedalBrushLp_ = 0.0f;
         pedalBrushHpX1_ = pedalBrushHpY1_ = 0.0f;
+        rngState_ = 0x517CC1B7u;
+        lastStruckNote_ = 60;
+        lastStruckPan_  = 0.0f;
     }
 
     /**

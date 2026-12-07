@@ -41,6 +41,8 @@ public:
     FluxHarpDSP::FluxHarpEngine& getEngine() { return engine_; }
 
     void loadPreset(int index);
+    void randomizeReedSeed();
+    void stepReedSeed(int delta);
 
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

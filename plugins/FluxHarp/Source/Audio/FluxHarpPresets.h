@@ -12,13 +12,16 @@ struct FluxHarpPreset
     int   model;            // 0=IronFork, 1=BellDyno, 2=AmberReed, 3=VelvetReed, 4=DualFlux, 5=StickyPad, 6=ClavTine, 7=GlassCeleste
     int   pickupModel;      // 0=AutoMatched, 1=AlnicoCoil, 2=DynoFet, 3=ElectroComb150V, 4=TubeTriodeComb, 5=OpticalShutter, 6=PiezoBridge
     int   velCurve;         // 0=Light, 1=Natural, 2=Heavy
+    int   reedSeed;         // 1..9999 Deterministic 88-Reed Randomness Seed
+    int   reedStyle;        // 0=BalancedVintage, 1=QuirkyBoutique, 2=RoadWornSuitcase, 3=HarmonicPure
     float pickupDistance;   // 0..1 (0=Close Bark, 1=Wide Clean)
     float pickupSymmetry;   // 0..1 (0=Centered Octave, 1=Deep Fundamental)
     float coilInductance;   // 0..1 (Warmth / HF Damping)
     float chimeLevel;       // 0..1 (Upper metallic overtone chime)
     float keyWoodLevel;     // 0..1 (Pine Keystick & Harp Rail Thud)
     float hammerHardness;   // 0..1 (Soft Felt .. Hard 90-Durometer Tip)
-    float unevenness;       // 0..1 (Per-key wood mass, gap, & tuning drift)
+    float unevenness;       // 0..1 (Per-reed seeded variance amount)
+    float strikeJitter;     // 0..1 (Per-strike organic round-robin micro-variation)
     float tonebarSustain;   // 0..1 (Decay duration)
     float bloomThreshold;   // 0..1 (Thin-at-light-touch -> Full-body emergence)
     float damperNoiseLevel; // 0..1 (Sympathetic Harp Coupling & Damper Release)
@@ -43,216 +46,216 @@ inline const std::vector<FluxHarpPreset>& getFactoryPresets()
     static const std::vector<FluxHarpPreset> presets = {
         {
             "01. 1973 Stage Fork (Classic Warm DI)",
-            0, 0, 1,        // IronFork + Matched Alnico + Natural Touch
+            0, 0, 1, 1973, 0,
             0.55f, 0.38f, 0.66f, 0.50f,
-            0.62f, 0.36f, 0.48f, 0.62f, 0.52f, 0.58f,
-            0.00f, 0.50f, 0.50f, true,  // Pure DI
+            0.62f, 0.36f, 0.48f, 0.24f, 0.62f, 0.52f, 0.58f,
+            0.00f, 0.50f, 0.50f, true,
             0.12f, 0.22f, 0.00f, -0.12f,
             3.6f, 0.22f, 0.90f, 0.00f, 0.18f, 0.0f
         },
         {
             "02. Suitcase 88 Lamp Pan & Velvet Tine",
-            0, 1, 1,        // IronFork + AlnicoCoil
+            0, 1, 1, 1976, 0,
             0.68f, 0.46f, 0.72f, 0.46f,
-            0.52f, 0.28f, 0.42f, 0.74f, 0.54f, 0.52f,
-            0.14f, 0.45f, 0.55f, true,  // Subtle stereo harp air
+            0.52f, 0.28f, 0.42f, 0.20f, 0.74f, 0.54f, 0.52f,
+            0.14f, 0.45f, 0.55f, true,
             0.10f, 0.30f, -0.06f, -0.08f,
             4.4f, 0.56f, 1.00f, 0.00f, 0.24f, 0.0f
         },
         {
             "03. Studio Mic + DI Stage 73 (Stereo Pair)",
-            0, 1, 1,        // IronFork + AlnicoCoil + Stereo AB Mics
+            0, 1, 1, 2480, 1,
             0.56f, 0.40f, 0.62f, 0.56f,
-            0.66f, 0.40f, 0.52f, 0.66f, 0.52f, 0.62f,
-            0.46f, 0.68f, 0.74f, true,  // Rich Stereo Condenser Pair + DI
+            0.66f, 0.40f, 0.52f, 0.28f, 0.66f, 0.52f, 0.62f,
+            0.46f, 0.68f, 0.74f, true,
             0.14f, 0.20f, 0.04f, 0.05f,
             3.4f, 0.18f, 0.90f, 0.00f, 0.22f, 0.0f
         },
         {
             "04. Amber Reed 200A (Punchy Electrostatic)",
-            2, 0, 1,        // AmberReed + Matched 150V Comb
+            2, 0, 1, 2001, 0,
             0.50f, 0.34f, 0.58f, 0.52f,
-            0.64f, 0.50f, 0.46f, 0.45f, 0.48f, 0.55f,
+            0.64f, 0.50f, 0.46f, 0.26f, 0.45f, 0.48f, 0.55f,
             0.00f, 0.50f, 0.50f, false,
             0.20f, 0.12f, 0.14f, -0.04f,
             5.4f, 0.34f, 0.00f, 0.00f, 0.16f, 0.0f
         },
         {
             "05. Living Room 200A + Close Mono Mic",
-            2, 3, 1,        // AmberReed + 150V Comb + Center Mono Mic
+            2, 3, 1, 3142, 1,
             0.52f, 0.36f, 0.62f, 0.54f,
-            0.74f, 0.46f, 0.56f, 0.46f, 0.50f, 0.66f,
-            0.48f, 0.78f, 0.66f, false, // Authentic Mono Center Cardioid Mic!
+            0.74f, 0.46f, 0.56f, 0.34f, 0.46f, 0.50f, 0.66f,
+            0.48f, 0.78f, 0.66f, false,
             0.18f, 0.14f, 0.10f, -0.06f,
             5.2f, 0.26f, 0.00f, 0.00f, 0.20f, 0.0f
         },
         {
             "06. LA Sunset Bell Dyno (80s FET + Chorus)",
-            1, 2, 1,        // BellDyno + DynoFetSplit + Stereo BBD Chorus
+            1, 2, 1, 1982, 3,
             0.58f, 0.44f, 0.28f, 0.74f,
-            0.42f, 0.68f, 0.28f, 0.78f, 0.44f, 0.44f,
+            0.42f, 0.68f, 0.28f, 0.16f, 0.78f, 0.44f, 0.44f,
             0.16f, 0.32f, 0.68f, true,
             0.10f, 0.26f, -0.18f, 0.32f,
             3.0f, 0.12f, 0.95f, 0.52f, 0.28f, 0.0f
         },
         {
             "07. Velvet Reed 140B (1964 Tube Triode Comb)",
-            3, 4, 1,        // VelvetReed + TubeTriodeComb
+            3, 4, 1, 1964, 0,
             0.52f, 0.40f, 0.74f, 0.44f,
-            0.70f, 0.34f, 0.62f, 0.48f, 0.58f, 0.68f,
-            0.24f, 0.62f, 0.50f, false, // Vintage mono room mic warmth
+            0.70f, 0.34f, 0.62f, 0.32f, 0.48f, 0.58f, 0.68f,
+            0.24f, 0.62f, 0.50f, false,
             0.28f, 0.25f, 0.08f, -0.20f,
             4.8f, 0.38f, 0.05f, 0.00f, 0.22f, 0.0f
         },
         {
             "08. Sticky Pad Pianet (60s Plucked Reed)",
-            5, 3, 0,        // StickyPad + 150V Comb + Light Touch
+            5, 3, 0, 1966, 1,
             0.46f, 0.32f, 0.56f, 0.54f,
-            0.60f, 0.38f, 0.54f, 0.46f, 0.46f, 0.60f,
-            0.34f, 0.68f, 0.58f, false, // Mono 60s studio condenser
+            0.60f, 0.38f, 0.58f, 0.38f, 0.46f, 0.46f, 0.60f,
+            0.34f, 0.68f, 0.58f, false,
             0.22f, 0.16f, 0.18f, 0.04f,
             4.2f, 0.14f, 0.00f, 0.00f, 0.18f, 0.0f
         },
         {
             "09. Optical Shutter Tine (Zero-Drag Silk)",
-            0, 5, 1,        // IronFork + Optical Beam Shutter
+            0, 5, 1, 5120, 3,
             0.64f, 0.48f, 0.38f, 0.62f,
-            0.44f, 0.42f, 0.30f, 0.82f, 0.48f, 0.48f,
+            0.44f, 0.42f, 0.30f, 0.14f, 0.82f, 0.48f, 0.48f,
             0.22f, 0.38f, 0.72f, true,
             0.06f, 0.20f, -0.08f, 0.16f,
             3.2f, 0.20f, 0.92f, 0.34f, 0.26f, 0.0f
         },
         {
             "10. Tangential Clav-Tine (Funky Bite)",
-            6, 2, 1,        // ClavTine + DynoFetSplit
+            6, 2, 1, 4410, 1,
             0.34f, 0.24f, 0.36f, 0.66f,
-            0.56f, 0.72f, 0.44f, 0.42f, 0.42f, 0.52f,
+            0.56f, 0.72f, 0.44f, 0.30f, 0.42f, 0.42f, 0.52f,
             0.20f, 0.58f, 0.48f, true,
             0.26f, 0.08f, 0.32f, 0.18f,
             5.0f, 0.08f, 0.75f, 0.18f, 0.14f, 0.0f
         },
         {
             "11. Glass Celeste Chamber (Dreamy Alloy)",
-            7, 5, 0,        // GlassCeleste + OpticalShutter + Light Touch
+            7, 5, 0, 8088, 3,
             0.66f, 0.50f, 0.34f, 0.78f,
-            0.48f, 0.44f, 0.36f, 0.84f, 0.46f, 0.54f,
+            0.48f, 0.44f, 0.36f, 0.18f, 0.84f, 0.46f, 0.54f,
             0.38f, 0.44f, 0.86f, true,
             0.05f, 0.18f, -0.10f, 0.22f,
             2.6f, 0.22f, 1.00f, 0.46f, 0.38f, 0.0f
         },
         {
             "12. Unplugged Midnight Harp (Stereo Mic)",
-            0, 1, 1,        // IronFork + High Stereo Acoustic Mic Focus!
+            0, 1, 1, 6325, 1,
             0.62f, 0.46f, 0.68f, 0.68f,
-            0.84f, 0.36f, 0.64f, 0.70f, 0.58f, 0.80f,
-            0.86f, 0.85f, 0.94f, true,  // Intimate late-night unplugged stereo harp + subtle DI sub!
+            0.84f, 0.36f, 0.64f, 0.36f, 0.70f, 0.58f, 0.80f,
+            0.86f, 0.85f, 0.94f, true,
             0.05f, 0.32f, 0.00f, 0.10f,
             2.8f, 0.00f, 0.80f, 0.00f, 0.28f, 0.0f
         },
         {
             "13. Felt & Wood ASMR Mechanics (Mono Mic)",
-            0, 4, 1,        // IronFork + Tube Comb + Close Mono Action Mic
+            0, 4, 1, 7190, 0,
             0.70f, 0.54f, 0.82f, 0.38f,
-            0.95f, 0.18f, 0.72f, 0.68f, 0.66f, 0.90f,
-            0.72f, 0.96f, 0.64f, false, // Center Mono Close Mic on wooden keys, felt & dampers!
+            0.95f, 0.18f, 0.72f, 0.42f, 0.68f, 0.66f, 0.90f,
+            0.72f, 0.96f, 0.64f, false,
             0.08f, 0.30f, -0.05f, -0.22f,
             2.4f, 0.12f, 0.50f, 0.00f, 0.26f, 0.0f
         },
         {
             "14. Neo-Soul Chewy Bark (Close Pole Growl)",
-            0, 1, 1,        // IronFork + Close Alnico Gap + Mid Bark
+            0, 1, 1, 2997, 1,
             0.18f, 0.20f, 0.64f, 0.52f,
-            0.58f, 0.56f, 0.56f, 0.58f, 0.48f, 0.54f,
+            0.58f, 0.56f, 0.56f, 0.28f, 0.58f, 0.48f, 0.54f,
             0.18f, 0.52f, 0.44f, true,
             0.38f, 0.18f, 0.24f, -0.04f,
             4.5f, 0.16f, 0.75f, 0.00f, 0.15f, 0.0f
         },
         {
             "15. Dual Flux Studio Billet (Coil + Comb)",
-            4, 0, 1,        // DualFlux + Parallel Coil & Comb
+            4, 0, 1, 3650, 0,
             0.54f, 0.36f, 0.54f, 0.58f,
-            0.58f, 0.46f, 0.48f, 0.66f, 0.48f, 0.56f,
+            0.58f, 0.46f, 0.48f, 0.22f, 0.66f, 0.48f, 0.56f,
             0.22f, 0.48f, 0.58f, true,
             0.16f, 0.18f, 0.06f, 0.08f,
             4.0f, 0.28f, 0.85f, 0.24f, 0.22f, 0.0f
         },
         {
             "16. Piezo Harp Bridge & Tine Hybrid",
-            0, 6, 1,        // IronFork + Ceramic Piezo Harp Bridge
+            0, 6, 1, 5814, 1,
             0.50f, 0.36f, 0.46f, 0.64f,
-            0.72f, 0.50f, 0.52f, 0.64f, 0.46f, 0.64f,
+            0.72f, 0.50f, 0.52f, 0.30f, 0.64f, 0.46f, 0.64f,
             0.36f, 0.66f, 0.72f, true,
             0.14f, 0.24f, 0.08f, 0.12f,
             3.6f, 0.18f, 0.85f, 0.16f, 0.24f, 0.0f
         },
         {
-            "17. Road-Worn 1969 Silver Top (Vintage Drift)",
-            0, 1, 1,        // High 88-key tolerance drift + worn felt + mono mic
+            "17. Road-Worn 1969 Silver Top (Touring Seed)",
+            0, 1, 1, 1969, 2, // Road-Worn Suitcase style with character outlier reeds!
             0.44f, 0.28f, 0.70f, 0.48f,
-            0.80f, 0.40f, 0.92f, 0.54f, 0.58f, 0.78f,
+            0.80f, 0.40f, 0.90f, 0.55f, 0.54f, 0.58f, 0.78f,
             0.32f, 0.72f, 0.52f, false,
             0.26f, 0.18f, 0.12f, -0.14f,
             3.5f, 0.26f, 0.65f, 0.00f, 0.20f, 0.0f
         },
         {
             "18. Warm Jazz Ballad (Plush Felt & Chorus)",
-            0, 1, 2,        // IronFork + Heavy Dynamic Weighted Touch + Soft Felt
+            0, 1, 2, 1959, 0,
             0.66f, 0.56f, 0.74f, 0.42f,
-            0.50f, 0.24f, 0.40f, 0.78f, 0.52f, 0.50f,
+            0.50f, 0.24f, 0.40f, 0.20f, 0.78f, 0.52f, 0.50f,
             0.26f, 0.48f, 0.62f, true,
             0.10f, 0.26f, -0.06f, -0.10f,
             2.8f, 0.18f, 0.92f, 0.32f, 0.26f, 0.0f
         },
         {
             "19. Wurli Crunch Amp (Driven 200A)",
-            2, 3, 0,        // AmberReed + Driven Preamp + Mid Bite + Mono Mic
+            2, 3, 0, 1974, 2,
             0.28f, 0.26f, 0.54f, 0.56f,
-            0.62f, 0.62f, 0.52f, 0.44f, 0.40f, 0.54f,
+            0.62f, 0.62f, 0.54f, 0.36f, 0.44f, 0.40f, 0.54f,
             0.22f, 0.56f, 0.46f, false,
             0.58f, 0.12f, 0.34f, 0.06f,
             5.6f, 0.24f, 0.00f, 0.00f, 0.18f, 0.0f
         },
         {
-            "20. Lo-Fi Tape Cassette Keys (Mono Room)",
-            3, 4, 0,        // VelvetReed + Tube Comb + Dark Warmth + Chorus Drift + Mono Mic
+            "20. Lo-Fi Tape Cassette Keys (Quirky Seed)",
+            3, 4, 0, 8842, 2,
             0.56f, 0.44f, 0.86f, 0.32f,
-            0.78f, 0.26f, 0.84f, 0.50f, 0.54f, 0.74f,
+            0.78f, 0.26f, 0.86f, 0.62f, 0.50f, 0.54f, 0.74f,
             0.44f, 0.76f, 0.54f, false,
             0.34f, 0.16f, 0.14f, -0.32f,
             1.8f, 0.24f, 0.20f, 0.38f, 0.24f, 0.0f
         },
         {
             "21. Crystalline Music Box Celeste (Stereo Air)",
-            7, 6, 0,        // GlassCeleste + Piezo Bridge + Stereo Harp Air Mic
+            7, 6, 0, 9012, 3,
             0.58f, 0.42f, 0.24f, 0.86f,
-            0.52f, 0.58f, 0.34f, 0.80f, 0.40f, 0.56f,
+            0.52f, 0.58f, 0.34f, 0.16f, 0.80f, 0.40f, 0.56f,
             0.52f, 0.46f, 0.92f, true,
             0.06f, 0.14f, -0.12f, 0.28f,
             3.2f, 0.16f, 1.00f, 0.40f, 0.36f, 0.0f
         },
         {
-            "22. Sticky Pad + Tube Comb Soul",
-            5, 4, 1,        // StickyPad Plucked Reed + 140B Tube Triode Comb + Suitcase Pan
+            "22. Sticky Pad + Tube Comb Boutique Seed",
+            5, 4, 1, 7742, 1, // Quirky Boutique reed timbre variation with tight tuning!
             0.42f, 0.36f, 0.62f, 0.48f,
-            0.64f, 0.36f, 0.58f, 0.54f, 0.48f, 0.62f,
+            0.64f, 0.36f, 0.74f, 0.40f, 0.54f, 0.48f, 0.62f,
             0.30f, 0.66f, 0.56f, true,
             0.28f, 0.22f, 0.14f, -0.08f,
             4.0f, 0.44f, 0.95f, 0.16f, 0.22f, 0.0f
         },
         {
             "23. Cinematic Ambient Flux Pad",
-            1, 5, 0,        // BellDyno + Optical Beam + Long 14s Sustain + Deep Chorus & Space
+            1, 5, 0, 6174, 3,
             0.70f, 0.52f, 0.48f, 0.68f,
-            0.38f, 0.30f, 0.38f, 0.95f, 0.46f, 0.58f,
+            0.38f, 0.30f, 0.38f, 0.22f, 0.95f, 0.46f, 0.58f,
             0.34f, 0.36f, 0.84f, true,
             0.08f, 0.24f, -0.10f, 0.18f,
             2.2f, 0.30f, 1.00f, 0.64f, 0.54f, 0.0f
         },
         {
             "24. Blueprint Calibration Reference (Zero Drift)",
-            0, 1, 1,        // Laboratory Reference Harp (unevenness = 0.04, pure DI)
+            0, 1, 1, 4096, 3,
             0.60f, 0.40f, 0.58f, 0.50f,
-            0.40f, 0.42f, 0.04f, 0.65f, 0.42f, 0.40f,
+            0.40f, 0.42f, 0.04f, 0.00f, 0.65f, 0.42f, 0.40f,
             0.00f, 0.50f, 0.50f, true,
             0.08f, 0.12f, 0.00f, 0.00f,
             4.0f, 0.20f, 0.85f, 0.00f, 0.15f, 0.0f

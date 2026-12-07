@@ -72,12 +72,17 @@ public:
 
     void reset()
     {
-        for (auto& v : voices_)
-            v.reset();
+        uint32_t baseHash = KeybedProfile88::userSeedToMasterHash(keybed_.getUserSeed());
+        for (int i = 0; i < kMaxVoices; ++i)
+        {
+            voices_[static_cast<size_t>(i)].reset();
+            voices_[static_cast<size_t>(i)].seedStrikeRng(baseHash ^ (static_cast<uint32_t>(i + 1) * 0x85EBCA6Bu));
+        }
 
         sharedHarp_.reset();
 
         sustainPedalDown_ = false;
+        lastTriggeredVoice_ = 0;
         lfoPhase_ = 0.0f;
         chorusPhase_ = 0.0f;
         lampStateL_ = 0.5f;
@@ -140,9 +145,31 @@ public:
     void setKeyWoodLevel(float val)     { voiceParams_.keyWoodLevel     = std::max(0.0f, std::min(1.0f, val)); }
     void setHammerHardness(float val)   { voiceParams_.hammerHardness   = std::max(0.0f, std::min(1.0f, val)); }
     void setUnevenness(float val)       { voiceParams_.unevenness       = std::max(0.0f, std::min(1.0f, val)); }
+    void setStrikeJitter(float val)     { voiceParams_.strikeJitter     = std::max(0.0f, std::min(1.0f, val)); }
     void setTonebarSustain(float val)   { voiceParams_.tonebarSustain   = std::max(0.0f, std::min(1.0f, val)); }
     void setBloomThreshold(float val)   { voiceParams_.bloomThreshold   = std::max(0.0f, std::min(1.0f, val)); }
     void setDamperNoiseLevel(float val) { voiceParams_.damperNoiseLevel = std::max(0.0f, std::min(1.0f, val)); }
+
+    void setReedRandomSeed(int userSeed, int styleIdx = 0)
+    {
+        int clampedSeed  = std::max(1, std::min(9999, userSeed));
+        int clampedStyle = std::max(0, std::min(3, styleIdx));
+        auto style = static_cast<ReedVarianceStyle>(clampedStyle);
+
+        if (clampedSeed != keybed_.getUserSeed() || style != keybed_.getVarianceStyle())
+        {
+            keybed_.setSeedAndStyle(clampedSeed, style);
+            uint32_t baseHash = KeybedProfile88::userSeedToMasterHash(clampedSeed);
+            for (int i = 0; i < kMaxVoices; ++i)
+            {
+                auto& v = voices_[static_cast<size_t>(i)];
+                if (!v.isActive())
+                    v.seedStrikeRng(baseHash ^ (static_cast<uint32_t>(i + 1) * 0x85EBCA6Bu));
+                else
+                    v.setKeyProfile(keybed_.getProfile(v.getMidiNote()));
+            }
+        }
+    }
 
     void setAcousticMic(float level01, float movements01, float faintAir01, bool stereoPair)
     {
@@ -183,8 +210,10 @@ public:
 
     const VoiceParameters& getVoiceParameters() const { return voiceParams_; }
     const KeybedProfile88& getKeybedProfile88() const { return keybed_; }
-    float getMicLevel() const  { return micLevel_; }
-    bool  isMicStereo() const  { return micStereo_; }
+    int   getReedSeed() const          { return keybed_.getUserSeed(); }
+    int   getReedVarianceStyle() const { return static_cast<int>(keybed_.getVarianceStyle()); }
+    float getMicLevel() const          { return micLevel_; }
+    bool  isMicStereo() const          { return micStereo_; }
 
     // --- MIDI Events ---
     void noteOn(int midiNote, float velocity01)

@@ -321,9 +321,17 @@ private:
         g.drawRoundedRectangle(area, 6.0f, 1.2f);
 
         auto header = area.reduced(8.0f, 4.0f).removeFromTop(16.0f);
+        const int curSeed = engine_.getReedSeed();
+        const int curStyle = engine_.getReedVarianceStyle();
+        juce::String styleName = "BALANCED";
+        if (curStyle == 1)      styleName = "BOUTIQUE";
+        else if (curStyle == 2) styleName = "ROAD-WORN";
+        else if (curStyle == 3) styleName = "PURE";
+
         g.setColour(juce::Colour(0xFFE5A93C));
-        g.setFont(juce::Font(11.0f, juce::Font::bold));
-        g.drawText("88-KEY VINTAGE PROFILE & VELOCITY KEYBOARD  (CLICK TOP = SOFT, BOTTOM = BARK, SHIFT+CLICK = SUSTAIN)",
+        g.setFont(juce::Font(10.8f, juce::Font::bold));
+        g.drawText("88-REED SEED #" + juce::String(curSeed).paddedLeft('0', 4) + " [" + styleName
+                   + "]  •  CLICK KEYS (TOP=SOFT, BOT=BARK, SHIFT=HOLD)",
                    header, juce::Justification::centredLeft);
 
         auto inner = area.reduced(8.0f, 22.0f);
@@ -338,24 +346,38 @@ private:
         g.setColour(juce::Colour(0xFF28221C));
         g.drawHorizontalLine(static_cast<int>(midY), toleranceArea.getX(), toleranceArea.getRight());
 
+        juce::Path detunePath;
         for (int k = 0; k < 88; ++k)
         {
             int midi = 21 + k;
             const auto& prof = keybed.getProfile(midi);
             float x = toleranceArea.getX() + static_cast<float>(k) * keyW;
 
-            float massDev = (prof.woodMassRatio - 1.0f) * unevenAmt * 12.0f;
-            float barH = std::max(-1.0f, std::min(1.0f, massDev)) * (toleranceArea.getHeight() * 0.45f);
+            // 1. Gold bar: Seeded Reed Solder-Tip Overtone Skew + Wood Mass deviation
+            float reedSkew = ((prof.woodMassRatio - 1.0f) * 6.5f + prof.reedSolderTipSkew * 0.55f) * unevenAmt;
+            float barH = std::max(-1.0f, std::min(1.0f, reedSkew)) * (toleranceArea.getHeight() * 0.45f);
             g.setColour(juce::Colour(0xFFE5A93C).withAlpha(0.75f));
             if (barH >= 0.0f)
                 g.fillRect(x + 0.5f, midY - barH, std::max(1.0f, keyW - 1.0f), barH);
             else
                 g.fillRect(x + 0.5f, midY, std::max(1.0f, keyW - 1.0f), -barH);
 
-            float gapY = midY - (prof.pickupGapDelta * unevenAmt * 3.5f) * (toleranceArea.getHeight() * 0.42f);
+            // 2. Cyan dot: Seeded Pickup Gap & Pole Bark Magnetization
+            float barkDev = (prof.pickupGapDelta * 2.6f - (prof.reedBarkVar - 1.0f) * 1.1f) * unevenAmt;
+            float gapY = midY - std::max(-1.0f, std::min(1.0f, barkDev)) * (toleranceArea.getHeight() * 0.42f);
             g.setColour(juce::Colour(0xFF5BC0BE));
             g.fillEllipse(x + keyW * 0.2f, gapY - 1.5f, 3.0f, 3.0f);
+
+            // 3. Coral trace: Seeded Per-Reed Tuning Drift + Stretched Curve
+            float pitchNorm = std::max(-1.0f, std::min(1.0f, (prof.vintageDetuneCents * 0.14f) * unevenAmt));
+            float py = midY - pitchNorm * (toleranceArea.getHeight() * 0.40f);
+            if (k == 0)
+                detunePath.startNewSubPath(x + keyW * 0.5f, py);
+            else
+                detunePath.lineTo(x + keyW * 0.5f, py);
         }
+        g.setColour(juce::Colour(0xFFE76F51).withAlpha(0.70f));
+        g.strokePath(detunePath, juce::PathStrokeType(1.1f));
 
         float kw = keyboardBounds_.getWidth() / 88.0f;
         for (int k = 0; k < 88; ++k)

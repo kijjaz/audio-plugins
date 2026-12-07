@@ -33,6 +33,8 @@ static void applyFullPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpA
     engine.setKeyWoodLevel(p.keyWoodLevel);
     engine.setHammerHardness(p.hammerHardness);
     engine.setUnevenness(p.unevenness);
+    engine.setStrikeJitter(p.strikeJitter);
+    engine.setReedRandomSeed(p.reedSeed, p.reedStyle);
     engine.setTonebarSustain(p.tonebarSustain);
     engine.setBloomThreshold(p.bloomThreshold);
     engine.setDamperNoiseLevel(p.damperNoiseLevel);
@@ -256,6 +258,23 @@ int main()
     checkParam("9. Touch Bloom",            [](auto& e){ e.setBloomThreshold(0.0f); },   [](auto& e){ e.setBloomThreshold(1.0f); });
     checkParam("10. Damper & Harp Halo",    [](auto& e){ e.setDamperNoiseLevel(0.0f); }, [](auto& e){ e.setDamperNoiseLevel(1.0f); });
     checkParam("11. Vintage 88-Key Age",    [](auto& e){ e.setUnevenness(0.0f); },       [](auto& e){ e.setUnevenness(1.0f); });
+    checkParam("11b. Reed Random Seed",     [](auto& e){ e.setReedRandomSeed(1973, 0); }, [](auto& e){ e.setReedRandomSeed(8842, 0); });
+    checkParam("11c. Reed Variance Style",  [](auto& e){ e.setReedRandomSeed(1973, 3); }, [](auto& e){ e.setReedRandomSeed(1973, 2); });
+    checkParam("11d. Per-Strike Reed Var",  [](auto& e){ e.setStrikeJitter(0.0f); },     [](auto& e){ e.setStrikeJitter(1.0f); });
+
+    // Verify 100% Bit-Exact Seed Reproducibility (Same Seed == Identical DAW Bounce!)
+    {
+        auto runA = renderWithMod([](auto& e){ e.setReedRandomSeed(4821, 1); e.setStrikeJitter(0.65f); });
+        auto runB = renderWithMod([](auto& e){ e.setReedRandomSeed(4821, 1); e.setStrikeJitter(0.65f); });
+        float maxBitDiff = 0.0f;
+        for (size_t i = 0; i < runA.size(); ++i)
+            maxBitDiff = std::max(maxBitDiff, std::abs(runA[i] - runB[i]));
+        bool deterministic = (maxBitDiff == 0.0f);
+        if (!deterministic)
+            allPassed = false;
+        std::cout << "Seed #4821 Bit-Exact Reproducibility Error: " << std::fixed << std::setprecision(8)
+                  << maxBitDiff << (deterministic ? " [PASS: 100% Deterministic]" : " [FAIL]") << "\n";
+    }
     checkParam("12. Acoustic Mic Level",    [](auto& e){ e.setAcousticMic(0.0f, 0.7f, 0.7f, true); }, [](auto& e){ e.setAcousticMic(1.0f, 0.7f, 0.7f, true); });
     checkParam("13. Mic Key Movements",     [](auto& e){ e.setAcousticMic(0.8f, 0.0f, 0.3f, true); }, [](auto& e){ e.setAcousticMic(0.8f, 1.0f, 0.3f, true); });
     checkParam("14. Mic Faint Reed Air",    [](auto& e){ e.setAcousticMic(0.8f, 0.3f, 0.0f, true); }, [](auto& e){ e.setAcousticMic(0.8f, 0.3f, 1.0f, true); });

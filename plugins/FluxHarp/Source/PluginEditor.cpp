@@ -8,8 +8,8 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     setLookAndFeel(&lookAndFeel_);
 
     addAndMakeVisible(visualizer_);
-    defaultHelpText_ = "TIP: Hover over any knob or selector to see a plain-English guide  |  Click the 88-key keyboard above (top = soft, bottom = hard bark, Shift+Click = hold sustain to re-strike moving reed).";
-    registerHelp(visualizer_, "Interactive 2D Cantilever Scope & 88-Key Audition Keyboard: Click top of keys for soft touch, bottom for hard bark, or Shift+Click to hold a ringing reed and hit it again while moving!");
+    defaultHelpText_ = "TIP: Hover over any control for a plain-English guide  |  Click 'RND' in Bay 2 to roll a new 88-Reed Random Seed (#0001-#9999)!";
+    registerHelp(visualizer_, "Interactive 2D Cantilever Scope & 88-Reed Seed Map: Shows live reed overtone skew (gold), bark gap (cyan), and tuning curve (coral) for the active Reed Seed.");
 
     helpBarLabel_.setText(defaultHelpText_, juce::dontSendNotification);
     helpBarLabel_.setFont(juce::Font(11.5f, juce::Font::plain));
@@ -82,7 +82,7 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
         }
     };
     addAndMakeVisible(presetBox_);
-    registerHelp(presetBox_, "Factory Sound Presets: 24 studio-calibrated electric piano patches (all resting at 0.0 dB unity output trim for consistent headroom).");
+    registerHelp(presetBox_, "Factory Sound Presets: 24 studio-calibrated electric piano patches (each with its own Reed Random Seed and resting at 0.0 dB unity output trim).");
 
     prevPresetBtn_.onClick = [this]() {
         int n = audioProcessor_.getNumPrograms();
@@ -113,7 +113,7 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     setupKnob(tonebarSustainSlider_, tonebarSustainLabel_, "SUSTAIN",
               "Sustain: Adjusts how long the steel tonebar or solder-weighted reed sings while keys or the sustain pedal are held.");
     setupKnob(chimeLevelSlider_,     chimeLevelLabel_,     "BELL CHIME",
-              "Bell Chime: Controls the level of sparkling metallic upper overtones ('tink' and reed sizzle) on note attack.");
+              "Bell Chime: Controls the level & ring time of sparkling metallic upper overtones ('tink' and reed sizzle) on note attack.");
 
     pickupDistanceAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "pickupDistance", pickupDistanceSlider_);
     pickupSymmetryAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "pickupSymmetry", pickupSymmetrySlider_);
@@ -121,7 +121,39 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     tonebarSustainAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "tonebarSustain", tonebarSustainSlider_);
     chimeLevelAttach_     = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "chimeLevel",     chimeLevelSlider_);
 
-    // Bay 2: Hammer & Key Action
+    // Bay 2 Header: Reed Randomness Style + Seed # Stepper + RND Dice Button
+    reedStyleBox_.addItemList({
+        "Balanced Vintage",
+        "Quirky Boutique",
+        "Road-Worn Tour",
+        "Harmonic Pure"
+    }, 1);
+    addAndMakeVisible(reedStyleBox_);
+    reedStyleAttach_ = std::make_unique<ComboBoxAttachment>(audioProcessor_.getAPVTS(), "reedStyle", reedStyleBox_);
+    registerHelp(reedStyleBox_, "Reed Randomness Style: Shapes how the Seed varies your 88 reeds (Balanced = classic; Quirky Boutique = rich timbre/bark variety with tight tuning; Road-Worn = outlier replacement reeds & drift; Pure = subtle).");
+
+    reedSeedSlider_.setSliderStyle(juce::Slider::LinearBarVertical);
+    reedSeedSlider_.setColour(juce::Slider::trackColourId, juce::Colour(0xFF282018));
+    reedSeedSlider_.setColour(juce::Slider::textBoxTextColourId, juce::Colour(0xFFFFD88A));
+    addAndMakeVisible(reedSeedSlider_);
+    reedSeedAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "reedSeed", reedSeedSlider_);
+    registerHelp(reedSeedSlider_, "Reed Random Seed (#0001 - #9999): Drag up/down or double-click to enter any seed number. Every seed builds a unique, repeatable 88-reed physical instrument!");
+
+    seedPrevBtn_.onClick = [this]() { audioProcessor_.stepReedSeed(-1); visualizer_.repaint(); };
+    seedNextBtn_.onClick = [this]() { audioProcessor_.stepReedSeed(+1); visualizer_.repaint(); };
+    seedDiceBtn_.onClick = [this]() { audioProcessor_.randomizeReedSeed(); visualizer_.repaint(); };
+
+    seedDiceBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(0xFFC88A36));
+    seedDiceBtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFF14110E));
+
+    addAndMakeVisible(seedPrevBtn_);
+    addAndMakeVisible(seedNextBtn_);
+    addAndMakeVisible(seedDiceBtn_);
+    registerHelp(seedPrevBtn_, "Previous Seed (-): Steps to the previous 88-reed random seed.");
+    registerHelp(seedNextBtn_, "Next Seed (+): Steps to the next 88-reed random seed.");
+    registerHelp(seedDiceBtn_, "Randomize Seed (RND): Instantly rolls a fresh random seed (#0001-#9999) for a brand-new set of 88 physical reeds, solder weights, pickup gaps, and wear!");
+
+    // Bay 2 Knobs: Hammer, Action & Seeded Reed Randomness
     setupKnob(hammerHardnessSlider_, hammerHardnessLabel_, "HAMMER TIP",
               "Hammer Tip: Adjusts physical felt/neoprene durometer in the moving-reed collision solver (0% = soft plush felt; 100% = snappy 90-duro tip).");
     setupKnob(bloomThresholdSlider_, bloomThresholdLabel_, "TOUCH BLOOM",
@@ -130,14 +162,17 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
               "Wood Thud: Adjusts the tactile wooden knock of sugar-pine keysticks bottoming into the front-rail felt and harp frame.");
     setupKnob(damperNoiseSlider_,    damperNoiseLabel_,    "DAMPER HALO",
               "Damper Halo: Controls sympathetic 88-key harp coupling and the soft bridle-strap felt damper mute when releasing keys.");
-    setupKnob(unevennessSlider_,     unevennessLabel_,     "VINTAGE AGE",
-              "Vintage Age: Dials in authentic per-key variations in wood mass, middle-register hammer wear, hand-voiced pickup gaps, and tuning stretch.");
+    setupKnob(unevennessSlider_,     unevennessLabel_,     "REED SPREAD",
+              "Reed Spread: Scales how strongly the active Reed Seed (#0001-#9999) varies per-reed solder overtones, chime, bark magnetization, wood mass, and tuning.");
+    setupKnob(strikeJitterSlider_,   strikeJitterLabel_,   "STRIKE VAR",
+              "Strike Var: Organic hit-to-hit micro-randomness when repeating the same note (subtle hammer lateral tracking, felt patch density, and reed micro-drift).");
 
     hammerHardnessAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "hammerHardness", hammerHardnessSlider_);
     bloomThresholdAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "bloomThreshold", bloomThresholdSlider_);
     keyWoodAttach_        = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "keyWoodLevel",   keyWoodSlider_);
     damperNoiseAttach_    = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "damperNoise",    damperNoiseSlider_);
     unevennessAttach_     = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "unevenness",     unevennessSlider_);
+    strikeJitterAttach_   = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "strikeJitter",   strikeJitterSlider_);
 
     // Bay 3: External Acoustic Piano Microphone (Mono / Stereo + 3 Knobs)
     auto setMicStereoParam = [this](bool stereo) {
@@ -169,7 +204,7 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     setupKnob(bassBoostSlider_,   bassBoostLabel_,   "BASS",
               "Bass EQ (115 Hz): Low-shelf tone control (+/- 11 dB) for deep Suitcase chest warmth or tight mix-ready low end.");
     setupKnob(midEqSlider_,       midEqLabel_,       "MID BITE",
-              "Mid Bite EQ (850 Hz): Peaking bell (+/- 9.5 dB) centered on the signature electric piano barkzone — boost for punchy soul/rock cut, scoop for glassy cleans.");
+              "Mid Bite EQ (850 Hz): Peaking bell (+/- 9.5 dB) centered on the signature electric piano bark zone — boost for punchy soul/rock cut, scoop for glassy cleans.");
     setupKnob(bellTrebleSlider_,  bellTrebleLabel_,  "TREBLE",
               "Bell Treble EQ (2.8 kHz): High-shelf presence control (+/- 11 dB) for crystalline Dyno bell air or smooth, mellow lo-fi roll-off.");
 
@@ -296,40 +331,35 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat();
 
-    // Brushed dark bronze/charcoal chassis background
     juce::ColourGradient bgGrad(juce::Colour(0xFF1E1A16), 0.0f, 0.0f,
                                 juce::Colour(0xFF110F0D), 0.0f, bounds.getHeight(), false);
     g.setGradientFill(bgGrad);
     g.fillAll();
 
-    // Top anodized copper/gold trim bar
     auto topBar = bounds.removeFromTop(56.0f);
     g.setColour(juce::Colour(0xFF28211A));
     g.fillRect(topBar);
     g.setColour(juce::Colour(0xFFC88A36));
     g.fillRect(0.0f, topBar.getBottom() - 2.0f, static_cast<float>(getWidth()), 2.0f);
 
-    // Title & Subtitle
     g.setColour(juce::Colour(0xFFFFD88A));
     g.setFont(juce::Font(22.0f, juce::Font::bold));
     g.drawText("FLUXHARP", 16, 7, 145, 26, juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(0xFF7AE582));
     g.setFont(juce::Font(11.0f, juce::Font::bold));
-    g.drawText("v0.2", 142, 11, 44, 20, juce::Justification::centredLeft);
+    g.drawText("v0.3", 142, 11, 44, 20, juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(0xFFBBA78C));
     g.setFont(juce::Font(10.5f, juce::Font::plain));
-    g.drawText("MOVING-REED ELECTRIC PIANO & ACOUSTIC MIC", 16, 32, 265, 18, juce::Justification::centredLeft);
+    g.drawText("MOVING-REED PIANO, SEEDED HARP & ACOUSTIC MIC", 16, 32, 265, 18, juce::Justification::centredLeft);
 
-    // Quick-Guide Strip backdrop
     juce::Rectangle<float> helpBox(12.0f, 260.0f, static_cast<float>(getWidth()) - 24.0f, 22.0f);
     g.setColour(juce::Colour(0xFF171411));
     g.fillRoundedRectangle(helpBox, 4.0f);
     g.setColour(juce::Colour(0xFF3A3024));
     g.drawRoundedRectangle(helpBox, 4.0f, 1.0f);
 
-    // Draw 5 Clean Control Bays
     auto drawBayBox = [&](juce::Rectangle<float> box, const juce::String& title, juce::Colour accentCol) {
         g.setColour(juce::Colour(0xFF181512));
         g.fillRoundedRectangle(box, 7.0f);
@@ -342,7 +372,7 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
                                headerRect.getWidth() - 2.0f, headerRect.getHeight(), 6.0f);
 
         g.setColour(accentCol);
-        g.setFont(juce::Font(11.5f, juce::Font::bold));
+        g.setFont(juce::Font(11.2f, juce::Font::bold));
         g.drawText(title, headerRect.reduced(10.0f, 0.0f), juce::Justification::centredLeft);
     };
 
@@ -355,7 +385,7 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
     drawBayBox({ 12.0f, row1Y, halfW, bayH },
                "1. REED & PICKUP SOUND", juce::Colour(0xFFE5A93C));
     drawBayBox({ 24.0f + halfW, row1Y, halfW, bayH },
-               "2. HAMMER, FELT & KEY ACTION", juce::Colour(0xFFE5A93C));
+               "2. ACTION & REED SEED", juce::Colour(0xFFE5A93C));
 
     float usableRow2 = wTotal - 24.0f;
     float bay3W = std::round(usableRow2 * 0.255f);
@@ -372,7 +402,6 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
 
 void FluxHarpAudioProcessorEditor::resized()
 {
-    // Top Header Controls
     modelLabel_.setBounds(282, 5, 185, 14);
     modelBox_.setBounds(282, 20, 190, 26);
 
@@ -386,7 +415,6 @@ void FluxHarpAudioProcessorEditor::resized()
     presetBox_.setBounds(856, 20, 222, 26);
     nextPresetBtn_.setBounds(1081, 20, 25, 26);
 
-    // Middle Visualizer & Help Strip
     visualizer_.setBounds(12, 62, getWidth() - 24, 194);
     helpBarLabel_.setBounds(20, 260, getWidth() - 40, 22);
 
@@ -411,16 +439,28 @@ void FluxHarpAudioProcessorEditor::resized()
         }
     };
 
-    // Row 1: Bay 1 (5 knobs) & Bay 2 (5 knobs)
+    // Row 1: Bay 1 (5 knobs)
     {
         juce::Slider* s[5] = { &pickupDistanceSlider_, &pickupSymmetrySlider_, &coilInductanceSlider_, &tonebarSustainSlider_, &chimeLevelSlider_ };
         juce::Label*  l[5] = { &pickupDistanceLabel_,  &pickupSymmetryLabel_,  &coilInductanceLabel_,  &tonebarSustainLabel_,  &chimeLevelLabel_ };
         layoutKnobs({ 12.0f, row1Y, halfW, bayH }, s, l, 5);
     }
+
+    // Row 1: Bay 2 (Header Seed Strip + 6 knobs)
     {
-        juce::Slider* s[5] = { &hammerHardnessSlider_, &bloomThresholdSlider_, &keyWoodSlider_, &damperNoiseSlider_, &unevennessSlider_ };
-        juce::Label*  l[5] = { &hammerHardnessLabel_,  &bloomThresholdLabel_,  &keyWoodLabel_,  &damperNoiseLabel_,  &unevennessLabel_ };
-        layoutKnobs({ 24.0f + halfW, row1Y, halfW, bayH }, s, l, 5);
+        juce::Rectangle<float> bay2Box(24.0f + halfW, row1Y, halfW, bayH);
+        int hdrY = static_cast<int>(row1Y + 3.0f);
+        int rightEdge = static_cast<int>(bay2Box.getRight() - 6.0f);
+
+        seedDiceBtn_.setBounds(rightEdge - 44, hdrY, 44, 19);
+        seedNextBtn_.setBounds(rightEdge - 44 - 22, hdrY, 20, 19);
+        reedSeedSlider_.setBounds(rightEdge - 44 - 22 - 64, hdrY, 62, 19);
+        seedPrevBtn_.setBounds(rightEdge - 44 - 22 - 64 - 22, hdrY, 20, 19);
+        reedStyleBox_.setBounds(rightEdge - 44 - 22 - 64 - 22 - 134, hdrY, 130, 19);
+
+        juce::Slider* s[6] = { &hammerHardnessSlider_, &bloomThresholdSlider_, &keyWoodSlider_, &damperNoiseSlider_, &unevennessSlider_, &strikeJitterSlider_ };
+        juce::Label*  l[6] = { &hammerHardnessLabel_,  &bloomThresholdLabel_,  &keyWoodLabel_,  &damperNoiseLabel_,  &unevennessLabel_,  &strikeJitterLabel_ };
+        layoutKnobs(bay2Box, s, l, 6);
     }
 
     // Row 2: Bay 3 (Acoustic Mic + Mono/Stereo pills), Bay 4 (Preamp & EQ), Bay 5 (Motion, Space & Level)

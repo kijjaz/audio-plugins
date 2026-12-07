@@ -51,6 +51,8 @@ public:
         thudEnv_ = 0.0f;
         thudLpState_ = 0.0f;
         chokeEnv_ = 0.0f;
+        releasePhase_ = 0.0f;
+        rngState_ = 12345u;
 
         for (int i = 0; i < 3; ++i)
         {
