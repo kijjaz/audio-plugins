@@ -69,6 +69,11 @@ public:
         fetSmoothCoeff_      = std::exp(-2.0f * 3.14159265358979323846f * 11500.0f * dt_);
         suitcaseConeLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 3100.0f * dt_);
         suitcaseCabHpCoeff_  = std::exp(-2.0f * 3.14159265358979323846f * 68.0f * dt_);
+        tapeHeadLpCoeff_     = std::exp(-2.0f * 3.14159265358979323846f * 4300.0f * dt_);
+        tapeBufLen_          = std::max(32, static_cast<int>(std::ceil(0.010 * sampleRate_)) + 4);
+        tapeBufL_.assign(static_cast<size_t>(tapeBufLen_), 0.0f);
+        tapeBufR_.assign(static_cast<size_t>(tapeBufLen_), 0.0f);
+        tapeWriteIdx_ = 0;
 
         updateToneFilters();
         reset();
@@ -89,12 +94,25 @@ public:
         lastTriggeredVoice_ = 0;
         lfoPhase_ = 0.0f;
         chorusPhase_ = 0.0f;
+        phaserPhase_ = 0.0f;
+        tapeWowPhase_ = 0.0f;
+        tapeFlutterPhase_ = 0.0f;
         lampStateL_ = 0.5f;
         lampStateR_ = 0.5f;
         preampSmoothL_ = 0.0f;
         preampSmoothR_ = 0.0f;
         chorusLpL_ = 0.0f;
         chorusLpR_ = 0.0f;
+        phaserFbL_ = 0.0f;
+        phaserFbR_ = 0.0f;
+        for (int s = 0; s < 4; ++s)
+        {
+            phaserStateL_[s] = 0.0f;
+            phaserStateR_[s] = 0.0f;
+        }
+        std::fill(tapeBufL_.begin(), tapeBufL_.end(), 0.0f);
+        std::fill(tapeBufR_.begin(), tapeBufR_.end(), 0.0f);
+        tapeWriteIdx_ = 0;
 
         lowShelfIc1L_  = lowShelfIc2L_  = lowShelfIc1R_  = lowShelfIc2R_  = 0.0f;
         midPeakIc1L_   = midPeakIc2L_   = midPeakIc1R_   = midPeakIc2R_   = 0.0f;
@@ -124,12 +142,14 @@ public:
 
         for (auto& a : keyActivity_)
             a = 0.0f;
+        for (auto& m : lastModeAmps_)
+            m.store(0.0f, std::memory_order_relaxed);
     }
 
     // --- Parameter Setters ---
     void setTransducerModel(int modelIdx)
     {
-        int clamped = std::max(0, std::min(7, modelIdx));
+        int clamped = std::max(0, std::min(11, modelIdx));
         voiceParams_.model = static_cast<TransducerModel>(clamped);
     }
 
@@ -148,6 +168,9 @@ public:
     void setPickupSymmetry(float val)   { voiceParams_.pickupSymmetry   = std::max(0.0f, std::min(1.0f, val)); }
     void setCoilInductance(float val)   { voiceParams_.coilInductance   = std::max(0.0f, std::min(1.0f, val)); }
     void setChimeLevel(float val)       { voiceParams_.chimeLevel       = std::max(0.0f, std::min(1.0f, val)); }
+    void setBellDecay(float val)        { voiceParams_.bellDecay        = std::max(0.0f, std::min(1.0f, val)); }
+    void setInharmonicity(float val)    { voiceParams_.inharmonicity    = std::max(0.0f, std::min(1.0f, val)); }
+    void setStrikePosition(float val)   { voiceParams_.strikePosition   = std::max(0.0f, std::min(1.0f, val)); }
     void setKeyWoodLevel(float val)     { voiceParams_.keyWoodLevel     = std::max(0.0f, std::min(1.0f, val)); }
     void setHammerHardness(float val)   { voiceParams_.hammerHardness   = std::max(0.0f, std::min(1.0f, val)); }
     void setUnevenness(float val)       { voiceParams_.unevenness       = std::max(0.0f, std::min(1.0f, val)); }
@@ -187,8 +210,9 @@ public:
         micTone_      = std::max(-1.0f, std::min(1.0f, micToneTilt));
     }
 
-    void setPreampModel(int modelIdx)   { preampModel_ = std::max(0, std::min(2, modelIdx)); }
+    void setPreampModel(int modelIdx)   { preampModel_ = std::max(0, std::min(3, modelIdx)); }
     void setPreampDrive(float val)      { preampDrive_ = std::max(0.0f, std::min(1.0f, val)); }
+    void setPhaserMix(float val)        { phaserMix_   = std::max(0.0f, std::min(1.0f, val)); }
     void setStereoWidth(float val)      { stereoWidth_ = std::max(0.0f, std::min(1.5f, val)); }
 
     void setToneControls(float bassBoostNorm, float bellTrebleNorm, float midEqNorm = 0.0f)
@@ -224,6 +248,12 @@ public:
     int   getReedVarianceStyle() const { return static_cast<int>(keybed_.getVarianceStyle()); }
     float getMicLevel() const          { return micLevel_; }
     bool  isMicStereo() const          { return micStereo_; }
+    int   getPreampModel() const       { return preampModel_; }
+    float getPreampDrive() const       { return preampDrive_; }
+    float getPhaserMix() const         { return phaserMix_; }
+    float getBassBoost() const         { return bassBoost_; }
+    float getMidEq() const             { return midEq_; }
+    float getBellTreble() const        { return bellTreble_; }
 
     // --- MIDI Events ---
     void noteOn(int midiNote, float velocity01)
@@ -435,11 +465,24 @@ public:
                 lastBloom_.store(tele.bodyBloom, std::memory_order_relaxed);
                 lastHammerPos_.store(tele.hammerPos, std::memory_order_relaxed);
                 lastHammerContact_.store(tele.hammerInContact, std::memory_order_relaxed);
+                lastBarkDrive_.store(tele.barkDrive, std::memory_order_relaxed);
+                for (int m = 0; m < CantileverVoice::kNumModes; ++m)
+                    lastModeAmps_[static_cast<size_t>(m)].store(tele.modeAmps[m], std::memory_order_relaxed);
 
                 int w = scopeWriteIdx_.load(std::memory_order_relaxed);
                 scopeDisp_[static_cast<size_t>(w)] = tele.displacementY;
                 scopeEmf_[static_cast<size_t>(w)]  = tele.inducedEmf;
                 scopeWriteIdx_.store((w + 1) & (kScopeSize - 1), std::memory_order_relaxed);
+            }
+            else
+            {
+                // Decay stored modal energies cleanly to zero once all voices stop ringing
+                for (int m = 0; m < CantileverVoice::kNumModes; ++m)
+                {
+                    float prev = lastModeAmps_[static_cast<size_t>(m)].load(std::memory_order_relaxed);
+                    if (prev > 1e-5f)
+                        lastModeAmps_[static_cast<size_t>(m)].store(prev * 0.996f, std::memory_order_relaxed);
+                }
             }
 
             // =========================================================================
@@ -451,6 +494,10 @@ public:
             float preL = cleanL;
             float preR = cleanR;
             float satBlend = preampDrive_ * preampDrive_;
+
+            // Keep vintage tape ring buffer hot for click-free circuit switching
+            tapeBufL_[static_cast<size_t>(tapeWriteIdx_)] = cleanL;
+            tapeBufR_[static_cast<size_t>(tapeWriteIdx_)] = cleanR;
 
             if (preampModel_ == 1)
             {
@@ -485,6 +532,29 @@ public:
                 preL = cabL * makeup * 1.08f;
                 preR = cabR * makeup * 1.08f;
             }
+            else if (preampModel_ == 3)
+            {
+                // 3: Vintage Ferric Tape Preamp & Capstan Wow/Flutter (Warm 4.3 kHz head contour + organic pitch drift)
+                tapeWowPhase_     += 2.0f * 3.14159265358979323846f * 0.64f * dt_;
+                tapeFlutterPhase_ += 2.0f * 3.14159265358979323846f * 4.35f * dt_;
+                if (tapeWowPhase_ >= 6.283185307179586f)     tapeWowPhase_ -= 6.283185307179586f;
+                if (tapeFlutterPhase_ >= 6.283185307179586f) tapeFlutterPhase_ -= 6.283185307179586f;
+
+                float driftAmt = 0.25f + 0.75f * preampDrive_;
+                float modSecL = 0.0028f + (0.00055f * std::sin(tapeWowPhase_) + 0.00012f * std::sin(tapeFlutterPhase_)) * driftAmt;
+                float modSecR = 0.0028f + (0.00055f * std::sin(tapeWowPhase_ + 0.45f) + 0.00012f * std::cos(tapeFlutterPhase_)) * driftAmt;
+                float tInL = readRingInterp(tapeBufL_, tapeWriteIdx_, tapeBufLen_, modSecL * static_cast<float>(sampleRate_));
+                float tInR = readRingInterp(tapeBufR_, tapeWriteIdx_, tapeBufLen_, modSecR * static_cast<float>(sampleRate_));
+
+                float driveMult = 1.12f + 2.55f * satBlend;
+                float makeup = 1.0f / (1.02f + 0.56f * satBlend);
+                float dL = std::tanh(tInL * driveMult + 0.04f * satBlend) - std::tanh(0.04f * satBlend);
+                float dR = std::tanh(tInR * driveMult + 0.04f * satBlend) - std::tanh(0.04f * satBlend);
+                preampSmoothL_ = (1.0f - tapeHeadLpCoeff_) * dL + tapeHeadLpCoeff_ * preampSmoothL_;
+                preampSmoothR_ = (1.0f - tapeHeadLpCoeff_) * dR + tapeHeadLpCoeff_ * preampSmoothR_;
+                preL = preampSmoothL_ * makeup * 1.04f;
+                preR = preampSmoothR_ * makeup * 1.04f;
+            }
             else
             {
                 // 0: Warm 12AX7 Triode Preamp (Classic asymmetric tube warmth)
@@ -497,6 +567,8 @@ public:
                 preL = (1.0f - satBlend) * cleanL + satBlend * preampSmoothL_ * makeup;
                 preR = (1.0f - satBlend) * cleanR + satBlend * preampSmoothR_ * makeup;
             }
+            if (++tapeWriteIdx_ >= tapeBufLen_)
+                tapeWriteIdx_ = 0;
 
             // 3-Band Tone Stack (Bass 115 Hz + Mid Bite 850 Hz + Bell Air 2.8 kHz)
             float eqL = processLowShelf(preL, lowShelfIc1L_, lowShelfIc2L_);
@@ -505,6 +577,44 @@ public:
             eqR = processMidPeak(eqR, midPeakIc1R_, midPeakIc2R_);
             eqL = processHighShelf(eqL, highShelfIc1L_, highShelfIc2L_);
             eqR = processHighShelf(eqR, highShelfIc1R_, highShelfIc2R_);
+
+            // 70s 4-Stage Optical All-Pass Phaser (Sample-rate-invariant TPT stages)
+            if (phaserMix_ > 0.001f)
+            {
+                phaserPhase_ += 2.0f * 3.14159265358979323846f * 0.42f * dt_;
+                if (phaserPhase_ >= 6.283185307179586f)
+                    phaserPhase_ -= 6.283185307179586f;
+
+                float lfoL = 0.5f + 0.5f * std::sin(phaserPhase_);
+                float lfoR = 0.5f + 0.5f * std::sin(phaserPhase_ + 0.65f);
+                float fApL = 240.0f * std::pow(8.8f, lfoL); // 240 Hz .. 2112 Hz
+                float fApR = 240.0f * std::pow(8.8f, lfoR);
+
+                float gL = std::tan(3.14159265358979323846f * std::min(fApL, static_cast<float>(sampleRate_ * 0.40)) * dt_);
+                float gR = std::tan(3.14159265358979323846f * std::min(fApR, static_cast<float>(sampleRate_ * 0.40)) * dt_);
+                float kL = gL / (1.0f + gL);
+                float kR = gR / (1.0f + gR);
+
+                float xL = eqL + std::tanh(phaserFbL_ * 0.42f) * 0.46f;
+                float xR = eqR + std::tanh(phaserFbR_ * 0.42f) * 0.46f;
+                for (int s = 0; s < 4; ++s)
+                {
+                    float vL = kL * (xL - phaserStateL_[s]);
+                    float lpL = vL + phaserStateL_[s];
+                    phaserStateL_[s] = lpL + vL;
+                    xL = 2.0f * lpL - xL;
+
+                    float vR = kR * (xR - phaserStateR_[s]);
+                    float lpR = vR + phaserStateR_[s];
+                    phaserStateR_[s] = lpR + vR;
+                    xR = 2.0f * lpR - xR;
+                }
+                phaserFbL_ = xL;
+                phaserFbR_ = xR;
+
+                eqL = eqL * (1.0f - 0.36f * phaserMix_) + xL * (0.58f * phaserMix_);
+                eqR = eqR * (1.0f - 0.36f * phaserMix_) + xR * (0.58f * phaserMix_);
+            }
 
             // Incandescent Optocoupler Stereo Panning Vibrato / Vari-Tremolo
             if (vibDepth_ > 0.001f)
@@ -678,6 +788,13 @@ public:
     float getLastBloom() const         { return lastBloom_.load(std::memory_order_relaxed); }
     float getLastHammerPos() const     { return lastHammerPos_.load(std::memory_order_relaxed); }
     bool  getLastHammerContact() const { return lastHammerContact_.load(std::memory_order_relaxed); }
+    float getLastBarkDrive() const     { return lastBarkDrive_.load(std::memory_order_relaxed); }
+    float getLastModeAmp(int m) const
+    {
+        if (m < 0 || m >= CantileverVoice::kNumModes)
+            return 0.0f;
+        return lastModeAmps_[static_cast<size_t>(m)].load(std::memory_order_relaxed);
+    }
     float getKeyActivity(int midiNote) const
     {
         if (midiNote < 0 || midiNote > 127)
@@ -698,15 +815,20 @@ public:
     }
 
 private:
-    float readChorusInterp(const std::vector<float>& buf, float delaySamples) const
+    static float readRingInterp(const std::vector<float>& buf, int writeIdx, int bufLen, float delaySamples)
     {
-        float readPos = static_cast<float>(chorusWriteIdx_) - delaySamples;
+        float readPos = static_cast<float>(writeIdx) - delaySamples;
         while (readPos < 0.0f)
-            readPos += static_cast<float>(chorusBufLen_);
-        int idx0 = static_cast<int>(readPos) % chorusBufLen_;
-        int idx1 = (idx0 + 1) % chorusBufLen_;
+            readPos += static_cast<float>(bufLen);
+        int idx0 = static_cast<int>(readPos) % bufLen;
+        int idx1 = (idx0 + 1) % bufLen;
         float frac = readPos - std::floor(readPos);
         return buf[static_cast<size_t>(idx0)] * (1.0f - frac) + buf[static_cast<size_t>(idx1)] * frac;
+    }
+
+    float readChorusInterp(const std::vector<float>& buf, float delaySamples) const
+    {
+        return readRingInterp(buf, chorusWriteIdx_, chorusBufLen_, delaySamples);
     }
 
     int findVoiceForNote(int midiNote)
@@ -847,15 +969,29 @@ private:
     float micTiltLpCoeff_ = 0.7f;
     float micTiltLpL_ = 0.0f, micTiltLpR_ = 0.0f;
 
-    int   preampModel_ = 0; // 0 = 12AX7 Tube, 1 = Studio JFET, 2 = Suitcase Speaker Amp
+    int   preampModel_ = 0; // 0 = 12AX7 Tube, 1 = Studio JFET, 2 = Suitcase Speaker Amp, 3 = Vintage Tape & Wow
     float preampDrive_ = 0.15f;
     float preampSmoothCoeff_ = 0.5f;
     float fetSmoothCoeff_ = 0.2f;
     float suitcaseConeLpCoeff_ = 0.6f;
     float suitcaseCabHpCoeff_ = 0.99f;
+    float tapeHeadLpCoeff_ = 0.55f;
+    int   tapeBufLen_ = 512;
+    int   tapeWriteIdx_ = 0;
+    std::vector<float> tapeBufL_, tapeBufR_;
+    float tapeWowPhase_ = 0.0f;
+    float tapeFlutterPhase_ = 0.0f;
     float preampSmoothL_ = 0.0f;
     float preampSmoothR_ = 0.0f;
     float cabHpX1L_ = 0.0f, cabHpY1L_ = 0.0f, cabHpX1R_ = 0.0f, cabHpY1R_ = 0.0f;
+
+    // 70s 4-Stage Optical Phaser state
+    float phaserMix_ = 0.0f;
+    float phaserPhase_ = 0.0f;
+    float phaserStateL_[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float phaserStateR_[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float phaserFbL_ = 0.0f;
+    float phaserFbR_ = 0.0f;
 
     float stereoWidth_ = 1.0f;
 
@@ -905,6 +1041,8 @@ private:
     std::atomic<float> lastBloom_{ 0.75f };
     std::atomic<float> lastHammerPos_{ -0.35f };
     std::atomic<bool>  lastHammerContact_{ false };
+    std::atomic<float> lastBarkDrive_{ 0.35f };
+    std::array<std::atomic<float>, CantileverVoice::kNumModes> lastModeAmps_{};
 
     std::array<float, 128> keyActivity_{};
     std::array<float, kScopeSize> scopeDisp_{};

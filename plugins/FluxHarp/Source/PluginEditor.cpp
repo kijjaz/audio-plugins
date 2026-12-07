@@ -9,10 +9,10 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     tooltipWindow_.setLookAndFeel(&lookAndFeel_);
 
     addAndMakeVisible(visualizer_);
-    defaultHelpText_ = "HOVER OVER ANY KNOB OR MENU FOR EXPLANATION  •  1. Tone -> 2. Envelope & Release -> 3. Action & Seed -> 4. Acoustic Mic -> 5. Amp & EQ -> 6. Motion & Space";
+    defaultHelpText_ = "HOVER OVER ANY CONTROL FOR EXPLANATION & PARTIAL HIGHLIGHT  •  Center graph shows live Harmonics (1f..5f) vs Inharmonic Bell Partials & Decay";
     registerHelp(visualizer_,
-                 "Interactive Reed Cross-Section & 88-Key Audition Keyboard",
-                 "Left shows live reed motion, hammer collision, pickup field & microphone mode. Right shows your 88-Reed Seed fingerprint and clickable keyboard (top of key = soft touch, bottom = hard bark, Shift+Click = hold sustain).");
+                 "Reed Cross-Section • Harmonics/Overtones/Inharmonics Analyzer • 88-Key Audition",
+                 "Left: live reed motion, strike point & pickup waveform. Center: real-time Harmonic (1f..5f) vs Inharmonic Bell Partial ratios, filter curve & Bell Decay tails (reacts as you turn knobs!). Right: 88-Reed Seed & clickable keys (Shift+Click = hold sustain).");
 
     helpBarLabel_.setText(defaultHelpText_, juce::dontSendNotification);
     helpBarLabel_.setFont(juce::Font(12.2f, juce::Font::bold));
@@ -37,8 +37,8 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     // =========================================================================
     // TOP HEADER BAR: Preset Browser, Stereo Width, Output Trim & Panic
     // =========================================================================
-    setupMiniTopLabel(presetTopLabel_, "SOUND PRESET (28 PATCHES)");
     const auto& presets = FluxHarpAudio::getFactoryPresets();
+    setupMiniTopLabel(presetTopLabel_, "SOUND PRESET (" + juce::String(presets.size()) + " PATCHES)");
     for (int i = 0; i < static_cast<int>(presets.size()); ++i)
         presetBox_.addItem(presets[static_cast<size_t>(i)].name, i + 1);
     lastSyncedProgram_ = audioProcessor_.getCurrentProgram();
@@ -54,7 +54,7 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     };
     addAndMakeVisible(presetBox_);
     registerHelp(presetBox_, "Sound Preset Browser",
-                 "Choose from 28 ready-to-play electric piano presets covering vintage tines, reeds, plucked pads, close microphones, tight funk releases, and lush ambient tails (all calibrated at 0.0 dB unity trim).");
+                 "Choose from 36 calibrated sound styles spanning vintage tines, solder reeds, CP-80 Electric Grand wires, DX Crystal FM-Flux tines, Kalimba gourd lamellas, infinite E-Flux Magnetic Bow pads, 70s Phaser, and Lo-Fi Tape Wow (all at 0.0 dB unity trim).");
 
     prevPresetBtn_.onClick = [this]() {
         int n = audioProcessor_.getNumPrograms();
@@ -108,7 +108,7 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
                  "Immediately releases all held notes and resets the sustain pedal if your MIDI controller ever drops a note-off message.");
 
     // =========================================================================
-    // SECTION 1: REED & PICKUP TONE (What makes the core sound)
+    // SECTION 1: REED, PICKUP & BELL (Core Resonator, Pickup & Bell Decay)
     // =========================================================================
     modelBox_.addItemList({
         "Reed: Iron Fork (73 Tine)",
@@ -118,12 +118,16 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
         "Reed: Dual Flux (Billet)",
         "Reed: Sticky Pad (Pianet)",
         "Reed: Clav-Tine (Tangent)",
-        "Reed: Glass Celeste (Alloy)"
+        "Reed: Glass Celeste (Alloy)",
+        "Wire: Electric Grand (CP)",
+        "Flux: Crystal FM-Tine (DX)",
+        "Pluck: Kalimba Gourd & Buzz",
+        "Bow: E-Flux Magnetic Sustain"
     }, 1);
     addAndMakeVisible(modelBox_);
     modelAttach_ = std::make_unique<ComboBoxAttachment>(audioProcessor_.getAPVTS(), "model", modelBox_);
-    registerHelp(modelBox_, "Reed / Tine Vibrating Element",
-                 "Chooses the physical metal resonator inside the piano: round tines with tonebars (Iron Fork, Bell Dyno), flat solder-tipped reeds (Amber 200A, Velvet 140B), foam-plucked reeds (Sticky Pad), tangential Clav-Tines, or tuned Glass Celeste bars.",
+    registerHelp(modelBox_, "Physical Resonator Model (12 Styles)",
+                 "Selects the vibrating element: classic tines & reeds (Iron Fork, Bell Dyno, Amber 200A, Velvet 140B, Sticky Pad, Clav-Tine, Glass Celeste), harmonic CP Electric Grand wire-bars, DX-style Crystal FM-Flux tines, thumb-plucked Kalimba gourd lamellas, or infinite E-Flux Magnetic Bow sustain!",
                  "model");
 
     pickupBox_.addItemList({
@@ -138,29 +142,33 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     addAndMakeVisible(pickupBox_);
     pickupAttach_ = std::make_unique<ComboBoxAttachment>(audioProcessor_.getAPVTS(), "pickupModel", pickupBox_);
     registerHelp(pickupBox_, "Pickup Transducer Sensor",
-                 "Chooses how reed vibration is turned into electricity: 'Matched' picks each reed's classic pickup automatically, or mix-and-match magnetic coils, 150V/Tube electrostatic combs, zero-drag optical light shutters, or ceramic harp-bridge piezos.",
+                 "Chooses how reed vibration is turned into electricity: 'Matched' picks each resonator's signature pickup automatically, or mix-and-match magnetic coils, 150V/Tube combs, zero-drag optical light beams, or ceramic harp-bridge piezos.",
                  "pickupModel");
 
     setupKnob(pickupDistanceSlider_, pickupDistanceLabel_, "PICKUP GAP", "pickupDistance",
-              "Pickup Gap (Bark vs Clean)",
-              "Physical distance in millimeters between the reed tip and the pickup. Turn LEFT (0.4 mm) for close, throaty bark and growl on hard hits; turn RIGHT (3.0 mm) for wide, pure, glassy bell tone.");
-    setupKnob(pickupSymmetrySlider_, pickupSymmetryLabel_, "BODY / OCTAVE", "pickupSymmetry",
-              "Pickup Vertical Alignment (Body vs Octave)",
-              "Shifts the pickup pole relative to the reed tip. Turn LEFT (0%) for centered, woody hollow octave overtones; turn RIGHT (100%) for deep, warm fundamental chest body.");
+              "Pickup Gap (Nonlinear Bark Harmonics)",
+              "Distance in mm between resonator tip and pickup. Turn LEFT (0.4 mm) to boost nonlinear 2f–5f bark harmonics and growl on hard hits; turn RIGHT (3.0 mm) for pure, glassy fundamental + bell clarity.");
+    setupKnob(pickupSymmetrySlider_, pickupSymmetryLabel_, "BODY / OCT", "pickupSymmetry",
+              "Pickup Symmetry (1f Fundamental vs 2f Octave)",
+              "Shifts pickup alignment. Turn LEFT (0%) to boost the even 2f octave harmonic for a woody, hollow tone; turn RIGHT (100%) to maximize deep 1f fundamental body (watch 1f vs 2f in the center graph!).");
     setupKnob(coilInductanceSlider_, coilInductanceLabel_, "WARMTH", "coilInductance",
-              "Pickup Warmth (High-Frequency Roll-off)",
-              "Models pickup coil inductance. Turn LEFT (0%) for bright, open modern studio sparkle; turn RIGHT (100%) for dark, mellow vintage high-frequency roll-off (automatically key-tracked so high notes stay clear).");
+              "Pickup Warmth (High-Overtone Roll-off)",
+              "Models pickup coil inductance (amber filter curve in the center analyzer). Turn LEFT (0%) for open studio sparkle; turn RIGHT (100%) for warm vintage high-overtone roll-off.");
     setupKnob(chimeLevelSlider_, chimeLevelLabel_, "BELL CHIME", "chimeLevel",
-              "Upper Overtone Bell Chime",
-              "Controls the level and shimmer of the metallic upper-harmonic 'tink' (on tines/celeste) or bright reed sizzle when a note is struck.");
+              "Upper Overtone & Bell Chime Level",
+              "Controls the initial loudness of upper overtones, metallic bell partials, Crystal FM sidebands, or Kalimba buzz-ring shimmer when a key is struck.");
+    setupKnob(bellDecaySlider_, bellDecayLabel_, "BELL DECAY", "bellDecay",
+              "Independent Bell & Overtone Decay Time (10 ms – 6.0 s)",
+              "Controls how long upper overtone/bell partials keep ringing independently of the fundamental! Short (10–35 ms) = dry woody neo-soul knock; Medium (120–300 ms) = classic tine 'tink'; Long (1–6 s) = shimmering vibraphone, music-box & crystal bell tails!");
 
     pickupDistanceAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "pickupDistance", pickupDistanceSlider_);
     pickupSymmetryAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "pickupSymmetry", pickupSymmetrySlider_);
     coilInductanceAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "coilInductance", coilInductanceSlider_);
     chimeLevelAttach_     = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "chimeLevel",     chimeLevelSlider_);
+    bellDecayAttach_      = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "bellDecay",      bellDecaySlider_);
 
     // =========================================================================
-    // SECTION 2: ENVELOPE & TOUCH (Attack, Sustain, Release & Velocity Feel)
+    // SECTION 2: HARMONICS & ENVELOPE (Inharmonicity, Attack, Sustain, Release)
     // =========================================================================
     setupInlineSubLabel(touchInlineLabel_, "VELOCITY:");
     touchBox_.addItemList({
@@ -176,19 +184,23 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
                  "Shapes how your MIDI keyboard velocity drives BOTH reed loudness/bark AND key-on mechanical noises. Use 'Delicate pp' for whisper-quiet soft notes, 'Heavy' for weighted hammer keyboards, or 'Light/Firm' for unweighted synth keys.",
                  "velCurve");
 
+    setupKnob(inharmonicitySlider_, inharmonicityLabel_, "INHARMONIC", "inharmonicity",
+              "Harmonic vs Inharmonic Partial Stretch",
+              "Morphs upper partial frequencies continuously! Turn LEFT (100% Harm) to lock partials onto pure integer harmonics (1f, 2f, 3f, 4f, 5f) like strings/pipes; CENTER (Natural) uses true reed/tine beam physics; RIGHT (+100% Bell) stretches into wide metallic tubular bells & gamelan chimes!");
     setupKnob(hammerHardnessSlider_, hammerHardnessLabel_, "HAMMER TIP", "hammerHardness",
-              "Hammer Tip Hardness (Attack)",
-              "Hardness of the hammer felt or neoprene tip hitting the moving reed. Turn LEFT (0%) for plush, rounded wool-felt attacks; turn RIGHT (100%) for crisp, percussive 90-durometer strike snap.");
+              "Hammer Tip Hardness (Attack Overtone Excitation)",
+              "Hardness of the hammer felt or pluck edge. Turn LEFT (0%) for plush wool-felt attacks that mute high partials; turn RIGHT (100%) for crisp 90-durometer snap that strongly excites upper overtones.");
     setupKnob(bloomThresholdSlider_, bloomThresholdLabel_, "TOUCH BLOOM", "bloomThreshold",
               "Dynamic Touch Bloom (pp to mf)",
-              "Models how softly played notes sound thin and airy before blossoming into a full-bodied note on firmer hits. Turn LEFT (0%) for a full sound at every velocity; turn RIGHT (100%) for wide expressive contrast.");
+              "Models how softly played notes sound thin and airy before blossoming into full 1f fundamental body on firmer hits. Turn LEFT (0%) for full body at every velocity; turn RIGHT (100%) for wide expressive contrast.");
     setupKnob(tonebarSustainSlider_, tonebarSustainLabel_, "SUSTAIN", "tonebarSustain",
-              "Held Note Sustain Time",
-              "Controls how many seconds notes continue ringing while you hold down keys or press the sustain pedal (from short 0.4 s plucks up to 14.0 s singing sustain).");
+              "Held Fundamental Sustain Time",
+              "Controls how many seconds the core fundamental keeps ringing while keys or the sustain pedal are held (or controls electromagnetic bow intensity on 'Bow: E-Flux Magnetic Sustain').");
     setupKnob(releaseTimeSlider_, releaseTimeLabel_, "RELEASE", "releaseTime",
               "Key-Off Damper Release Time",
-              "Controls how quickly notes fade out after you release a key (when the sustain pedal is up). Short (8–25 ms) gives tight funk/Wurli staccato cuts; medium (50–150 ms) gives gentle vintage felt; long (300 ms – 2.2 s) gives dreamy half-damped tails!");
+              "Controls how fast the wool damper pad brakes the reed when you release a key (8 ms tight funk staccato -> 80 ms vintage felt -> 2.20 s dreamy half-damped floating tail).");
 
+    inharmonicityAttach_  = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "inharmonicity",  inharmonicitySlider_);
     hammerHardnessAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "hammerHardness", hammerHardnessSlider_);
     bloomThresholdAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "bloomThreshold", bloomThresholdSlider_);
     tonebarSustainAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "tonebarSustain", tonebarSustainSlider_);
@@ -231,6 +243,9 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     registerHelp(seedNextBtn_, "Next Reed Seed (+)", "Steps forward by 1 seed number to audition another 88-reed setup.");
     registerHelp(seedDiceBtn_, "Roll Random Seed (RND)", "Instantly generates a brand-new random 88-reed seed (#0001–#9999) and updates the 88-reed fingerprint graph above!");
 
+    setupKnob(strikePositionSlider_, strikePositionLabel_, "STRIKE POS",   "strikePosition",
+              "Hammer / Pluck Strike Position (Root vs Center Node)",
+              "Moves where the hammer strikes along the resonator! Turn LEFT (100% Root) for sharp clav/koto upper-harmonic bite near the bridge; CENTER (Classic) for balanced EP tone; RIGHT (+100% Node) to cancel even 2f harmonics for a woody, hollow clarinet-like reed!");
     setupKnob(keyWoodSlider_,      keyWoodLabel_,      "KEY-ON THUD",    "keyWoodLevel",
               "Key-On Wooden Thud",
               "Volume of the physical wooden keystick bottoming into the pine keybed and front-rail felt on note attack (automatically scales softly at light velocities and firmer on hard hits).");
@@ -244,10 +259,11 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
               "Hit-to-Hit Organic Variation",
               "Adds subtle, natural round-robin micro-variations when pressing the exact same key repeatedly (slight hammer lateral tracking, felt patch texture, and sub-cent reed air drift).");
 
-    keyWoodAttach_      = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "keyWoodLevel", keyWoodSlider_);
-    damperNoiseAttach_  = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "damperNoise",  damperNoiseSlider_);
-    unevennessAttach_   = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "unevenness",   unevennessSlider_);
-    strikeJitterAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "strikeJitter", strikeJitterSlider_);
+    strikePositionAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "strikePosition", strikePositionSlider_);
+    keyWoodAttach_        = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "keyWoodLevel",   keyWoodSlider_);
+    damperNoiseAttach_    = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "damperNoise",    damperNoiseSlider_);
+    unevennessAttach_     = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "unevenness",     unevennessSlider_);
+    strikeJitterAttach_   = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "strikeJitter",   strikeJitterSlider_);
 
     // =========================================================================
     // SECTION 4: ACOUSTIC PIANO MIC (External Mono / Stereo Condenser Capture)
@@ -286,34 +302,39 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     micToneAttach_      = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "micTone",      micToneSlider_);
 
     // =========================================================================
-    // SECTION 5: PREAMP & TONE EQ (Analog Amp Circuit & 3-Band Tone Shaping)
+    // SECTION 5: PREAMP, PHASER & TONE EQ (Amp Circuit, 70s Phaser & 3-Band EQ)
     // =========================================================================
     setupInlineSubLabel(preampInlineLabel_, "CIRCUIT:");
     preampModelBox_.addItemList({
         "12AX7 Warm Tube Preamp",
         "Studio JFET Clean Buffer",
-        "Suitcase 2x12 Speaker Amp"
+        "Suitcase 2x12 Speaker Amp",
+        "Vintage Tape & Capstan Wow"
     }, 1);
     addAndMakeVisible(preampModelBox_);
     preampModelAttach_ = std::make_unique<ComboBoxAttachment>(audioProcessor_.getAPVTS(), "preampModel", preampModelBox_);
-    registerHelp(preampModelBox_, "Analog Preamp & Cabinet Circuit",
-                 "Selects the DI amplifier topology: '12AX7 Warm Tube' for creamy asymmetric triode warmth, 'Studio JFET Clean' for wide 80s LA Dyno transient sparkle, or 'Suitcase 2x12 Speaker Amp' for vintage paper-cone cabinet punch and midrange bark.",
+    registerHelp(preampModelBox_, "Analog Preamp, Cabinet & Tape Circuit",
+                 "Selects the DI amplifier topology: '12AX7 Warm Tube' for creamy triode harmonics, 'Studio JFET Clean' for wide 80s transient sparkle, 'Suitcase 2x12 Speaker Amp' for paper-cone punch, or 'Vintage Tape & Capstan Wow' for warm ferric tape compression and organic pitch wow/flutter!",
                  "preampModel");
 
     setupKnob(preampDriveSlider_, preampDriveLabel_, "AMP DRIVE", "preampDrive",
-              "Preamp Saturation & Overdrive",
-              "Drives the selected preamp circuit from pure clean headroom (0–20%) into warm harmonic compression (30–55%) and gritty rock/soul crunch (60–100%) with automatic loudness compensation.");
+              "Preamp Saturation & Overdrive (Adds Harmonics)",
+              "Drives the selected amp/tape circuit from clean headroom (0–20%) into warm even/odd harmonic saturation (30–60%) and gritty soul crunch (65–100%) — also deepens tape wow/flutter when Vintage Tape is selected.");
+    setupKnob(phaserMixSlider_,   phaserMixLabel_,   "PHASER",    "phaserMix",
+              "70s 4-Stage Optical Phaser",
+              "Blends in a lush 1970s 4-stage analog optical all-pass phaser with warm stereo notch movement — iconic for neo-soul, psychedelic funk, and floating electric piano pads.");
     setupKnob(bassBoostSlider_,   bassBoostLabel_,   "BASS",      "bassBoost",
               "Bass Shelf EQ (115 Hz)",
-              "Boosts or cuts low-end chest warmth (+/- 11 dB at 115 Hz). Turn up for deep Suitcase fullness, or cut slightly to sit cleanly above a bass guitar.");
+              "Boosts or cuts low-end fundamental warmth (+/- 11 dB at 115 Hz). Watch the amber spectral curve in the center analyzer tilt as you adjust!");
     setupKnob(midEqSlider_,       midEqLabel_,       "MID BITE",  "midEq",
               "Midrange Bark Bell EQ (850 Hz)",
-              "Focused peaking EQ (+/- 9.5 dB at 850 Hz) right on the electric piano growl frequencies. Boost for throatier Wurlitzer/neo-soul cut; scoop slightly for glassy bell cleans.");
+              "Focused peaking EQ (+/- 9.5 dB at 850 Hz) right on the electric piano growl & 2f–4f harmonic region.");
     setupKnob(bellTrebleSlider_,  bellTrebleLabel_,  "TREBLE",    "bellTreble",
               "Bell Treble Shelf EQ (2.8 kHz)",
-              "Shapes high-frequency air and chime presence (+/- 11 dB). Boost for crystalline bell shimmer, or roll back for warm lo-fi tape character.");
+              "Shapes high-frequency air and upper inharmonic bell presence (+/- 11 dB).");
 
     preampDriveAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "preampDrive", preampDriveSlider_);
+    phaserMixAttach_   = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "phaserMix",   phaserMixSlider_);
     bassBoostAttach_   = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "bassBoost",   bassBoostSlider_);
     midEqAttach_       = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "midEq",       midEqSlider_);
     bellTrebleAttach_  = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "bellTreble",  bellTrebleSlider_);
@@ -367,7 +388,7 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
 
     syncMicModeButtons();
 
-    setSize(1180, 726);
+    setSize(1228, 744);
     startTimerHz(30);
 }
 
@@ -439,6 +460,8 @@ void FluxHarpAudioProcessorEditor::updateHoverInspector()
         if (it != helpMap_.end())
         {
             const auto& entry = it->second;
+            visualizer_.setHoveredParam(entry.paramId);
+
             juce::String valBadge;
             if (entry.paramId.isNotEmpty())
             {
@@ -454,6 +477,7 @@ void FluxHarpAudioProcessorEditor::updateHoverInspector()
         c = c->getParentComponent();
     }
 
+    visualizer_.setHoveredParam({});
     if (helpBarLabel_.getText() != defaultHelpText_)
         helpBarLabel_.setText(defaultHelpText_, juce::dontSendNotification);
 }
@@ -509,14 +533,14 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
 
     g.setColour(juce::Colour(0xFF7AE582));
     g.setFont(juce::Font(11.0f, juce::Font::bold));
-    g.drawText("v0.4", 142, 11, 48, 20, juce::Justification::centredLeft);
+    g.drawText("v0.5", 142, 11, 48, 20, juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(0xFFBBA78C));
     g.setFont(juce::Font(10.5f, juce::Font::plain));
-    g.drawText("PHYSICAL MOVING-REED ELECTRIC PIANO", 16, 31, 250, 18, juce::Justification::centredLeft);
+    g.drawText("PHYSICAL REED, HARMONIC & BELL SYNTHESIS", 16, 31, 256, 18, juce::Justification::centredLeft);
 
     // Dedicated Hover Explanation Inspector Card
-    juce::Rectangle<float> helpBox(12.0f, 248.0f, static_cast<float>(getWidth()) - 24.0f, 30.0f);
+    juce::Rectangle<float> helpBox(12.0f, 260.0f, static_cast<float>(getWidth()) - 24.0f, 30.0f);
     g.setColour(juce::Colour(0xFF1C1712));
     g.fillRoundedRectangle(helpBox, 5.0f);
     g.setColour(juce::Colour(0xFF705634));
@@ -564,38 +588,38 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
     float x2 = x1 + colW + 12.0f;
     float x3 = x2 + colW + 12.0f;
 
-    float row1Y = 286.0f;
-    float row2Y = 506.0f;
-    float cardH = 210.0f;
+    float row1Y = 298.0f;
+    float row2Y = 521.0f;
+    float cardH = 213.0f;
 
-    drawSectionCard({ x1, row1Y, colW, cardH }, "1. REED & PICKUP",         "Core Tone",            juce::Colour(0xFFE5A93C));
-    drawSectionCard({ x2, row1Y, colW, cardH }, "2. ENVELOPE & TOUCH",      "Attack • Sustain • Release", juce::Colour(0xFFF4A261));
-    drawSectionCard({ x3, row1Y, colW, cardH }, "3. MECHANICS & REED SEED", "Action & 88-Reed Seed",juce::Colour(0xFFE9C46A));
+    drawSectionCard({ x1, row1Y, colW, cardH }, "1. REED, PICKUP & BELL",    "Tone & Bell Decay",          juce::Colour(0xFFE5A93C));
+    drawSectionCard({ x2, row1Y, colW, cardH }, "2. HARMONICS & ENVELOPE",   "Partials • Sustain • Release",juce::Colour(0xFFF4A261));
+    drawSectionCard({ x3, row1Y, colW, cardH }, "3. STRIKE, ACTION & SEED",  "Strike Pos & 88-Reed Seed",  juce::Colour(0xFFE9C46A));
 
-    drawSectionCard({ x1, row2Y, colW, cardH }, "4. ACOUSTIC PIANO MIC",    "Room & Movement Mic",  juce::Colour(0xFF52B788));
-    drawSectionCard({ x2, row2Y, colW, cardH }, "5. PREAMP & TONE EQ",      "Amp & 3-Band EQ",      juce::Colour(0xFFE76F51));
-    drawSectionCard({ x3, row2Y, colW, cardH }, "6. TREMOLO, CHORUS & SPACE","Motion & Reverb",     juce::Colour(0xFF5BC0BE));
+    drawSectionCard({ x1, row2Y, colW, cardH }, "4. ACOUSTIC PIANO MIC",     "Room & Movement Mic",        juce::Colour(0xFF52B788));
+    drawSectionCard({ x2, row2Y, colW, cardH }, "5. PREAMP, PHASER & EQ",    "Amp • Phaser • 3-Band EQ",   juce::Colour(0xFFE76F51));
+    drawSectionCard({ x3, row2Y, colW, cardH }, "6. TREMOLO, CHORUS & SPACE","Motion & Reverb",            juce::Colour(0xFF5BC0BE));
 }
 
 void FluxHarpAudioProcessorEditor::resized()
 {
     // Top Header Bar
-    presetTopLabel_.setBounds(274, 4, 240, 14);
-    prevPresetBtn_.setBounds(274, 19, 26, 26);
-    presetBox_.setBounds(303, 19, 304, 26);
-    nextPresetBtn_.setBounds(610, 19, 26, 26);
+    presetTopLabel_.setBounds(280, 4, 240, 14);
+    prevPresetBtn_.setBounds(280, 19, 26, 26);
+    presetBox_.setBounds(309, 19, 326, 26);
+    nextPresetBtn_.setBounds(638, 19, 26, 26);
 
-    stereoWidthTopLabel_.setBounds(664, 4, 175, 14);
-    stereoWidthSlider_.setBounds(660, 19, 186, 26);
+    stereoWidthTopLabel_.setBounds(688, 4, 175, 14);
+    stereoWidthSlider_.setBounds(684, 19, 192, 26);
 
-    masterTrimTopLabel_.setBounds(862, 4, 185, 14);
-    masterTrimSlider_.setBounds(858, 19, 198, 26);
+    masterTrimTopLabel_.setBounds(894, 4, 185, 14);
+    masterTrimSlider_.setBounds(890, 19, 206, 26);
 
-    panicBtn_.setBounds(1072, 17, 94, 28);
+    panicBtn_.setBounds(1114, 17, 100, 28);
 
-    // Middle Visualizer & Live Hover Inspector Bar
-    visualizer_.setBounds(12, 59, getWidth() - 24, 183);
-    helpBarLabel_.setBounds(22, 248, getWidth() - 44, 30);
+    // Middle 3-Panel Visualizer (Reed + Harmonics/Inharmonics + 88-Key Seed) & Live Hover Inspector Bar
+    visualizer_.setBounds(12, 58, getWidth() - 24, 196);
+    helpBarLabel_.setBounds(22, 260, getWidth() - 44, 30);
 
     // 3x2 Card Grid
     float wTotal = static_cast<float>(getWidth()) - 24.0f;
@@ -604,16 +628,16 @@ void FluxHarpAudioProcessorEditor::resized()
     float x2 = x1 + colW + 12.0f;
     float x3 = x2 + colW + 12.0f;
 
-    float row1Y = 286.0f;
-    float row2Y = 506.0f;
-    float cardH = 210.0f;
+    float row1Y = 298.0f;
+    float row2Y = 521.0f;
+    float cardH = 213.0f;
 
     auto layoutCardKnobs = [](juce::Rectangle<float> cardBox,
                               juce::Slider** sliders,
                               juce::Label** labels,
                               int count)
     {
-        auto inner = cardBox.withTrimmedTop(55.0f).reduced(6.0f, 4.0f);
+        auto inner = cardBox.withTrimmedTop(55.0f).reduced(5.0f, 4.0f);
         float w = inner.getWidth() / static_cast<float>(count);
         for (int i = 0; i < count; ++i)
         {
@@ -623,7 +647,7 @@ void FluxHarpAudioProcessorEditor::resized()
         }
     };
 
-    // Card 1: Reed & Pickup
+    // Card 1: Reed, Pickup & Bell (5 Knobs including BELL DECAY!)
     {
         juce::Rectangle<float> box(x1, row1Y, colW, cardH);
         auto shelf = box.withTrimmedTop(23.0f).removeFromTop(28.0f).reduced(8.0f, 3.0f);
@@ -632,24 +656,24 @@ void FluxHarpAudioProcessorEditor::resized()
         shelf.removeFromLeft(6.0f);
         pickupBox_.setBounds(shelf.toNearestInt());
 
-        juce::Slider* s[4] = { &pickupDistanceSlider_, &pickupSymmetrySlider_, &coilInductanceSlider_, &chimeLevelSlider_ };
-        juce::Label*  l[4] = { &pickupDistanceLabel_,  &pickupSymmetryLabel_,  &coilInductanceLabel_,  &chimeLevelLabel_ };
-        layoutCardKnobs(box, s, l, 4);
+        juce::Slider* s[5] = { &pickupDistanceSlider_, &pickupSymmetrySlider_, &coilInductanceSlider_, &chimeLevelSlider_, &bellDecaySlider_ };
+        juce::Label*  l[5] = { &pickupDistanceLabel_,  &pickupSymmetryLabel_,  &coilInductanceLabel_,  &chimeLevelLabel_,  &bellDecayLabel_ };
+        layoutCardKnobs(box, s, l, 5);
     }
 
-    // Card 2: Envelope & Touch (includes RELEASE knob!)
+    // Card 2: Harmonics & Envelope (5 Knobs including INHARMONIC & RELEASE!)
     {
         juce::Rectangle<float> box(x2, row1Y, colW, cardH);
         auto shelf = box.withTrimmedTop(23.0f).removeFromTop(28.0f).reduced(8.0f, 3.0f);
         touchInlineLabel_.setBounds(shelf.removeFromLeft(68.0f).toNearestInt());
         touchBox_.setBounds(shelf.toNearestInt());
 
-        juce::Slider* s[4] = { &hammerHardnessSlider_, &bloomThresholdSlider_, &tonebarSustainSlider_, &releaseTimeSlider_ };
-        juce::Label*  l[4] = { &hammerHardnessLabel_,  &bloomThresholdLabel_,  &tonebarSustainLabel_,  &releaseTimeLabel_ };
-        layoutCardKnobs(box, s, l, 4);
+        juce::Slider* s[5] = { &inharmonicitySlider_, &hammerHardnessSlider_, &bloomThresholdSlider_, &tonebarSustainSlider_, &releaseTimeSlider_ };
+        juce::Label*  l[5] = { &inharmonicityLabel_,  &hammerHardnessLabel_,  &bloomThresholdLabel_,  &tonebarSustainLabel_,  &releaseTimeLabel_ };
+        layoutCardKnobs(box, s, l, 5);
     }
 
-    // Card 3: Mechanics & Reed Seed
+    // Card 3: Strike, Action & Reed Seed (5 Knobs including STRIKE POS!)
     {
         juce::Rectangle<float> box(x3, row1Y, colW, cardH);
         auto shelf = box.withTrimmedTop(23.0f).removeFromTop(28.0f).reduced(8.0f, 3.0f);
@@ -663,12 +687,12 @@ void FluxHarpAudioProcessorEditor::resized()
         shelf.removeFromRight(6.0f);
         reedStyleBox_.setBounds(shelf.toNearestInt());
 
-        juce::Slider* s[4] = { &keyWoodSlider_, &damperNoiseSlider_, &unevennessSlider_, &strikeJitterSlider_ };
-        juce::Label*  l[4] = { &keyWoodLabel_,  &damperNoiseLabel_,  &unevennessLabel_,  &strikeJitterLabel_ };
-        layoutCardKnobs(box, s, l, 4);
+        juce::Slider* s[5] = { &strikePositionSlider_, &keyWoodSlider_, &damperNoiseSlider_, &unevennessSlider_, &strikeJitterSlider_ };
+        juce::Label*  l[5] = { &strikePositionLabel_,  &keyWoodLabel_,  &damperNoiseLabel_,  &unevennessLabel_,  &strikeJitterLabel_ };
+        layoutCardKnobs(box, s, l, 5);
     }
 
-    // Card 4: Acoustic Piano Mic
+    // Card 4: Acoustic Piano Mic (4 Knobs)
     {
         juce::Rectangle<float> box(x1, row2Y, colW, cardH);
         auto shelf = box.withTrimmedTop(23.0f).removeFromTop(28.0f).reduced(8.0f, 3.0f);
@@ -683,16 +707,16 @@ void FluxHarpAudioProcessorEditor::resized()
         layoutCardKnobs(box, s, l, 4);
     }
 
-    // Card 5: Preamp & Tone EQ
+    // Card 5: Preamp, Phaser & Tone EQ (5 Knobs including PHASER!)
     {
         juce::Rectangle<float> box(x2, row2Y, colW, cardH);
         auto shelf = box.withTrimmedTop(23.0f).removeFromTop(28.0f).reduced(8.0f, 3.0f);
         preampInlineLabel_.setBounds(shelf.removeFromLeft(58.0f).toNearestInt());
         preampModelBox_.setBounds(shelf.toNearestInt());
 
-        juce::Slider* s[4] = { &preampDriveSlider_, &bassBoostSlider_, &midEqSlider_, &bellTrebleSlider_ };
-        juce::Label*  l[4] = { &preampDriveLabel_,  &bassBoostLabel_,  &midEqLabel_,  &bellTrebleLabel_ };
-        layoutCardKnobs(box, s, l, 4);
+        juce::Slider* s[5] = { &preampDriveSlider_, &phaserMixSlider_, &bassBoostSlider_, &midEqSlider_, &bellTrebleSlider_ };
+        juce::Label*  l[5] = { &preampDriveLabel_,  &phaserMixLabel_,  &bassBoostLabel_,  &midEqLabel_,  &bellTrebleLabel_ };
+        layoutCardKnobs(box, s, l, 5);
     }
 
     // Card 6: Tremolo, Chorus & Space

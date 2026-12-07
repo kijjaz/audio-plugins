@@ -15,7 +15,7 @@ const juce::String FluxHarpAudioProcessor::getName() const { return "FluxHarp"; 
 bool FluxHarpAudioProcessor::acceptsMidi() const { return true; }
 bool FluxHarpAudioProcessor::producesMidi() const { return false; }
 bool FluxHarpAudioProcessor::isMidiEffect() const { return false; }
-double FluxHarpAudioProcessor::getTailLengthSeconds() const { return 3.5; }
+double FluxHarpAudioProcessor::getTailLengthSeconds() const { return 6.0; }
 
 int FluxHarpAudioProcessor::getNumPrograms()
 {
@@ -74,7 +74,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
             });
     };
 
-    // Section 1: Reed & Pickup Tone
+    // Section 1: Reed, Pickup & Bell Tone
     juce::StringArray modelChoices{
         "Iron Fork (73 Stage Tine)",
         "Bell Dyno (LA Hardened Tine)",
@@ -83,9 +83,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
         "Dual Flux (Studio Billet)",
         "Sticky Pad (Plucked Pianet)",
         "Clav-Tine (Tangential Bar)",
-        "Glass Celeste (Tuned Alloy)"
+        "Glass Celeste (Tuned Alloy)",
+        "Electric Grand (CP Wire-Bar)",
+        "Crystal FM-Flux (DX Tine)",
+        "Kalimba Lamella (Gourd & Buzz)",
+        "Magnetic Bow (E-Flux Sustainer)"
     };
-    params.push_back(std::make_unique<juce::AudioParameterChoice>("model", "Reed / Tine Model", modelChoices, 0));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("model", "Reed / Resonator Model", modelChoices, 0));
 
     juce::StringArray pickupChoices{
         "Matched (Auto per Reed)",
@@ -118,7 +122,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
         "chimeLevel", "Bell Chime (Overtones)",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.50f, pctAttr));
 
-    // Section 2: Envelope & Dynamics
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "bellDecay", "Bell Decay Time",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.38f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+            float sec = 0.010f * std::pow(600.0f, v);
+            if (sec < 1.0f)
+                return juce::String(static_cast<int>(std::round(sec * 1000.0f))) + " ms";
+            return juce::String(sec, 2) + " s";
+        })));
+
+    // Section 2: Harmonics, Envelope & Dynamics
     juce::StringArray touchChoices{
         "Light Touch (Easy Bark)",
         "Natural Touch",
@@ -127,6 +141,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
         "Firm Punchy (Fast Bark)"
     };
     params.push_back(std::make_unique<juce::AudioParameterChoice>("velCurve", "Velocity Curve", touchChoices, 1));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "inharmonicity", "Inharmonicity (Harmonic <-> Bell)",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.50f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+            int pct = static_cast<int>(std::round((v - 0.5f) * 200.0f));
+            if (std::abs(pct) <= 4) return juce::String("Natural");
+            return (pct < 0) ? (juce::String(-pct) + "% Harm") : ("+" + juce::String(pct) + "% Bell");
+        })));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "hammerHardness", "Hammer Tip Hardness",
@@ -174,6 +197,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
         }, 0));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "strikePosition", "Strike Position (Root <-> Node)",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.50f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+            int pct = static_cast<int>(std::round((v - 0.5f) * 200.0f));
+            if (std::abs(pct) <= 4) return juce::String("Classic");
+            return (pct < 0) ? (juce::String(-pct) + "% Root") : ("+" + juce::String(pct) + "% Node");
+        })));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "keyWoodLevel", "Key-On Wood Thud",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.62f, pctAttr));
 
@@ -215,18 +247,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
             return (pct > 0) ? ("+" + juce::String(pct) + "% Air") : (juce::String(pct) + "% Wood");
         })));
 
-    // Section 5: Preamp Circuit & 3-Band EQ
+    // Section 5: Preamp Circuit, Phaser & 3-Band EQ
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         "preampModel", "Preamp Circuit",
         juce::StringArray{
             "12AX7 Warm Tube",
             "Studio JFET Clean",
-            "Suitcase 2x12 Cab Amp"
+            "Suitcase 2x12 Cab Amp",
+            "Vintage Tape & Wow"
         }, 0));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "preampDrive", "Preamp Drive",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.12f, pctAttr));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "phaserMix", "70s Optical Phaser",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.00f, pctAttr));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "bassBoost", "Bass EQ (115 Hz)",
@@ -293,6 +330,9 @@ void FluxHarpAudioProcessor::updateEngineParameters()
     engine_.setPickupSymmetry(*apvts_.getRawParameterValue("pickupSymmetry"));
     engine_.setCoilInductance(*apvts_.getRawParameterValue("coilInductance"));
     engine_.setChimeLevel(*apvts_.getRawParameterValue("chimeLevel"));
+    engine_.setBellDecay(*apvts_.getRawParameterValue("bellDecay"));
+    engine_.setInharmonicity(*apvts_.getRawParameterValue("inharmonicity"));
+    engine_.setStrikePosition(*apvts_.getRawParameterValue("strikePosition"));
     engine_.setKeyWoodLevel(*apvts_.getRawParameterValue("keyWoodLevel"));
     engine_.setHammerHardness(*apvts_.getRawParameterValue("hammerHardness"));
     engine_.setUnevenness(*apvts_.getRawParameterValue("unevenness"));
@@ -313,6 +353,7 @@ void FluxHarpAudioProcessor::updateEngineParameters()
 
     engine_.setPreampModel(static_cast<int>(*apvts_.getRawParameterValue("preampModel")));
     engine_.setPreampDrive(*apvts_.getRawParameterValue("preampDrive"));
+    engine_.setPhaserMix(*apvts_.getRawParameterValue("phaserMix"));
     engine_.setToneControls(*apvts_.getRawParameterValue("bassBoost"),
                             *apvts_.getRawParameterValue("bellTreble"),
                             *apvts_.getRawParameterValue("midEq"));
@@ -350,6 +391,9 @@ void FluxHarpAudioProcessor::loadPreset(int index)
     setParam("pickupSymmetry", p.pickupSymmetry);
     setParam("coilInductance", p.coilInductance);
     setParam("chimeLevel",     p.chimeLevel);
+    setParam("bellDecay",      p.bellDecay);
+    setParam("inharmonicity",  p.inharmonicity);
+    setParam("strikePosition", p.strikePosition);
     setParam("keyWoodLevel",   p.keyWoodLevel);
     setParam("hammerHardness", p.hammerHardness);
     setParam("unevenness",     p.unevenness);
@@ -365,6 +409,7 @@ void FluxHarpAudioProcessor::loadPreset(int index)
     setParam("micTone",        p.micTone);
     setParam("preampModel",    static_cast<float>(p.preampModel));
     setParam("preampDrive",    p.preampDrive);
+    setParam("phaserMix",      p.phaserMix);
     setParam("bassBoost",      p.bassBoost);
     setParam("midEq",          p.midEq);
     setParam("bellTreble",     p.bellTreble);

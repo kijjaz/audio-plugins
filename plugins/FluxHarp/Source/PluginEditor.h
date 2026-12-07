@@ -59,25 +59,25 @@ private:
     juce::String defaultHelpText_;
     std::unordered_map<const juce::Component*, HelpEntry> helpMap_;
 
-    // Card 1: Reed & Pickup Tone (2 Dropdowns + 4 Knobs)
+    // Card 1: Reed, Pickup & Bell Tone (2 Dropdowns + 5 Knobs including BELL DECAY!)
     juce::ComboBox modelBox_, pickupBox_;
-    juce::Slider   pickupDistanceSlider_, pickupSymmetrySlider_, coilInductanceSlider_, chimeLevelSlider_;
-    juce::Label    pickupDistanceLabel_,  pickupSymmetryLabel_,  coilInductanceLabel_,  chimeLevelLabel_;
+    juce::Slider   pickupDistanceSlider_, pickupSymmetrySlider_, coilInductanceSlider_, chimeLevelSlider_, bellDecaySlider_;
+    juce::Label    pickupDistanceLabel_,  pickupSymmetryLabel_,  coilInductanceLabel_,  chimeLevelLabel_,  bellDecayLabel_;
 
-    // Card 2: Envelope & Dynamics (Velocity Curve Dropdown + 4 Knobs including RELEASE!)
+    // Card 2: Harmonics, Envelope & Dynamics (Velocity Curve Dropdown + 5 Knobs including INHARMONIC & RELEASE!)
     juce::Label    touchInlineLabel_;
     juce::ComboBox touchBox_;
-    juce::Slider   hammerHardnessSlider_, bloomThresholdSlider_, tonebarSustainSlider_, releaseTimeSlider_;
-    juce::Label    hammerHardnessLabel_,  bloomThresholdLabel_,  tonebarSustainLabel_,  releaseTimeLabel_;
+    juce::Slider   inharmonicitySlider_, hammerHardnessSlider_, bloomThresholdSlider_, tonebarSustainSlider_, releaseTimeSlider_;
+    juce::Label    inharmonicityLabel_,  hammerHardnessLabel_,  bloomThresholdLabel_,  tonebarSustainLabel_,  releaseTimeLabel_;
 
-    // Card 3: Action Mechanics & Seeded Reed Randomness (Style + Seed Stepper + RND + 4 Knobs)
+    // Card 3: Strike Position, Action Mechanics & Seeded Reed Randomness (Style + Seed Stepper + RND + 5 Knobs)
     juce::ComboBox   reedStyleBox_;
     juce::TextButton seedPrevBtn_{ "-" };
     juce::Slider     reedSeedSlider_;
     juce::TextButton seedNextBtn_{ "+" };
     juce::TextButton seedDiceBtn_{ "RND" };
-    juce::Slider     keyWoodSlider_, damperNoiseSlider_, unevennessSlider_, strikeJitterSlider_;
-    juce::Label      keyWoodLabel_,  damperNoiseLabel_,  unevennessLabel_,  strikeJitterLabel_;
+    juce::Slider     strikePositionSlider_, keyWoodSlider_, damperNoiseSlider_, unevennessSlider_, strikeJitterSlider_;
+    juce::Label      strikePositionLabel_,  keyWoodLabel_,  damperNoiseLabel_,  unevennessLabel_,  strikeJitterLabel_;
 
     // Card 4: Acoustic Piano Microphone (Mono / Stereo Buttons + 4 Knobs)
     juce::Label      micModeInlineLabel_;
@@ -86,11 +86,11 @@ private:
     juce::Slider     micLevelSlider_, micMovementsSlider_, micAirSlider_, micToneSlider_;
     juce::Label      micLevelLabel_,  micMovementsLabel_,  micAirLabel_,  micToneLabel_;
 
-    // Card 5: Preamp Circuit & 3-Band EQ (Preamp Dropdown + 4 Knobs)
+    // Card 5: Preamp Circuit, Phaser & 3-Band EQ (Preamp Dropdown + 5 Knobs)
     juce::Label    preampInlineLabel_;
     juce::ComboBox preampModelBox_;
-    juce::Slider   preampDriveSlider_, bassBoostSlider_, midEqSlider_, bellTrebleSlider_;
-    juce::Label    preampDriveLabel_,  bassBoostLabel_,  midEqLabel_,  bellTrebleLabel_;
+    juce::Slider   preampDriveSlider_, phaserMixSlider_, bassBoostSlider_, midEqSlider_, bellTrebleSlider_;
+    juce::Label    preampDriveLabel_,  phaserMixLabel_,  bassBoostLabel_,  midEqLabel_,  bellTrebleLabel_;
 
     // Card 6: Tremolo, Chorus & Space (Quick Tremolo Pills + 5 Knobs)
     juce::TextButton tremOffBtn_{ "TREM OFF" };
@@ -104,11 +104,11 @@ private:
 
     std::unique_ptr<ComboBoxAttachment> modelAttach_, pickupAttach_, touchAttach_, reedStyleAttach_, preampModelAttach_;
     std::unique_ptr<SliderAttachment> reedSeedAttach_, stereoWidthAttach_, masterTrimAttach_;
-    std::unique_ptr<SliderAttachment> pickupDistanceAttach_, pickupSymmetryAttach_, coilInductanceAttach_, chimeLevelAttach_;
-    std::unique_ptr<SliderAttachment> hammerHardnessAttach_, bloomThresholdAttach_, tonebarSustainAttach_, releaseTimeAttach_;
-    std::unique_ptr<SliderAttachment> keyWoodAttach_, damperNoiseAttach_, unevennessAttach_, strikeJitterAttach_;
+    std::unique_ptr<SliderAttachment> pickupDistanceAttach_, pickupSymmetryAttach_, coilInductanceAttach_, chimeLevelAttach_, bellDecayAttach_;
+    std::unique_ptr<SliderAttachment> inharmonicityAttach_, hammerHardnessAttach_, bloomThresholdAttach_, tonebarSustainAttach_, releaseTimeAttach_;
+    std::unique_ptr<SliderAttachment> strikePositionAttach_, keyWoodAttach_, damperNoiseAttach_, unevennessAttach_, strikeJitterAttach_;
     std::unique_ptr<SliderAttachment> micLevelAttach_, micMovementsAttach_, micAirAttach_, micToneAttach_;
-    std::unique_ptr<SliderAttachment> preampDriveAttach_, bassBoostAttach_, midEqAttach_, bellTrebleAttach_;
+    std::unique_ptr<SliderAttachment> preampDriveAttach_, phaserMixAttach_, bassBoostAttach_, midEqAttach_, bellTrebleAttach_;
     std::unique_ptr<SliderAttachment> vibRateAttach_, vibDepthAttach_, vibStereoAttach_, chorusMixAttach_, roomMixAttach_;
 
     int lastSyncedProgram_ = -1;

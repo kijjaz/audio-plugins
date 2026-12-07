@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
 #include <cmath>
+#include <algorithm>
 #include "../DSP/FluxHarpEngine.h"
 
 namespace FluxHarpUI
@@ -16,14 +17,25 @@ public:
     {
     }
 
+    void setHoveredParam(const juce::String& paramId)
+    {
+        if (hoveredParam_ != paramId)
+        {
+            hoveredParam_ = paramId;
+            repaint();
+        }
+    }
+
     void paint(juce::Graphics& g) override
     {
         auto b = getLocalBounds().toFloat();
 
-        auto leftArea = b.removeFromLeft(b.getWidth() * 0.48f).reduced(4.0f, 2.0f);
-        auto rightArea = b.reduced(4.0f, 2.0f);
+        auto leftArea   = b.removeFromLeft(b.getWidth() * 0.285f).reduced(3.0f, 2.0f);
+        auto centerArea = b.removeFromLeft(b.getWidth() * 0.565f).reduced(3.0f, 2.0f); // ~40.4% of total
+        auto rightArea  = b.reduced(3.0f, 2.0f);                                        // ~31.1% of total
 
         drawFluxAndCantileverPanel(g, leftArea);
+        drawHarmonicsAndInharmonicsPanel(g, centerArea);
         drawKeybedAndUnevennessPanel(g, rightArea);
     }
 
@@ -39,7 +51,7 @@ public:
 
     void mouseUp(const juce::MouseEvent& e) override
     {
-        // Hold Shift while clicking to leave note ringing so you can re-strike a moving reed with the mouse!
+        // Hold Shift while clicking to leave note ringing so you can re-strike a moving reed or audition E-Bow sustain!
         if (heldMouseNote_ >= 0 && !e.mods.isShiftDown())
         {
             engine_.noteOff(heldMouseNote_);
@@ -72,6 +84,26 @@ private:
         }
     }
 
+    static juce::String getModelShortName(FluxHarpDSP::TransducerModel m)
+    {
+        switch (m)
+        {
+            case FluxHarpDSP::TransducerModel::IronFork:      return "IRON FORK";
+            case FluxHarpDSP::TransducerModel::BellDyno:      return "BELL DYNO";
+            case FluxHarpDSP::TransducerModel::AmberReed:     return "AMBER 200A";
+            case FluxHarpDSP::TransducerModel::VelvetReed:    return "VELVET 140B";
+            case FluxHarpDSP::TransducerModel::DualFlux:      return "DUAL BILLET";
+            case FluxHarpDSP::TransducerModel::StickyPad:     return "STICKY PAD";
+            case FluxHarpDSP::TransducerModel::ClavTine:      return "CLAV-TINE";
+            case FluxHarpDSP::TransducerModel::GlassCeleste:  return "GLASS CELESTE";
+            case FluxHarpDSP::TransducerModel::ElectricGrand: return "CP WIRE-BAR";
+            case FluxHarpDSP::TransducerModel::CrystalFmFlux: return "CRYSTAL FM";
+            case FluxHarpDSP::TransducerModel::KalimbaTine:   return "KALIMBA GOURD";
+            case FluxHarpDSP::TransducerModel::MagneticBow:   return "E-FLUX BOW";
+        }
+        return "IRON FORK";
+    }
+
     void drawFluxAndCantileverPanel(juce::Graphics& g, juce::Rectangle<float> area)
     {
         g.setColour(juce::Colour(0xFF100E0C));
@@ -93,175 +125,172 @@ private:
         float micLvl = engine_.getMicLevel();
         bool micStereo = engine_.isMicStereo();
 
-        // Header label showing active Reed + Pickup + Note/Vel
         g.setColour(juce::Colour(0xFFE5A93C));
-        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.setFont(juce::Font(10.5f, juce::Font::bold));
 
-        juce::String reedStr = "IRON FORK";
-        switch (vp.model)
-        {
-            case FluxHarpDSP::TransducerModel::IronFork:     reedStr = "IRON FORK"; break;
-            case FluxHarpDSP::TransducerModel::BellDyno:     reedStr = "BELL DYNO"; break;
-            case FluxHarpDSP::TransducerModel::AmberReed:    reedStr = "AMBER REED"; break;
-            case FluxHarpDSP::TransducerModel::VelvetReed:   reedStr = "VELVET REED"; break;
-            case FluxHarpDSP::TransducerModel::DualFlux:     reedStr = "DUAL BILLET"; break;
-            case FluxHarpDSP::TransducerModel::StickyPad:    reedStr = "STICKY PAD"; break;
-            case FluxHarpDSP::TransducerModel::ClavTine:     reedStr = "CLAV-TINE"; break;
-            case FluxHarpDSP::TransducerModel::GlassCeleste: reedStr = "GLASS CELESTE"; break;
-        }
-
-        juce::String pickStr = "ALNICO COIL";
-        if (isDualHybrid) pickStr = "COIL + COMB";
+        juce::String pickStr = "ALNICO";
+        if (isDualHybrid) pickStr = "COIL+COMB";
         else
         {
             switch (resolvedPickup)
             {
-                case FluxHarpDSP::PickupModel::AlnicoCoil:      pickStr = "ALNICO COIL"; break;
+                case FluxHarpDSP::PickupModel::AlnicoCoil:      pickStr = "ALNICO"; break;
                 case FluxHarpDSP::PickupModel::DynoFetSplit:    pickStr = "DYNO FET"; break;
                 case FluxHarpDSP::PickupModel::ElectroComb150V: pickStr = "150V COMB"; break;
                 case FluxHarpDSP::PickupModel::TubeTriodeComb:  pickStr = "TUBE COMB"; break;
-                case FluxHarpDSP::PickupModel::OpticalShutter:  pickStr = "OPTICAL BEAM"; break;
-                case FluxHarpDSP::PickupModel::PiezoBridge:     pickStr = "PIEZO BRIDGE"; break;
+                case FluxHarpDSP::PickupModel::OpticalShutter:  pickStr = "OPTICAL"; break;
+                case FluxHarpDSP::PickupModel::PiezoBridge:     pickStr = "PIEZO"; break;
                 default: break;
             }
         }
 
-        g.drawText(reedStr + " + " + pickStr + "  |  KEY " + juce::String(lastNote)
-                   + "  VEL " + juce::String(static_cast<int>(lastVel * 127.0f)),
-                   area.reduced(8.0f, 4.0f).removeFromTop(16.0f), juce::Justification::centredLeft);
+        g.drawText(getModelShortName(vp.model) + " + " + pickStr + " | K" + juce::String(lastNote)
+                   + " V" + juce::String(static_cast<int>(lastVel * 127.0f)),
+                   area.reduced(7.0f, 4.0f).removeFromTop(15.0f), juce::Justification::centredLeft);
 
-        auto inner = area.reduced(8.0f, 22.0f);
-        auto diagramArea = inner.removeFromLeft(inner.getWidth() * 0.47f);
-        auto scopeArea = inner.reduced(6.0f, 0.0f);
+        auto inner = area.reduced(7.0f, 20.0f);
+        auto diagramArea = inner.removeFromLeft(inner.getWidth() * 0.54f);
+        auto scopeArea = inner.reduced(4.0f, 0.0f);
 
-        // --- 1. Physical Cross-Section: Reed/Tine + Hammer/StickyPad + Pickup + Acoustic Mic ---
         float cy = diagramArea.getCentreY() + 6.0f;
-        float leftRootX = diagramArea.getX() + 8.0f;
-        float tineTipX = diagramArea.getRight() - 46.0f - vp.pickupDistance * 16.0f;
-        float poleFaceX = diagramArea.getRight() - 34.0f;
-        float poleY = cy - (vp.pickupSymmetry - 0.25f) * 22.0f;
+        float leftRootX = diagramArea.getX() + 6.0f;
+        float tineTipX = diagramArea.getRight() - 34.0f - vp.pickupDistance * 12.0f;
+        float poleFaceX = diagramArea.getRight() - 24.0f;
+        float poleY = cy - (vp.pickupSymmetry - 0.25f) * 20.0f;
 
-        // Draw Acoustic Microphone Badge(s) floating above the harp when Mic Level > 0
+        // Acoustic Mic indicator above reed
         if (micLvl > 0.01f)
         {
-            float micY = diagramArea.getY() + 9.0f;
+            float micY = diagramArea.getY() + 8.0f;
             float alpha = 0.35f + 0.65f * micLvl;
-            juce::Colour micCol = juce::Colour(0xFF7AE582).withAlpha(alpha);
-            g.setColour(micCol);
-            g.setFont(juce::Font(9.5f, juce::Font::bold));
-
-            if (micStereo)
-            {
-                float m1x = diagramArea.getX() + diagramArea.getWidth() * 0.30f;
-                float m2x = diagramArea.getX() + diagramArea.getWidth() * 0.64f;
-                g.fillRoundedRectangle(m1x - 5.0f, micY - 3.0f, 10.0f, 6.0f, 2.5f);
-                g.fillRoundedRectangle(m2x - 5.0f, micY - 3.0f, 10.0f, 6.0f, 2.5f);
-                juce::Path wave;
-                wave.addCentredArc(m1x, micY + 4.0f, 7.5f, 5.0f, 0.0f, 2.15f, 4.13f, true);
-                wave.addCentredArc(m2x, micY + 4.0f, 7.5f, 5.0f, 0.0f, 2.15f, 4.13f, true);
-                g.strokePath(wave, juce::PathStrokeType(1.2f));
-                g.drawText("STEREO MICS", m1x - 16.0f, micY + 8.0f, 96.0f, 11.0f, juce::Justification::centredLeft);
-            }
-            else
-            {
-                float mcx = diagramArea.getX() + diagramArea.getWidth() * 0.46f;
-                g.fillRoundedRectangle(mcx - 6.0f, micY - 3.0f, 12.0f, 6.0f, 2.5f);
-                juce::Path wave;
-                wave.addCentredArc(mcx, micY + 4.0f, 8.5f, 5.5f, 0.0f, 2.15f, 4.13f, true);
-                g.strokePath(wave, juce::PathStrokeType(1.3f));
-                g.drawText("MONO MIC", mcx - 26.0f, micY + 8.0f, 64.0f, 11.0f, juce::Justification::centred);
-            }
+            g.setColour(juce::Colour(0xFF7AE582).withAlpha(alpha));
+            g.setFont(juce::Font(8.8f, juce::Font::bold));
+            g.drawText(micStereo ? "MIC: STEREO" : "MIC: MONO",
+                       diagramArea.getX(), micY - 2.0f, diagramArea.getWidth(), 11.0f,
+                       juce::Justification::centredLeft);
         }
 
-        // Draw Pickup Sensor Geometry based on resolvedPickup
+        // E-Flux Magnetic Bow Sustainer Coil visual above center of reed
+        if (vp.model == FluxHarpDSP::TransducerModel::MagneticBow)
+        {
+            float bowX = (leftRootX + tineTipX) * 0.54f;
+            g.setColour(juce::Colour(0xFF64DFDF).withAlpha(0.28f));
+            g.fillEllipse(bowX - 16.0f, cy - 24.0f, 32.0f, 24.0f);
+            g.setColour(juce::Colour(0xFF48CAE4));
+            g.fillRoundedRectangle(bowX - 10.0f, cy - 23.0f, 20.0f, 7.0f, 2.0f);
+        }
+        else if (vp.model == FluxHarpDSP::TransducerModel::KalimbaTine)
+        {
+            // Kalimba Wooden Gourd Resonator Cavity under root
+            g.setColour(juce::Colour(0xFF6F4518).withAlpha(0.55f));
+            g.fillEllipse(leftRootX - 2.0f, cy + 8.0f, 44.0f, 18.0f);
+            g.setColour(juce::Colour(0xFFA47148));
+            g.drawEllipse(leftRootX - 2.0f, cy + 8.0f, 44.0f, 18.0f, 1.2f);
+        }
+
+        // Pickup Sensor Glow
         juce::Colour glowCol = (resolvedPickup == FluxHarpDSP::PickupModel::OpticalShutter)
             ? juce::Colour(0xFF5BC0BE)
             : ((resolvedPickup == FluxHarpDSP::PickupModel::PiezoBridge)
                 ? juce::Colour(0xFFE76F51)
                 : juce::Colour(0xFFE5A93C));
 
-        for (int r = 4; r >= 1; --r)
+        for (int r = 3; r >= 1; --r)
         {
-            float rad = static_cast<float>(r) * 10.5f;
-            g.setColour(glowCol.withAlpha(0.06f * static_cast<float>(5 - r)));
-            float gx = (resolvedPickup == FluxHarpDSP::PickupModel::PiezoBridge) ? (leftRootX + 12.0f) : poleFaceX;
+            float rad = static_cast<float>(r) * 8.5f;
+            g.setColour(glowCol.withAlpha(0.07f * static_cast<float>(4 - r)));
+            float gx = (resolvedPickup == FluxHarpDSP::PickupModel::PiezoBridge) ? (leftRootX + 10.0f) : poleFaceX;
             g.fillEllipse(gx - rad * 0.8f, poleY - rad * 0.65f, rad * 1.6f, rad * 1.3f);
         }
 
         if (resolvedPickup == FluxHarpDSP::PickupModel::OpticalShutter)
         {
-            // Optical LED + Photocell Beam
             g.setColour(juce::Colour(0xFF354F52));
-            g.fillRoundedRectangle(poleFaceX + 2.0f, poleY - 22.0f, 18.0f, 8.0f, 2.0f);
-            g.fillRoundedRectangle(poleFaceX + 2.0f, poleY + 14.0f, 18.0f, 8.0f, 2.0f);
+            g.fillRoundedRectangle(poleFaceX + 1.0f, poleY - 18.0f, 15.0f, 6.0f, 2.0f);
+            g.fillRoundedRectangle(poleFaceX + 1.0f, poleY + 12.0f, 15.0f, 6.0f, 2.0f);
             g.setColour(juce::Colour(0xFF64DFDF).withAlpha(0.65f));
-            g.fillRect(poleFaceX + 8.0f, poleY - 14.0f, 5.0f, 28.0f);
+            g.fillRect(poleFaceX + 6.0f, poleY - 12.0f, 4.0f, 24.0f);
         }
         else if (resolvedPickup == FluxHarpDSP::PickupModel::ElectroComb150V
               || resolvedPickup == FluxHarpDSP::PickupModel::TubeTriodeComb)
         {
-            // Electrostatic Comb Slot
             g.setColour(juce::Colour(0xFFD4A373));
-            g.fillRoundedRectangle(poleFaceX, poleY - 13.0f, 24.0f, 7.0f, 2.0f);
-            g.fillRoundedRectangle(poleFaceX, poleY + 6.0f,  24.0f, 7.0f, 2.0f);
-            g.setColour(juce::Colour(0xFF8D5B4C));
-            g.fillRect(poleFaceX + 18.0f, poleY - 13.0f, 6.0f, 26.0f);
+            g.fillRoundedRectangle(poleFaceX, poleY - 11.0f, 18.0f, 6.0f, 2.0f);
+            g.fillRoundedRectangle(poleFaceX, poleY + 5.0f,  18.0f, 6.0f, 2.0f);
         }
         else
         {
-            // Magnetic Pole Piece + Copper Coil Windings
             g.setColour(juce::Colour(0xFF7B848C));
-            g.fillRoundedRectangle(poleFaceX, poleY - 4.5f, 26.0f, 9.0f, 2.0f);
+            g.fillRoundedRectangle(poleFaceX, poleY - 4.0f, 20.0f, 8.0f, 2.0f);
             g.setColour(juce::Colour(0xFFC87533));
-            g.fillRoundedRectangle(poleFaceX + 6.0f, poleY - 11.0f, 15.0f, 22.0f, 3.0f);
+            g.fillRoundedRectangle(poleFaceX + 4.0f, poleY - 9.5f, 12.0f, 19.0f, 2.5f);
         }
 
-        // Draw Tonebar / Celeste Resonator Box above the tine
+        // Tonebar / Resonator above tine
         bool hasTonebar = (vp.model == FluxHarpDSP::TransducerModel::IronFork
                         || vp.model == FluxHarpDSP::TransducerModel::BellDyno
                         || vp.model == FluxHarpDSP::TransducerModel::DualFlux
-                        || vp.model == FluxHarpDSP::TransducerModel::GlassCeleste);
+                        || vp.model == FluxHarpDSP::TransducerModel::GlassCeleste
+                        || vp.model == FluxHarpDSP::TransducerModel::CrystalFmFlux);
         if (hasTonebar)
         {
-            g.setColour(vp.model == FluxHarpDSP::TransducerModel::GlassCeleste
-                        ? juce::Colour(0xFF4D6A6D) : juce::Colour(0xFF6B655E));
-            g.fillRoundedRectangle(leftRootX, cy - 20.0f, (tineTipX - leftRootX) * 0.86f, 6.0f, 2.0f);
+            g.setColour(vp.model == FluxHarpDSP::TransducerModel::CrystalFmFlux
+                        ? juce::Colour(0xFF7209B7).withAlpha(0.75f)
+                        : (vp.model == FluxHarpDSP::TransducerModel::GlassCeleste
+                            ? juce::Colour(0xFF4D6A6D) : juce::Colour(0xFF6B655E)));
+            g.fillRoundedRectangle(leftRootX, cy - 18.0f, (tineTipX - leftRootX) * 0.85f, 5.0f, 2.0f);
         }
 
-        // Draw Root Block (+ Ceramic Piezo Wafer if Piezo Bridge active)
+        // Root Block (+ Ceramic Piezo Wafer)
         g.setColour(juce::Colour(0xFF3E3730));
-        g.fillRect(leftRootX, cy - 22.0f, 10.0f, 34.0f);
+        g.fillRect(leftRootX, cy - 19.0f, 8.0f, 30.0f);
         if (resolvedPickup == FluxHarpDSP::PickupModel::PiezoBridge)
         {
             g.setColour(juce::Colour(0xFFF4A261));
-            g.fillRect(leftRootX + 9.0f, cy - 8.0f, 4.0f, 16.0f);
+            g.fillRect(leftRootX + 7.0f, cy - 7.0f, 3.5f, 14.0f);
         }
 
-        // Draw vibrating Cantilever Tine / Reed
-        float tipDeflectionPx = std::max(-24.0f, std::min(24.0f, dispY * 18.0f));
+        // Vibrating Cantilever Tine / Reed / CP Wire
+        float tipDeflectionPx = std::max(-20.0f, std::min(20.0f, dispY * 16.0f));
         juce::Path tinePath;
-        tinePath.startNewSubPath(leftRootX + 10.0f, cy);
-        tinePath.quadraticTo((leftRootX + tineTipX) * 0.55f, cy + tipDeflectionPx * 0.25f,
+        tinePath.startNewSubPath(leftRootX + 8.0f, cy);
+        tinePath.quadraticTo((leftRootX + tineTipX) * 0.55f, cy + tipDeflectionPx * 0.28f,
                              tineTipX, cy + tipDeflectionPx);
-        g.setColour(juce::Colour(0xFFFFDF9E));
-        g.strokePath(tinePath, juce::PathStrokeType(2.4f));
+        g.setColour(vp.model == FluxHarpDSP::TransducerModel::CrystalFmFlux
+                    ? juce::Colour(0xFFE0AAFF) : juce::Colour(0xFFFFDF9E));
+        g.strokePath(tinePath, juce::PathStrokeType(2.3f));
 
-        // Draw Hammer Tip (below reed) or Sticky Pad (above reed)
-        float strikeX = leftRootX + 10.0f + (tineTipX - leftRootX - 10.0f) * 0.72f;
-        if (vp.model == FluxHarpDSP::TransducerModel::StickyPad)
+        // Dynamic Hammer / Pluck Strike Position along the resonator!
+        // strikePosition: 0.0 = Near Root (0.28), 0.5 = Classic (0.72), 1.0 = Center Node (0.50)
+        float strikeFrac = 0.72f;
+        if (vp.strikePosition < 0.5f)
+            strikeFrac = 0.26f + (vp.strikePosition * 2.0f) * (0.72f - 0.26f);
+        else
+            strikeFrac = 0.72f - ((vp.strikePosition - 0.5f) * 2.0f) * (0.72f - 0.48f);
+
+        float strikeX = leftRootX + 8.0f + (tineTipX - leftRootX - 8.0f) * strikeFrac;
+        bool highlightStrike = (hoveredParam_ == "strikePosition" || hoveredParam_ == "hammerHardness");
+
+        if (vp.model == FluxHarpDSP::TransducerModel::StickyPad || vp.model == FluxHarpDSP::TransducerModel::KalimbaTine)
         {
-            g.setColour(juce::Colour(0xFFE07A5F));
-            g.fillRoundedRectangle(strikeX - 5.0f, cy - 11.0f + tipDeflectionPx * 0.5f, 10.0f, 6.0f, 2.0f);
+            g.setColour(highlightStrike ? juce::Colour(0xFFFFD166) : juce::Colour(0xFFE07A5F));
+            g.fillRoundedRectangle(strikeX - 4.5f, cy - 10.0f + tipDeflectionPx * 0.4f, 9.0f, 5.5f, 2.0f);
         }
         else
         {
-            float hOffsetPx = (hammerHit ? 2.0f : (14.0f - std::max(-0.35f, hammerPos) * 28.0f));
-            hOffsetPx = std::max(2.0f, std::min(20.0f, hOffsetPx));
-            g.setColour(hammerHit ? juce::Colour(0xFFFFB703) : juce::Colour(0xFF8D7B68));
-            g.fillRoundedRectangle(strikeX - 5.0f, cy + hOffsetPx, 10.0f, 8.0f, 2.5f);
+            float hOffsetPx = (hammerHit ? 2.0f : (12.0f - std::max(-0.35f, hammerPos) * 24.0f));
+            hOffsetPx = std::max(2.0f, std::min(18.0f, hOffsetPx));
+            g.setColour((hammerHit || highlightStrike) ? juce::Colour(0xFFFFB703) : juce::Colour(0xFF8D7B68));
+            g.fillRoundedRectangle(strikeX - 4.5f, cy + hOffsetPx, 9.0f, 7.5f, 2.0f);
         }
 
-        // --- 2. Dual-Trace Scope (Excursion y(t) & Induced Signal V(t)) ---
+        if (highlightStrike)
+        {
+            g.setColour(juce::Colour(0xFFFFD166).withAlpha(0.75f));
+            g.drawVerticalLine(static_cast<int>(strikeX), cy - 16.0f, cy + 20.0f);
+        }
+
+        // Dual-Trace Scope
         std::array<float, FluxHarpDSP::FluxHarpEngine::kScopeSize> dispBuf{};
         std::array<float, FluxHarpDSP::FluxHarpEngine::kScopeSize> emfBuf{};
         engine_.copyScopeData(dispBuf, emfBuf);
@@ -293,23 +322,272 @@ private:
         }
 
         g.setColour(juce::Colour(0xFF5BC0BE).withAlpha(0.75f));
-        g.strokePath(dispPath, juce::PathStrokeType(1.3f));
-
+        g.strokePath(dispPath, juce::PathStrokeType(1.2f));
         g.setColour(juce::Colour(0xFFF4A261));
-        g.strokePath(emfPath, juce::PathStrokeType(1.7f));
+        g.strokePath(emfPath, juce::PathStrokeType(1.6f));
 
-        // --- 3. Bottom Regime Meter ---
-        auto footer = area.reduced(8.0f, 3.0f).removeFromBottom(14.0f);
+        auto footer = area.reduced(7.0f, 3.0f).removeFromBottom(14.0f);
         juce::String regimeText = (bloom < 0.42f)
-            ? "TOUCH: I. DELICATE FRINGE & WOOD (SOFT)"
-            : ((lastVel > 0.82f && vp.pickupDistance < 0.55f)
-                ? "TOUCH: III. POLE-OVERRUN BARK (HARD)"
-                : "TOUCH: II. FULL TONEBAR BODY BLOOM");
+            ? "I. SOFT FRINGE"
+            : ((lastVel > 0.82f && vp.pickupDistance < 0.55f) ? "III. POLE BARK" : "II. FULL BLOOM");
 
         g.setColour(bloom < 0.42f ? juce::Colour(0xFF8ECAE6)
                                   : (lastVel > 0.82f ? juce::Colour(0xFFF48C06) : juce::Colour(0xFF90BE6D)));
+        g.setFont(juce::Font(9.8f, juce::Font::bold));
+        g.drawText(regimeText + " • BLOOM " + juce::String(static_cast<int>(bloom * 100.0f)) + "%",
+                   footer, juce::Justification::centredLeft);
+    }
+
+    /**
+     * Center Interactive Analyzer: Live + Predictive Harmonics, Overtones & Inharmonic Bell Partials!
+     * Shows exact partial frequency ratios against integer harmonic grid lines (1f..16f),
+     * nonlinear pickup/amp harmonics, Warmth/EQ filter envelope, and Bell Decay T60 tails!
+     */
+    void drawHarmonicsAndInharmonicsPanel(juce::Graphics& g, juce::Rectangle<float> area)
+    {
+        g.setColour(juce::Colour(0xFF100E0C));
+        g.fillRoundedRectangle(area, 6.0f);
+        g.setColour(juce::Colour(0xFF54432E));
+        g.drawRoundedRectangle(area, 6.0f, 1.25f);
+
+        const auto& vp = engine_.getVoiceParameters();
+        int refMidi = std::max(21, std::min(108, engine_.getLastMidiNote()));
+        const auto& prof = engine_.getKeybedProfile88().getProfile(refMidi);
+
+        // Header + Color Legend
+        auto header = area.reduced(8.0f, 4.0f).removeFromTop(15.0f);
+        g.setColour(juce::Colour(0xFFFFD166));
         g.setFont(juce::Font(10.5f, juce::Font::bold));
-        g.drawText(regimeText + "  •  BLOOM " + juce::String(static_cast<int>(bloom * 100.0f)) + "%",
+        g.drawText("HARMONICS • OVERTONES • INHARMONICS", header.removeFromLeft(238.0f), juce::Justification::centredLeft);
+
+        g.setFont(juce::Font(9.2f, juce::Font::bold));
+        g.setColour(juce::Colour(0xFFFFD166));
+        g.drawText("● 1f FUND", header.removeFromLeft(56.0f), juce::Justification::centredRight);
+        g.setColour(juce::Colour(0xFF4ECDC4));
+        g.drawText("● HARMONIC", header.removeFromLeft(74.0f), juce::Justification::centredRight);
+        g.setColour(juce::Colour(0xFFC77DFF));
+        g.drawText("◆ INHARMONIC / BELL", header, juce::Justification::centredRight);
+
+        auto plot = area.reduced(10.0f, 21.0f);
+        plot.removeFromBottom(12.0f); // Leave room for 1f..16f grid labels + footer
+
+        g.setColour(juce::Colour(0xFF171411));
+        g.fillRoundedRectangle(plot, 4.0f);
+
+        // Log-frequency ratio mapping: r in [0.88 .. 23.0]
+        const float minLog = std::log2(0.88f);
+        const float maxLog = std::log2(23.5f);
+        auto ratioToX = [&](float r) -> float {
+            float cl = std::max(0.88f, std::min(23.5f, r));
+            float norm = (std::log2(cl) - minLog) / (maxLog - minLog);
+            return plot.getX() + 8.0f + norm * (plot.getWidth() - 16.0f);
+        };
+
+        // 1. Draw Integer Harmonic Reference Grid Lines (1f, 2f, 3f, 4f, 5f, 6f, 8f, 12f, 16f)
+        const int gridHarmonics[9] = { 1, 2, 3, 4, 5, 6, 8, 12, 16 };
+        const bool highlightGrid = (hoveredParam_ == "inharmonicity");
+        g.setFont(juce::Font(8.8f, juce::Font::bold));
+        for (int h : gridHarmonics)
+        {
+            float gx = ratioToX(static_cast<float>(h));
+            g.setColour(highlightGrid ? juce::Colour(0xFF4ECDC4).withAlpha(0.36f)
+                                      : juce::Colour(0xFF2E2720));
+            const float dashLens[2] = { 2.5f, 2.5f };
+            g.drawDashedLine(juce::Line<float>(gx, plot.getY() + 3.0f, gx, plot.getBottom() - 1.0f),
+                             dashLens, 2, highlightGrid ? 1.2f : 0.9f);
+
+            g.setColour((h <= 6 || highlightGrid) ? juce::Colour(0xFFA99780) : juce::Colour(0xFF756756));
+            g.drawText(juce::String(h) + "f", static_cast<int>(gx - 11.0f), static_cast<int>(plot.getBottom() + 1.0f),
+                       22, 11, juce::Justification::centred);
+        }
+
+        // 2. Compute Exact Physical Partial Ratios & Filter Envelope
+        float ratios[FluxHarpDSP::CantileverVoice::kNumModes];
+        FluxHarpDSP::CantileverVoice::computePartialRatios(vp.model, vp.inharmonicity, vp.unevenness, prof, ratios);
+
+        float barkAmount = (1.0f - vp.pickupDistance) * (1.0f - vp.pickupDistance);
+        float ampDrive   = engine_.getPreampDrive();
+        float phaserMix  = engine_.getPhaserMix();
+        float nodeHollow = std::max(0.0f, (vp.strikePosition - 0.5f) * 2.0f);
+        float rootBite   = std::max(0.0f, (0.5f - vp.strikePosition) * 2.0f);
+        float evenStrike = std::max(0.12f, 1.0f - 0.80f * nodeHollow + 0.68f * rootBite);
+        float oddStrike  = 1.0f + 0.30f * nodeHollow + 0.52f * rootBite;
+
+        // Combined Warmth (Coil Inductance) + 3-Band EQ spectral gain response across partial ratios
+        float f0Ref = 440.0f * std::pow(2.0f, static_cast<float>(refMidi - 69) / 12.0f);
+        float cutoffRatio = std::max(2.0f, (6800.0f * std::pow(0.068f, vp.coilInductance) * (0.60f + 0.95f * vp.hammerHardness)) / std::max(80.0f, f0Ref));
+        auto evalSpectralFilter = [&](float r) -> float {
+            float freq = f0Ref * r;
+            float lp = 1.0f / std::sqrt(1.0f + std::pow(r / cutoffRatio, 2.6f));
+            float bassTilt = 1.0f + 0.22f * engine_.getBassBoost() * std::exp(-freq / 240.0f);
+            float midDist  = std::log2(std::max(40.0f, freq) / 850.0f);
+            float midPeak  = 1.0f + 0.24f * engine_.getMidEq() * std::exp(-(midDist * midDist) * 1.4f);
+            float hiTilt   = 1.0f + 0.26f * engine_.getBellTreble() * (1.0f - std::exp(-freq / 1800.0f));
+            float phaserNotch = 1.0f - 0.22f * phaserMix * (0.5f + 0.5f * std::sin(std::log2(r) * 3.6f));
+            return std::max(0.10f, std::min(1.35f, lp * bassTilt * midPeak * hiTilt * phaserNotch));
+        };
+
+        // Draw Spectral Filter Ceiling Curve (Warmth + EQ + Phaser)
+        const bool highlightFilter = (hoveredParam_ == "coilInductance" || hoveredParam_ == "bassBoost"
+                                   || hoveredParam_ == "midEq" || hoveredParam_ == "bellTreble" || hoveredParam_ == "phaserMix");
+        juce::Path filterPath;
+        for (int pxIdx = 0; pxIdx <= 64; ++pxIdx)
+        {
+            float t = static_cast<float>(pxIdx) / 64.0f;
+            float r = std::pow(2.0f, minLog + t * (maxLog - minLog));
+            float x = plot.getX() + 8.0f + t * (plot.getWidth() - 16.0f);
+            float gain = evalSpectralFilter(r);
+            float y = plot.getBottom() - 4.0f - std::min(1.0f, gain * 0.82f) * (plot.getHeight() - 10.0f);
+            if (pxIdx == 0) filterPath.startNewSubPath(x, y);
+            else            filterPath.lineTo(x, y);
+        }
+        g.setColour(highlightFilter ? juce::Colour(0xFFFFB703).withAlpha(0.90f)
+                                    : juce::Colour(0xFFC88A36).withAlpha(0.38f));
+        g.strokePath(filterPath, juce::PathStrokeType(highlightFilter ? 2.0f : 1.15f));
+
+        // Live modal activity blend (smoothly boosts bars when notes are actively ringing!)
+        float liveM0 = engine_.getLastModeAmp(0) + engine_.getLastModeAmp(1);
+        float liveM2 = engine_.getLastModeAmp(2);
+        float liveM3 = engine_.getLastModeAmp(3);
+        float liveM4 = engine_.getLastModeAmp(4);
+        float liveM5 = engine_.getLastModeAmp(5);
+        bool hasLiveNote = (liveM0 + liveM2 + liveM3 > 0.015f);
+
+        struct PartialSpike
+        {
+            float ratio;
+            float height;      // 0..1
+            float decayRibbon; // 0..1 visual T60 tail width
+            bool  isInharmonic;
+            bool  isFundamental;
+            bool  highlighted;
+        };
+
+        std::vector<PartialSpike> spikes;
+        spikes.reserve(10);
+
+        // A) 1f Fundamental
+        float h1Preview = (0.54f + 0.36f * vp.pickupSymmetry) * (1.0f + 0.10f * nodeHollow - 0.08f * rootBite);
+        float h1 = hasLiveNote ? std::min(1.0f, 0.35f * h1Preview + 0.95f * liveM0) : h1Preview;
+        bool hi1 = (hoveredParam_ == "pickupSymmetry" || hoveredParam_ == "tonebarSustain" || hoveredParam_ == "bloomThreshold");
+        spikes.push_back({ 1.0f, std::min(0.98f, h1 * evalSpectralFilter(1.0f)), 0.18f + 0.82f * vp.tonebarSustain, false, true, hi1 });
+
+        // B) Integer Harmonics from Nonlinear Pickup Flux, Symmetry, FM-Flux & Preamp Drive (2f, 3f, 4f, 5f)
+        bool isFmModel = (vp.model == FluxHarpDSP::TransducerModel::CrystalFmFlux);
+        bool isGrand   = (vp.model == FluxHarpDSP::TransducerModel::ElectricGrand);
+        bool hiHarm    = (hoveredParam_ == "pickupDistance" || hoveredParam_ == "pickupSymmetry"
+                       || hoveredParam_ == "preampDrive"    || hoveredParam_ == "strikePosition");
+
+        float h2Base = ((0.22f + 0.56f * (1.0f - vp.pickupSymmetry) + 0.25f * barkAmount + 0.16f * ampDrive)
+                     * evenStrike + (isGrand ? 0.22f : 0.0f));
+        if (hasLiveNote) h2Base = std::min(1.0f, 0.40f * h2Base + 1.35f * liveM2);
+        bool m2Stretched = (std::abs(ratios[2] - 2.0f) > 0.025f);
+        spikes.push_back({ ratios[2], std::min(0.95f, h2Base * evalSpectralFilter(ratios[2])),
+                           0.14f + 0.55f * vp.tonebarSustain + 0.25f * vp.bellDecay, m2Stretched, false, hiHarm });
+
+        // Nonlinear flux bark harmonics at exact 3f, 4f, 5f (only draw separate from resonator modes if resonator isn't already sitting on 3f/4f/5f!)
+        float barkH3 = (0.10f + 0.55f * barkAmount + 0.34f * ampDrive + (isFmModel ? 0.32f * vp.chimeLevel : 0.0f)) * oddStrike;
+        float barkH4 = (0.06f + 0.38f * barkAmount * (1.0f - vp.pickupSymmetry) + 0.22f * ampDrive + (isFmModel ? 0.28f * vp.chimeLevel : 0.0f)) * evenStrike;
+        float barkH5 = (0.04f + 0.30f * barkAmount + 0.20f * ampDrive + (isFmModel ? 0.24f * vp.chimeLevel : 0.0f)) * oddStrike;
+
+        if (std::abs(ratios[3] - 3.0f) > 0.12f)
+            spikes.push_back({ 3.0f, std::min(0.88f, barkH3 * evalSpectralFilter(3.0f)), 0.12f + 0.45f * vp.tonebarSustain, false, false, hiHarm });
+        if (std::abs(ratios[5] - 4.0f) > 0.14f && std::abs(ratios[3] - 4.0f) > 0.14f)
+            spikes.push_back({ 4.0f, std::min(0.82f, barkH4 * evalSpectralFilter(4.0f)), 0.10f + 0.38f * vp.tonebarSustain, false, false, hiHarm });
+        if (std::abs(ratios[4] - 5.0f) > 0.16f && std::abs(ratios[5] - 5.0f) > 0.16f)
+            spikes.push_back({ 5.0f, std::min(0.76f, barkH5 * evalSpectralFilter(5.0f)), 0.08f + 0.32f * vp.tonebarSustain, false, false, hiHarm });
+
+        // C) Upper Physical Resonator Modes M3, M5, M4 (Morph from Pure Harmonic -> Inharmonic Cantilever/Bell!)
+        bool hiBell = (hoveredParam_ == "chimeLevel" || hoveredParam_ == "bellDecay"
+                    || hoveredParam_ == "inharmonicity" || hoveredParam_ == "hammerHardness" || hoveredParam_ == "strikePosition");
+        float chimeAmp = (0.14f + 0.86f * vp.chimeLevel) * (0.42f + 0.58f * vp.hammerHardness);
+        const int upperIndices[3]   = { 3, 5, 4 };
+        const float upperWeights[3] = { 0.92f * oddStrike, 0.72f * (0.85f + 0.45f * rootBite), 0.58f * (0.80f + 0.55f * rootBite) };
+        const float liveUpper[3]    = { liveM3, liveM5, liveM4 };
+
+        for (int idx = 0; idx < 3; ++idx)
+        {
+            int m = upperIndices[idx];
+            float r = ratios[m];
+            float nearestInt = std::round(r);
+            bool inharm = (std::abs(r - nearestInt) > 0.045f);
+            float h = chimeAmp * upperWeights[idx] * evalSpectralFilter(r);
+            if (!inharm && idx == 0) h = std::max(h, barkH3 * evalSpectralFilter(r));
+            if (hasLiveNote)
+                h = std::min(0.96f, 0.35f * h + 2.4f * liveUpper[idx] * (0.3f + 0.9f * vp.chimeLevel));
+            spikes.push_back({ r, std::min(0.95f, h), 0.06f + 0.94f * vp.bellDecay, inharm, false, hiBell });
+        }
+
+        // 3. Render Partial Decay-Tail Ribbons & Crisp Stems
+        float baseLineY = plot.getBottom() - 2.0f;
+        float maxBarH   = plot.getHeight() - 11.0f;
+
+        for (const auto& sp : spikes)
+        {
+            float sx = ratioToX(sp.ratio);
+            float barH = std::max(3.0f, sp.height * maxBarH);
+            float topY = baseLineY - barH;
+
+            juce::Colour col = sp.isFundamental
+                ? juce::Colour(0xFFFFD166)
+                : (sp.isInharmonic ? juce::Colour(0xFFC77DFF) : juce::Colour(0xFF4ECDC4));
+
+            if (sp.highlighted)
+                col = col.brighter(0.35f);
+
+            // Translucent Decay-Time (T60) Wedge trailing to the right of each partial!
+            float tailPx = 4.0f + sp.decayRibbon * 28.0f;
+            juce::Path wedge;
+            wedge.startNewSubPath(sx + 1.5f, topY + 1.0f);
+            wedge.lineTo(std::min(plot.getRight() - 2.0f, sx + tailPx), baseLineY);
+            wedge.lineTo(sx + 1.5f, baseLineY);
+            wedge.closeSubPath();
+
+            juce::ColourGradient tailGrad(col.withAlpha(sp.highlighted ? 0.48f : 0.30f), sx, topY,
+                                          col.withAlpha(0.02f), sx + tailPx, baseLineY, false);
+            g.setGradientFill(tailGrad);
+            g.fillPath(wedge);
+
+            // Crisp Partial Stem
+            g.setColour(col);
+            float stemW = sp.isFundamental ? 3.4f : (sp.highlighted ? 2.8f : 2.2f);
+            g.fillRoundedRectangle(sx - stemW * 0.5f, topY, stemW, barH, 1.0f);
+
+            // Peak Cap (Circle for Harmonic, Diamond for Inharmonic Bell!)
+            if (sp.isInharmonic)
+            {
+                juce::Path diamond;
+                float r = sp.highlighted ? 4.2f : 3.3f;
+                diamond.startNewSubPath(sx, topY - r);
+                diamond.lineTo(sx + r, topY);
+                diamond.lineTo(sx, topY + r);
+                diamond.lineTo(sx - r, topY);
+                diamond.closeSubPath();
+                g.fillPath(diamond);
+            }
+            else
+            {
+                float r = sp.isFundamental ? 3.6f : (sp.highlighted ? 3.4f : 2.6f);
+                g.fillEllipse(sx - r, topY - r, r * 2.0f, r * 2.0f);
+            }
+        }
+
+        // 4. Live Bottom Readout: Partial Ratios & Bell Decay Time
+        auto footer = area.reduced(9.0f, 2.0f).removeFromBottom(13.0f);
+        float bellSec = 0.010f * std::pow(600.0f, vp.bellDecay);
+        juce::String bellStr = (bellSec < 1.0f)
+            ? (juce::String(static_cast<int>(std::round(bellSec * 1000.0f))) + " ms")
+            : (juce::String(bellSec, 2) + " s");
+
+        juce::String modeType = (vp.inharmonicity < 0.12f)
+            ? "PURE HARMONIC"
+            : ((vp.inharmonicity > 0.68f) ? "STRETCHED BELL" : "NATURAL PARTIALS");
+
+        g.setColour(juce::Colour(0xFFD9C5A7));
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText(modeType + " (" + juce::String(ratios[3], 2) + "x, "
+                   + juce::String(ratios[5], 2) + "x, " + juce::String(ratios[4], 1)
+                   + "x)  •  BELL DECAY: " + bellStr,
                    footer, juce::Justification::centredLeft);
     }
 
@@ -320,7 +598,7 @@ private:
         g.setColour(juce::Colour(0xFF473B2B));
         g.drawRoundedRectangle(area, 6.0f, 1.2f);
 
-        auto header = area.reduced(8.0f, 4.0f).removeFromTop(16.0f);
+        auto header = area.reduced(8.0f, 4.0f).removeFromTop(15.0f);
         const int curSeed = engine_.getReedSeed();
         const int curStyle = engine_.getReedVarianceStyle();
         juce::String styleName = "BALANCED";
@@ -329,12 +607,12 @@ private:
         else if (curStyle == 3) styleName = "PURE";
 
         g.setColour(juce::Colour(0xFFE5A93C));
-        g.setFont(juce::Font(10.8f, juce::Font::bold));
-        g.drawText("88-REED SEED #" + juce::String(curSeed).paddedLeft('0', 4) + " [" + styleName
-                   + "]  •  CLICK KEYS (TOP=SOFT, BOT=BARK, SHIFT=HOLD)",
+        g.setFont(juce::Font(10.2f, juce::Font::bold));
+        g.drawText("SEED #" + juce::String(curSeed).paddedLeft('0', 4) + " [" + styleName
+                   + "] • CLICK KEYS (SHIFT=HOLD)",
                    header, juce::Justification::centredLeft);
 
-        auto inner = area.reduced(8.0f, 22.0f);
+        auto inner = area.reduced(7.0f, 20.0f);
         auto toleranceArea = inner.removeFromTop(inner.getHeight() * 0.44f);
         keyboardBounds_ = inner.reduced(0.0f, 2.0f);
 
@@ -353,22 +631,19 @@ private:
             const auto& prof = keybed.getProfile(midi);
             float x = toleranceArea.getX() + static_cast<float>(k) * keyW;
 
-            // 1. Gold bar: Seeded Reed Solder-Tip Overtone Skew + Wood Mass deviation
             float reedSkew = ((prof.woodMassRatio - 1.0f) * 6.5f + prof.reedSolderTipSkew * 0.55f) * unevenAmt;
             float barH = std::max(-1.0f, std::min(1.0f, reedSkew)) * (toleranceArea.getHeight() * 0.45f);
             g.setColour(juce::Colour(0xFFE5A93C).withAlpha(0.75f));
             if (barH >= 0.0f)
-                g.fillRect(x + 0.5f, midY - barH, std::max(1.0f, keyW - 1.0f), barH);
+                g.fillRect(x + 0.4f, midY - barH, std::max(1.0f, keyW - 0.8f), barH);
             else
-                g.fillRect(x + 0.5f, midY, std::max(1.0f, keyW - 1.0f), -barH);
+                g.fillRect(x + 0.4f, midY, std::max(1.0f, keyW - 0.8f), -barH);
 
-            // 2. Cyan dot: Seeded Pickup Gap & Pole Bark Magnetization
             float barkDev = (prof.pickupGapDelta * 2.6f - (prof.reedBarkVar - 1.0f) * 1.1f) * unevenAmt;
             float gapY = midY - std::max(-1.0f, std::min(1.0f, barkDev)) * (toleranceArea.getHeight() * 0.42f);
             g.setColour(juce::Colour(0xFF5BC0BE));
-            g.fillEllipse(x + keyW * 0.2f, gapY - 1.5f, 3.0f, 3.0f);
+            g.fillEllipse(x + keyW * 0.15f, gapY - 1.3f, 2.6f, 2.6f);
 
-            // 3. Coral trace: Seeded Per-Reed Tuning Drift + Stretched Curve
             float pitchNorm = std::max(-1.0f, std::min(1.0f, (prof.vintageDetuneCents * 0.14f) * unevenAmt));
             float py = midY - pitchNorm * (toleranceArea.getHeight() * 0.40f);
             if (k == 0)
@@ -394,12 +669,13 @@ private:
 
             g.setColour(baseCol);
             float h = isBlack ? keyboardBounds_.getHeight() * 0.68f : keyboardBounds_.getHeight();
-            g.fillRect(x + 0.4f, keyboardBounds_.getY(), std::max(1.0f, kw - 0.8f), h);
+            g.fillRect(x + 0.3f, keyboardBounds_.getY(), std::max(1.0f, kw - 0.6f), h);
         }
     }
 
     FluxHarpDSP::FluxHarpEngine& engine_;
     juce::Rectangle<float> keyboardBounds_;
+    juce::String hoveredParam_;
     int heldMouseNote_ = -1;
 };
 

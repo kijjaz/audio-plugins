@@ -7,11 +7,11 @@
 int main()
 {
     std::cout << "=================================================================\n";
-    std::cout << "  FLUXHARP v0.2.0 96 kHz SAMPLE-RATE INVARIANCE & STABILITY AUDIT\n";
+    std::cout << "  FLUXHARP v0.5.0 96 kHz SAMPLE-RATE INVARIANCE & STABILITY AUDIT\n";
     std::cout << "=================================================================\n";
 
     bool allPassed = true;
-    const char* modelNames[8] = {
+    const char* modelNames[12] = {
         "0. Iron Fork (Stage Tine)",
         "1. Bell Dyno (Hardened Tine)",
         "2. Amber Reed (200A Solder)",
@@ -19,10 +19,14 @@ int main()
         "4. Dual Flux (Studio Billet)",
         "5. Sticky Pad (Plucked Reed)",
         "6. Clav-Tine (Tangential Bar)",
-        "7. Glass Celeste (Alloy Bar)"
+        "7. Glass Celeste (Alloy Bar)",
+        "8. Electric Grand (CP Wire)",
+        "9. Crystal FM-Flux (DX Tine)",
+        "10. Kalimba Lamella (Gourd)",
+        "11. Magnetic Bow (E-Flux Pad)"
     };
 
-    for (int m = 0; m < 8; ++m)
+    for (int m = 0; m < 12; ++m)
     {
         FluxHarpDSP::FluxHarpEngine eng44;
         FluxHarpDSP::FluxHarpEngine eng96;
@@ -32,8 +36,13 @@ int main()
 
         auto configure = [m](FluxHarpDSP::FluxHarpEngine& e) {
             e.setTransducerModel(m);
-            e.setPickupModel(0); // Matched signature pickup (covers Alnico, Dyno FET, 150V Comb, Tube Comb, Optical, Dual)
-            e.setAcousticMic(0.38f, 0.65f, 0.70f, (m & 1) == 0); // Test both Stereo & Mono mic engines!
+            e.setPickupModel(0); // Matched signature pickup
+            e.setBellDecay(0.65f);
+            e.setInharmonicity((m == 8) ? 0.15f : ((m == 7) ? 0.85f : 0.50f));
+            e.setStrikePosition((m == 6) ? 0.20f : 0.50f);
+            e.setAcousticMic(0.38f, 0.65f, 0.70f, (m & 1) == 0);
+            e.setPreampModel((m == 3) ? 3 : 0);
+            e.setPhaserMix((m == 0) ? 0.45f : 0.0f);
             e.setChorusMix(0.25f);
             e.setToneControls(0.18f, 0.08f, 0.12f);
         };
@@ -110,7 +119,7 @@ int main()
     std::cout << std::string(98, '-') << "\n";
     if (allPassed)
     {
-        std::cout << ">>> 96 kHz SAMPLE-RATE INVARIANCE PASSED across all 8 Models + Acoustic Mic + Moving-Reed Retrigger (Delta <= 0.20 dB)! <<<\n";
+        std::cout << ">>> 96 kHz SAMPLE-RATE INVARIANCE PASSED across all 12 Models + Phaser/Tape + Acoustic Mic (Delta <= 0.20 dB)! <<<\n";
         return 0;
     }
     return 1;
