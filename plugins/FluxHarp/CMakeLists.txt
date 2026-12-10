@@ -12,14 +12,15 @@ else()
     set(PLUGIN_FORMATS VST3 Standalone)
 endif()
 
-# --- Dependencies: JUCE ---
+# --- Dependencies: JUCE 8 ---
 include(FetchContent)
 FetchContent_Declare(
-    juce
+    JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG        7.0.12
+    GIT_TAG        8.0.4
+    GIT_SHALLOW    TRUE
 )
-FetchContent_MakeAvailable(juce)
+FetchContent_MakeAvailable(JUCE)
 
 # --- Plugin Definition ---
 juce_add_plugin(FluxHarp
@@ -68,6 +69,8 @@ target_link_libraries(FluxHarp
         juce::juce_audio_formats
         juce::juce_gui_basics
         juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
 )
 
 # --- Compile Definitions ---
@@ -106,7 +109,9 @@ endif()
 # --- Verification & Calibration Tools ---
 add_executable(calibrate_fluxharp tools/CalibratePresets.cpp)
 target_include_directories(calibrate_fluxharp PRIVATE Source)
+target_compile_definitions(calibrate_fluxharp PRIVATE _USE_MATH_DEFINES)
 
 add_executable(test_fluxharp_96k tools/TestSineSweep96k.cpp)
 target_include_directories(test_fluxharp_96k PRIVATE Source)
+target_compile_definitions(test_fluxharp_96k PRIVATE _USE_MATH_DEFINES)
 
