@@ -1,0 +1,480 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=2.1cm,top=2.2cm,bottom=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{microtype}
+
+\definecolor{FluxGold}{HTML}{B06D14}
+\definecolor{FluxDark}{HTML}{1E1812}
+\definecolor{FluxTeal}{HTML}{1D6F72}
+\definecolor{FluxViolet}{HTML}{6A329F}
+\definecolor{FluxMuted}{HTML}{5C534A}
+\definecolor{BoxBg}{HTML}{FBF8F3}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=FluxTeal,
+    urlcolor=FluxGold,
+    pdftitle={FluxHarp v0.5.0: Mathematical Formulation of DSP Components},
+    pdfauthor={Kijjaz Audio Plugins}
+}
+
+\titleformat{\section}{\large\bfseries\color{FluxDark}}{\thesection.}{0.6em}{}[\color{FluxGold}\titlerule]
+\titleformat{\subsection}{\normalsize\bfseries\color{FluxTeal}}{\thesubsection}{0.5em}{}
+\titleformat{\subsubsection}{\small\bfseries\color{FluxMuted}}{\thesubsubsection}{0.5em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\footnotesize\textcolor{FluxMuted}{\textbf{FluxHarp v0.5.0} --- Mathematical Reference}}
+\rhead{\footnotesize\textcolor{FluxMuted}{Physical Reed, Wire, FM-Flux \& Bell DSP}}
+\cfoot{\small\textcolor{FluxMuted}{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlength{\parskip}{0.42em}
+\setlength{\parindent}{0pt}
+
+\newcommand{\dt}{\Delta t}
+\newcommand{\fs}{f_s}
+\newcommand{\clip}[3]{\operatorname{clip}_{[#2,#3]}\!\left(#1\right)}
+
+\begin{document}
+
+% =============================================================================
+% TITLE HEADER
+% =============================================================================
+\begin{center}
+    {\LARGE\bfseries\color{FluxDark} FluxHarp v0.5.0: Mathematical Formulation of DSP Components}\\[0.45em]
+    {\normalsize\color{FluxMuted} White-Box Physical Modeling of Moving-Reed Cantilevers, Harmonic Wires, Cross-Flux FM Tines,\\
+    Multi-Architecture Pickups, Acoustic Piano Microphones, and Analog Signal Conditioning}\\[0.55em]
+    {\small\color{FluxGold}\textbf{Kijjaz Audio Plugins} \quad$\cdot$\quad Sample-Rate-Invariant Architecture ($44.1\text{ kHz} \leftrightarrow 96.0\text{ kHz}$) \quad$\cdot$\quad 32-Voice Polyphony}
+\end{center}
+
+\vspace{0.2em}
+\noindent\fcolorbox{FluxGold}{BoxBg}{%
+\parbox{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}{%
+\small
+\textbf{Scope \& Notation.} This document derives the exact continuous- and discrete-time mathematics of every DSP component implemented in \texttt{plugins/FluxHarp/Source/DSP/}: \texttt{KeybedProfile88.h}, \texttt{KeyActionMechanics.h}, \texttt{CantileverVoice.h}, \texttt{SharedHarpResonator.h}, and \texttt{FluxHarpEngine.h}. Throughout, $\fs$ denotes the host sample rate, $\dt = 1/\fs$ is the sampling period, $k \in \{21,\dots,108\}$ is the 88-key MIDI index ($A_0$ to $C_8$), $\hat{k} = (k-21)/87 \in [0,1]$ is the normalized keybed coordinate, and $\clip{x}{a}{b} = \min(b,\max(a,x))$. All factory presets are calibrated internally to unity master output trim ($0.0\text{ dB}$).
+}}
+
+\vspace{0.3em}
+\setcounter{tocdepth}{2}
+{\small\setlength{\parskip}{0pt}\tableofcontents}
+\newpage
+
+% =============================================================================
+% SECTION 1: SYSTEM ARCHITECTURE
+% =============================================================================
+\section{Overall Signal-Flow Architecture}
+
+FluxHarp splits acoustic generation into two physically coupled paths: \textbf{Path A} (internal electromechanical pickup transduction $\to$ analog preamp $\to$ 3-band TPT EQ $\to$ 70s optical phaser $\to$ optocoupler tremolo/auto-pan $\to$ BBD stereo chorus) and \textbf{Path B} (unamplified dipole reed air radiation + wooden key/hammer/pedal movements captured by a selectable Mono or Stereo Acoustic Piano Microphone). Both paths sum into a 4-line Hadamard studio room/spring FDN and a Mid-Side stereo width output stage.
+
+\begin{center}
+\begin{tikzpicture}[
+    x=1cm, y=1cm,
+    box/.style={rectangle, rounded corners=3.5pt, draw=FluxDark, line width=0.7pt, fill=BoxBg, text width=3.15cm, align=center, font=\scriptsize\bfseries, minimum height=0.95cm, inner sep=3.5pt},
+    di/.style={rectangle, rounded corners=3.5pt, draw=FluxTeal, line width=0.75pt, fill=FluxTeal!9, text width=3.15cm, align=center, font=\scriptsize\bfseries, minimum height=0.95cm, inner sep=3.5pt},
+    mic/.style={rectangle, rounded corners=3.5pt, draw=FluxViolet, line width=0.75pt, fill=FluxViolet!9, text width=3.15cm, align=center, font=\scriptsize\bfseries, minimum height=0.95cm, inner sep=3.5pt},
+    outb/.style={rectangle, rounded corners=3.5pt, draw=FluxGold, line width=0.8pt, fill=FluxGold!13, text width=3.55cm, align=center, font=\scriptsize\bfseries, minimum height=0.95cm, inner sep=3.5pt},
+    arr/.style={-{Stealth[length=4.5pt]}, thick, draw=FluxDark, rounded corners=3pt},
+    darr/.style={-{Stealth[length=4.2pt]}, thick, dashed, draw=FluxViolet, rounded corners=3pt},
+    lbl/.style={font=\tiny\itshape, text=FluxMuted, fill=white, inner sep=1.5pt}
+]
+    % Row 1: Physical Excitation & Resonator (left -> right)
+    \node[box] (midi) at (0.0,  5.5) {MIDI \& Velocity\\[-1pt]88-Reed Seed Profile};
+    \node[box] (act)  at (4.1,  5.5) {4-Stage Key Action\\[-1pt]\& Damper Mechanics};
+    \node[box] (exc)  at (8.2,  5.5) {Moving-Reed Collision\\[-1pt]Pluck / E-Flux Bow};
+    \node[box] (mod)  at (12.3, 5.5) {6-Mode Resonator\\[-1pt](12 Models + Bell Dec)};
+
+    % Row 2: Shared Harp (left) + Path A Electromechanical DI (right -> left)
+    \node[mic] (harp) at (0.0,  2.9) {Shared 88-Key Harp\\[-1pt]\& Pedal Push-Rod};
+    \node[di]  (fx)   at (4.1,  2.9) {70s Optical Phaser\\[-1pt]Tremolo \& BBD Chorus};
+    \node[di]  (amp)  at (8.2,  2.9) {4 Preamp Circuits\\[-1pt]\& 3-Band TPT EQ};
+    \node[di]  (pick) at (12.3, 2.9) {7-Type Pickup Flux\\[-1pt]Warmth SVF \& Bloom};
+
+    % Row 3: Path B Acoustic Mic (left) -> Console & Master Output (right)
+    \node[mic]  (amic) at (0.0,  0.6) {Mono / Stereo Mic\\[-1pt](Haas ITD + Lid Tilt)};
+    \node[outb] (room) at (6.0,  0.6) {Console DI/Mic Blend\\[-1pt]$\to$ 4-Line Hadamard FDN};
+    \node[outb] (out)  at (11.9, 0.6) {Mid-Side Stereo Width\\[-1pt]\& $\tanh$ Safety Ceiling};
+
+    % Row 1 main flow
+    \draw[arr] (midi.east) -- (act.west);
+    \draw[arr] (act.east)  -- (exc.west);
+    \draw[arr] (exc.east)  -- (mod.west);
+
+    % Action -> Shared Harp (clean upper gutter y=4.45)
+    \draw[arr] (act.south) -- (4.1, 4.45) -- (0.0, 4.45) -- (harp.north);
+
+    % Shared Harp -> Pickup rail thud (clean gutter y=4.05, dashed)
+    \draw[darr] (0.9, 3.40) -- (0.9, 4.05) -- node[lbl, pos=0.52] {Harp Rail Thud} (11.4, 4.05) -- (11.4, 3.40);
+
+    % Resonator -> Path A DI chain (right -> left)
+    \draw[arr] (mod.south) -- node[lbl, right=2pt] {Path A (DI)} (pick.north);
+    \draw[arr] (pick.west) -- (amp.east);
+    \draw[arr] (amp.west)  -- (fx.east);
+
+    % Shared Harp -> Acoustic Mic (vertical)
+    \draw[arr] (harp.south) -- node[lbl, left=2pt] {Wood \& Pedal} (amic.north);
+
+    % Resonator -> Acoustic Mic (faint dipole reed air, routed cleanly along right & bottom border)
+    \draw[darr] (mod.east) -- (14.45, 5.5) -- (14.45, -0.45)
+        -- node[lbl, pos=0.50] {Path B: Faint Acoustic Reed Dipole Radiation} (0.0, -0.45) -- (amic.south);
+
+    % Path A & Path B -> Console & FDN -> Master Output
+    \draw[arr] (fx.south)  -- (4.1, 1.72) -- (6.0, 1.72) -- (room.north);
+    \draw[arr] (amic.east) -- node[lbl, above=1pt] {Mic Bus} (room.west);
+    \draw[arr] (room.east) -- (out.west);
+\end{tikzpicture}
+\end{center}
+
+% =============================================================================
+% SECTION 2: VELOCITY CURVE & 88-REED SEED ENGINE
+% =============================================================================
+\section{Velocity Shaping \& Seeded 88-Reed Profile (\texttt{KeybedProfile88.h})}
+
+\subsection{Velocity Feel Curve}
+Each incoming MIDI note-on velocity $v_{\text{in}} \in [0.01, 1]$ is shaped by one of five power-law response curves governing \emph{both} reed excitation and key-on mechanical action noises:
+\begin{equation}
+    v = \clip{v_{\text{in}}}{0.01}{1}^{\gamma}, \qquad
+    \gamma \in \{0.65\text{ (Light)},\; 1.00\text{ (Nat.)},\; 1.38\text{ (Heavy)},\; 1.78\text{ (Del. }pp\text{)},\; 0.48\text{ (Firm)}\}.
+\end{equation}
+
+\subsection{Deterministic SplitMix32 Seed Hash \& Per-Key Variance}
+A user seed $S \in \{1,\dots,9999\}$ maps deterministically to a 32-bit master hash $H(S)$ (preserving the heritage hash $19730514$ for $S=1973$):
+\begin{align}
+    x_0 &= (S \cdot \texttt{0x9E3779B9} + \texttt{0x7F4A7C15}) \bmod 2^{32}, \\
+    x_1 &= \bigl((x_0 \oplus (x_0 \gg 16)) \cdot \texttt{0x85EBCA6B}\bigr) \bmod 2^{32}, \\
+    x_2 &= \bigl((x_1 \oplus (x_1 \gg 13)) \cdot \texttt{0xC2B2AE35}\bigr) \bmod 2^{32}, \qquad
+    H(S) = x_2 \oplus (x_2 \gg 16).
+\end{align}
+For each MIDI key $m \in \{0,\dots,127\}$ and variance style $s \in \{0,1,2,3\}$ (salt $\sigma_s = 0$ if $s=0$, else $s \cdot \texttt{0x517CC1B7}$), the per-key PRNG state initializes to $z_0 = (H(S) \oplus \sigma_s) \oplus (m \cdot \texttt{0x9E3779B9})$. Successive calls advance $z \leftarrow (z + \texttt{0x9E3779B9}) \bmod 2^{32}$ through the same avalanche mixer, yielding bipolar uniform samples $u \in [-1,1)$ and triangular-Gaussian draws $g = \frac{1}{2}(u_1 + u_2) \in [-1,1)$.
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Reed Variance Style} & $\alpha_{\text{timbre}}$ & $\alpha_{\text{pitch}}$ & $\alpha_{\text{wear}}$ & $p_{\text{outlier}}$ \\
+\midrule
+0: Balanced Vintage & $1.00$ & $1.00$ & $1.00$ & $0.04$ \\
+1: Quirky Boutique (Tight Pitch) & $1.45$ & $0.35$ & $0.85$ & $0.10$ \\
+2: Road-Worn Suitcase & $1.35$ & $1.55$ & $1.60$ & $0.16$ \\
+3: Harmonic Pure & $0.45$ & $0.22$ & $0.25$ & $0.00$ \\
+\bottomrule
+\end{tabular}
+\caption{Seeded variance style multipliers and outlier replacement-reed probabilities.}
+\end{table}
+
+Using middle-register play-wear bell $W(k) = \exp\!\bigl(-\frac{1}{2}((k-62)/11)^2\bigr)$ and normalized coordinate $\hat{k} = (k-21)/87$:
+\begin{align}
+    m_{\text{wood}}(k) &= 1 + \delta_{\text{key}} + 0.055\,\alpha_{\text{timbre}} g_1, \quad \delta_{\text{key}} = \begin{cases}-0.018 & \text{black key},\\ +0.012 & \text{white key},\end{cases} \\
+    \eta_{\text{duro}}(k) &= \clip{1 + 0.08\,\alpha_{\text{timbre}} g_4 - 0.06\,\alpha_{\text{wear}} W(k)}{0.68}{1.32}, \\
+    \Delta c_{\text{Railsback}}(k) &= 4.5\,x^3 + 1.8\,x - 4.0\!\left(\frac{\max(0,36-k)}{15}\right)^{\!1.6} + 6.5\!\left(\frac{\max(0,k-84)}{24}\right)^{\!1.8}, \quad x = 2\hat{k}-1, \\
+    \Delta c_{\text{drift}}(k) &= 3.2\,\alpha_{\text{pitch}} g_8, \qquad
+    f_{\text{beat}}(k) = \max\!\bigl(0.20,\; (0.55 + 1.15\hat{k})(1 + 0.30\,\alpha_{\text{timbre}} u)\bigr), \\
+    \text{pan}(k) &= 0.85(\hat{k} - 0.5) \in [-0.425,\, +0.425].
+\end{align}
+Per-reed metallurgical and alignment tolerances are drawn analogously: solder-tip inharmonic skew $\xi_{\text{solder}} \in [-1,1]$, chime excitability $\kappa_{\text{chime}} \in [0.65,1.42]$, upper-$Q$ damping skew $\kappa_Q \in [0.72,1.32]$, pole bark magnetization $\kappa_{\text{bark}} \in [0.72,1.36]$, gap tolerance $\Delta d_0 \in [-0.22,0.22]$, and pole offset $\Delta y_0 \in [-0.16,0.16]$. With probability $p_{\text{outlier}}$, a random sign $d \in \{-1,+1\}$ perturbs $(\kappa_{\text{chime}}, \kappa_{\text{bark}}, \Delta d_0)$ by $(+0.22d, -0.18d, -0.07d)$ to model touring replacement reeds.
+
+Per-strike round-robin micro-variation (scaled by \texttt{strikeJitter} $j \in [0,1]$) draws four deterministic bipolar values per note-on: strike-position jitter $\pm 0.020j$, hardness multiplier $1 \pm 0.14j$, chime multiplier $1 \pm 0.18j$, and pitch drift $\pm 1.40j\text{ cents}$ (slewed across re-strikes with $\tau = 3.2\text{ ms}$).
+
+% =============================================================================
+% SECTION 3: 4-STAGE KEY ACTION & DAMPER MECHANICS
+% =============================================================================
+\section{4-Stage Wooden Key Action \& Damper Mechanics (\texttt{KeyActionMechanics.h})}
+
+Given unevenness $U \in [0,1]$, per-key mass $M = 1 + 1.6U(m_{\text{wood}}-1)$, stiffness $K_w = 1 + 1.6U(k_{\text{stiff}}-1)$, and felt thickness $F = 1 + 1.4U(f_{\text{felt}}-1)$:
+
+\subsection{Inertial Friction, Escapement \& Front-Rail Key Bottoming}
+\begin{align}
+    \mu_f &= 0.04\,M(1 - 0.55v), \qquad
+    v_{\text{eff}} = \min\!\left(1,\; \max\!\left(0.015,\frac{v - \mu_f}{1 - \mu_f}\right)\!\left(1 + 0.30(M^{-1}-1)\right)\right), \\
+    t_{\text{esc}} &= \begin{cases} 0.00025\,M & \text{plucked models (Sticky Pad, Kalimba)}, \\
+    \bigl(0.0010 + 0.0045(1 - v_{\text{eff}})^{1.6}\bigr) M & \text{hammer models}, \end{cases} \\
+    t_{\text{bot}} &= t_{\text{esc}} + \bigl(0.0020 + 0.0050(1 - v_{\text{eff}})\bigr) F.
+\end{align}
+
+\subsection{Stages 1--3: Felt Scrape, Structural Thud \& 3-Mode Pine Keystick}
+All key-on mechanical excitations vanish smoothly as $v \to 0$ (zero constant floor):
+\begin{enumerate}[leftmargin=1.4em]
+    \item \textbf{Stage 1 (Pedestal Felt Friction):} Exponential envelope $e_{\text{scr}}[n]$ with initial amplitude $A_{\text{scr}} = 0.38\,v_{\text{eff}}^{1.42}/F$ and decay $\tau_{\text{scr}} = \max(1.4\text{ ms},\, 0.85(t_{\text{esc}} + 1.2\text{ ms}))$ gates white noise $\eta[n]$ into an RBJ constant-skirt bandpass biquad centered at $f_{\text{scr}} = 780 K_w\text{ Hz}$ ($Q = 1.3$).
+    \item \textbf{Stage 2 (Tonebar Structural Thud):} Fired at $t = t_{\text{esc}}$ with $A_{\text{thud}} = 0.26\,v_{\text{eff}}^{1.38}(0.65 + 0.55 h)$, decay $\tau_{\text{thud}} = 8.5\text{ ms} - 3.5\text{ ms}\cdot h$, smoothed by a 1-pole low-pass at $180\text{ Hz}$ ($\alpha = e^{-2\pi \cdot 180 \dt}$).
+    \item \textbf{Stage 3 (Wooden Keystick \& Keybed Cavity):} Fired at $t = t_{\text{bot}}$ with $A_{\text{bot}} = 0.88\,v^{1.48} M / F$, exciting three damped coupled-form modal oscillators at frequencies $f_i = K_w \{72,\; 148\ell_k,\; 290\ell_k\}\text{ Hz}$ ($\ell_k = 1 + 0.22(\hat{k}-0.5)$) with decay constants $\tau_i = \{32, 18, 9.5\}\text{ ms}$ and modal impulse weights $\{0.70, 0.48, 0.30\}$.
+\end{enumerate}
+
+\subsection{Stage 4: Reed-Energy-Proportional Key-Off Damper}
+On note-off (or sustain-pedal release), the instantaneous phase-invariant vibrational energy of the reed is computed as
+\begin{equation}
+    E_{\text{reed}} = \left(\sqrt{u_0^2+v_0^2} + (0.15 + 0.85 B)\sqrt{u_1^2+v_1^2} + 0.30\sqrt{u_2^2+v_2^2}\right) G_{\text{vel}}.
+\end{equation}
+Let $\hat{E} = \clip{1.15 E_{\text{reed}}}{0}{1}$. If $\hat{E} < 0.002$ (a decayed note) or damper noise $D_n \le 0.001$, key-off mechanical sound is strictly zero. Otherwise, cushioned by \texttt{releaseTime} $r_{\text{rel}} \in [0,1]$:
+\begin{equation}
+    w_E = \frac{\hat{E}^{3/2}\,(0.25 + 0.85 D_n)}{1 + 1.8\max(0,\, r_{\text{rel}} - 0.25)}, \qquad
+    e_{\text{choke}}[0] = 0.14\,w_E, \qquad
+    \tau_{\text{graze}} = 4.5\text{ ms} + 10\text{ ms}\cdot r_{\text{rel}}.
+\end{equation}
+The damper brush outputs $y_{\text{choke}}[n] = 0.11\,e_{\text{choke}}[n]\bigl(0.35\sin\phi_{\text{rel}}[n] + 0.45\eta[n]\bigr)$ at $\min(f_0, 900\text{ Hz})$, and injects a gentle key-return impulse $0.042\,w_E$ into the wood cavity modes. The combined mechanical output is $y_{\text{mech}} = 0.34\,y_{\text{scr}} + 0.58\sum_{i=0}^2 u_{w,i} + y_{\text{choke}}$.
+
+% =============================================================================
+% SECTION 4: MOVING-REED COLLISION, PLUCK & E-FLUX BOW
+% =============================================================================
+\section{Moving-Reed Collision, Pluck \& E-Flux Bow Physics (\texttt{CantileverVoice.h})}
+
+To eliminate phase-reset clicks when re-pressing an already-vibrating key, a same-note retrigger \emph{never} resets the modal states $(u_m, v_m)$. Instead, the hammer flies up to collide with the moving resonator via an adaptive sub-stepped solver with sub-step period
+\begin{equation}
+    N_{\text{base}} = \max\!\left(4,\, \operatorname{round}\!\left(\frac{\dt}{2.55\,\mu\text{s}}\right)\right), \qquad
+    M_{\text{pitch}} = \begin{cases} 3 & f_0 > 2200\text{ Hz}, \\ 2 & 1050 < f_0 \le 2200\text{ Hz}, \\ 1 & \text{otherwise}, \end{cases} \qquad
+    \dt_{\text{sub}} = \frac{\dt}{N_{\text{base}} M_{\text{pitch}}}.
+\end{equation}
+
+\subsection{Hunt--Crossley Viscoelastic Hammer-on-Moving-Reed Solver}
+At each sub-step, the 6 cantilever modes rotate freely by $\dt_{\text{sub}}$ and the instantaneous strike-point displacement and velocity are evaluated from the first three modes ($w = [0.68, 0.22, 0.10]$, spatial polarity $s_m \in \{-1,+1\}$):
+\begin{equation}
+    y_{\text{reed}} = \sum_{m=0}^{2} w_m s_m u_m, \qquad
+    v_{\text{reed}} = -\sum_{m=0}^{2} w_m s_m v_m.
+\end{equation}
+With felt indentation $\delta = y_h - y_{\text{reed}}$ and relative closing speed $v_{\text{rel}} = v_h - v_{\text{reed}}$, the viscoelastic Hunt--Crossley contact force for $\delta > 0$ is
+\begin{equation}
+    F_c = \min\!\Bigl(14.0,\; K_h\,\delta^{\alpha_h}\,\max(0,\, 1 + \mu_h v_{\text{rel}})\Bigr),
+\end{equation}
+where for graded hammer hardness $h \in [0.03, 1]$: $\alpha_h = 2.15 - 0.55h$, $K_h = 18 + 86h^2$, $\mu_h = 0.88 - 0.42h$, and $m_h = 1.05$. With pitch-scaled contact stiffness $\omega_c = 2050\max(1, f_0/340)$ and impulse step $\Delta p = F_c \omega_c \dt_{\text{sub}}$, symplectic Euler integration updates \emph{only} modal velocities $v_m$ (preserving $C^1$ continuity of $u_m$):
+\begin{align}
+    v_m &\leftarrow \begin{cases}
+        \clip{v_m - c_m s_m \Delta p}{-1.65}{1.65}, & m \in \{0,1,2\}, \\
+        \clip{v_m(1 - \min(0.15, 1.6\delta\omega_c\dt_{\text{sub}})) - c_m s_m \Delta p\,\chi(F_c)}{-1.65}{1.65}, & m \in \{3,4,5\},
+    \end{cases} \\
+    v_h &\leftarrow v_h - \frac{F_c}{m_h}\,\omega_c \dt_{\text{sub}}, \qquad
+    y_h \leftarrow y_h + v_h\,\omega_c \dt_{\text{sub}},
+\end{align}
+where $\chi(F_c) = 1.85$ if $F_c > 0.35$ else $0.45$ sharpens upper-mode excitation near peak compression. The acoustic tap and moving-reed grazing scrub fed to the microphone is $y_{\text{tap}} = 0.045\,F_c(1 + 1.8|v_{\text{reed}}|)$.
+
+\subsection{Pianet Sticky-Pad \& Kalimba Thumb-Pluck Solver}
+For \texttt{StickyPad} ($T_0 = 1.7\text{ ms}$) and \texttt{KalimbaTine} ($T_0 = 1.3\text{ ms}$), pluck duration
+$T_p = (T_0 + 0.0015(1 - v_{\text{eff}})) / \max(1, f_0/340)$ and normalized phase $\phi = t/T_p \in [0,1]$ apply viscoelastic pad damping and half-sine pull tension:
+\begin{equation}
+    v_m \leftarrow v_m (1 - \lambda_m \rho) - 0.68\,c_m s_m A_{\text{pull}}\sin(\pi\phi)\,\rho, \qquad
+    \rho = \frac{2.35}{T_p}\dt_{\text{sub}}, \quad
+    \lambda_m = \begin{cases} 0.35 & m < 2, \\ 0.85 & m \ge 2. \end{cases}
+\end{equation}
+
+\subsection{E-Flux Electromagnetic Sustainer Bow (\texttt{MagneticBow})}
+While a key or sustain pedal is held ($\text{muted}=0$), an attack envelope $e_{\text{bow}}[n]$ ramps in with $\tau = 55\text{ ms}$ and drives modes $m \in \{0,1,2,3\}$ phase-locked toward equilibrium amplitudes $A_{\text{eq},m}$ via sample-rate-invariant continuous exponential feedback:
+\begin{equation}
+    (u_m, v_m) \leftarrow \left(1 + 5.2\,\dt\,\frac{A_{\text{eq},m} - A_m}{0.08 + A_{\text{eq},m}}\right)(u_m, v_m) \quad \text{whenever } 10^{-5} < A_m = \sqrt{u_m^2+v_m^2} < A_{\text{eq},m}.
+\end{equation}
+
+% =============================================================================
+% SECTION 5: 6-MODE RESONATOR BANK, BELL DECAY, INHARMONICITY & STRIKE POS
+% =============================================================================
+\section{6-Mode Resonator Bank, Bell Decay, Inharmonicity \& Strike Position}
+
+\subsection{Modal Rotation, Live Tuning \& Continuous Damper Blending}
+Each voice maintains 6 coupled-form resonators $(u_m, v_m)$ with live pitch
+\begin{equation}
+    f_0 = 440 \cdot 2^{\bigl((k - 69) + 0.01[U(\Delta c_{\text{Railsback}} + 3.8\Delta c_{\text{drift}}) + \Delta c_{\text{jitter}} + \Delta c_{\text{chirp}}]\bigr)/12},
+\end{equation}
+where \texttt{ClavTine} adds an initial tangential pitch chirp $\Delta c_{\text{chirp}}[0] = 15\,v_{\text{eff}}^{1.4}\text{ cents}$ decaying with $\tau = 14\text{ ms}$. Outside hammer contact, each enabled mode ($f_m < \min(0.45\fs,\, 16500\text{ Hz})$) advances via
+\begin{equation}
+    \begin{bmatrix} u_m[n+1] \\ v_m[n+1] \end{bmatrix} =
+    \bigl(r_{\text{sus},m} + \beta_{\text{damp}}(r_{\text{rel},m} - r_{\text{sus},m})\bigr)
+    \begin{bmatrix} \cos\omega_m & -\sin\omega_m \\ \sin\omega_m & \cos\omega_m \end{bmatrix}
+    \begin{bmatrix} u_m[n] \\ v_m[n] \end{bmatrix}, \quad \omega_m = 2\pi f_m \dt,
+\end{equation}
+where $\beta_{\text{damp}}[n] \in [0,1]$ slews smoothly ($\tau = 2.2\text{ ms}$) toward $1$ on key-off and $0$ on key-down.
+
+\subsection{12 Physical Resonator Models \& Continuous Inharmonicity Morph}
+Mode 0 and Mode 1 form the beating fundamental doublet $f_{0,1} = f_0 + \{-0.45, +0.55\} f_{\text{beat}}(k)$. Upper modes $m \in \{2,3,5,4\}$ have natural physical ratios $(r_{2,\text{nat}}, r_{3,\text{nat}}, r_{5,\text{nat}}, r_{4,\text{nat}})$ listed in Table~\ref{tab:models}, scaled by per-reed solder-tip/stiffness skew $\xi_{\text{inh}} = 1 + U\bigl(0.16(k_{\text{stiff}}-1) + 0.048\xi_{\text{solder}}\bigr)$ on $m \in \{3,4,5\}$.
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+\textbf{\#} & \textbf{Resonator Model} & $r_{2,\text{nat}}$ & $r_{3,\text{nat}}$ & $r_{5,\text{nat}}$ & $r_{4,\text{nat}}$ & $k_{\text{decay}}$ & \textbf{Auto-Matched Pickup} \\
+\midrule
+0 & Iron Fork (73 Stage Tine) & 2.001 & 6.267 & 11.35 & 17.548 & 26.0 & Alnico V Coil \\
+1 & Bell Dyno (LA Hardened Tine) & 2.001 & 7.120 & 12.25 & 18.350 & 29.0 & Dyno FET Split \\
+2 & Amber Reed (200A Solder) & 2.005 & 5.420 & 9.850 & 14.800 & 16.5 & 150V Comb \\
+3 & Velvet Reed (140B Vintage) & 2.003 & 5.180 & 8.900 & 13.600 & 14.5 & 140B Tube Comb \\
+4 & Dual Flux (Studio Billet) & 2.003 & 5.880 & 10.60 & 16.200 & 24.0 & Dual Coil + Comb \\
+5 & Sticky Pad (Plucked Pianet) & 2.002 & 5.280 & 7.650 & 11.100 & 15.5 & 150V Comb \\
+6 & Clav-Tine (Tangential Bar) & 2.004 & 3.016 & 5.860 & 9.920 & 14.0 & Dyno FET Split \\
+7 & Glass Celeste (Tuned Alloy) & 2.000 & 3.998 & 6.010 & 9.800 & 27.5 & Optical Shutter \\
+8 & Electric Grand (CP Wire-Bar) & 2.002 & 3.006 & 4.014 & 5.028 & 31.0 & Piezo Harp Bridge \\
+9 & Crystal FM-Flux (DX Tine) & 2.000 & 4.002 & 7.008 & 11.020 & 28.5 & Dyno FET Split \\
+10 & Kalimba Lamella (Gourd) & 2.004 & 2.925 & 5.840 & 9.380 & 18.0 & Piezo Harp Bridge \\
+11 & Magnetic Bow (E-Flux Pad) & 2.000 & 3.002 & 5.008 & 8.018 & 32.0 & Optical Shutter \\
+\bottomrule
+\end{tabular}
+\caption{Natural modal eigenfrequency ratios, decay constants, and default pickups for all 12 FluxHarp models.}
+\label{tab:models}
+\end{table}
+
+The continuous \textbf{Inharmonicity} control $I \in [0,1]$ morphs each upper partial ratio $r_m$ ($m \in \{2,3,5,4\}$) from pure integer harmonics $(2,3,4,5)$ at $I=0$, through natural physical ratios at $I=0.5$, to stretched metallic bell/gamelan ratios at $I=1$:
+\begin{equation}
+    r_m(I) = \begin{cases}
+        h_m + 2I\,(r_{m,\text{nat}} - h_m), & 0 \le I \le 0.5, \quad (h_2,h_3,h_5,h_4) = (2,3,4,5), \\
+        r_{m,\text{nat}} + (2I-1)\,(r_{m,\text{bell}} - r_{m,\text{nat}}), & 0.5 < I \le 1,
+    \end{cases}
+\end{equation}
+where $r_{2,\text{bell}} = 1.034\,r_{2,\text{nat}}$ and $r_{m,\text{bell}} = \max(\lambda_m r_{m,\text{nat}},\, r_{m,\text{nat}} + \Delta_m)$ with $(\lambda_3,\lambda_5,\lambda_4) = (1.32, 1.36, 1.38)$ and $(\Delta_3,\Delta_5,\Delta_4) = (1.45, 2.35, 3.40)$.
+
+\subsection{Independent Sustain, Bell Decay \& Key-Off Release Time}
+With \texttt{tonebarSustain} $S_t \in [0,1]$, \texttt{bellDecay} $b_{\text{dec}} \in [0,1]$, \texttt{releaseTime} $r_{\text{rel}} \in [0,1]$, and \texttt{coilInductance} $L_c \in [0,1]$ (setting $d_{\text{hf}} = 1 - 0.68 L_c$):
+\begin{align}
+    \tau_{\text{fund}} &= \max\!\left(\tau_{\text{floor}},\; \frac{k_{\text{decay}}\,(0.12 + 1.65 S_t^2)}{16.17\,(f_0 / 261.63)^{0.36}}\,\bigl(1 + U(\kappa_{\text{dec}}-1)\bigr)\right), \\
+    \tau_{\text{bell}} &= \bigl(0.010 \cdot 600^{b_{\text{dec}}}\bigr)\!\left(\frac{261.63}{\max(65,f_0)}\right)^{\!0.22} \beta_{\text{model}}\,\kappa_Q\,(0.38 + 0.62 d_{\text{hf}}), \\
+    \tau_{\text{rel}} &= \bigl(0.008 \cdot 275^{r_{\text{rel}}}\bigr)(1.16 - 0.28\hat{k}), \qquad
+    \tau_{\text{damp},m} = \min\!\left(\tau_m,\; \max\!\left(0.002,\; \frac{\tau_{\text{rel}}}{1 + 0.90m}\right)\right).
+\end{align}
+Thus held fundamental sustain spans $0.35\text{ s}\to 14\text{ s}$, independent \textbf{Bell Decay} sweeps exponentially from $10\text{ ms}$ (dry woody knock) to $6.0\text{ s}$ (crystalline bell shimmer), and \textbf{Release Time} sweeps from $8\text{ ms}$ (tight funk mute) to $2.20\text{ s}$ (half-damped singing tail), with upper modes damping progressively faster against wool felt. Each discrete decay factor is $r_{\text{sus},m} = e^{-\dt/\tau_m}$ and $r_{\text{rel},m} = e^{-\dt/\tau_{\text{damp},m}}$.
+
+\subsection{Kinetic-Energy-Conserving Strike Position}
+For user \texttt{strikePosition} $p_s \in [0,1]$, define $p_{\text{node}} = \max(0, 2p_s - 1)$ (Center Node, hollow clarinet focus) and $p_{\text{root}} = \max(0, 1 - 2p_s)$ (Root Bridge, sharp metallic bite). Both initial modal compliance and readout weights shift energy between fundamental ($1 - 0.28 p_{\text{root}} + 0.08 p_{\text{node}}$), even octave ($1 - 0.78 p_{\text{node}} + 0.35 p_{\text{root}}$), and upper odd/bell modes ($1 + 0.24 p_{\text{root}} + 0.12 p_{\text{node}}$), suppressing $2f$ at the center node while preserving overall headroom. Upper bell output is softly energy-compensated and pickup-headroom-saturated:
+\begin{equation}
+    G_{\text{bell}} = \frac{0.55 c + 1.55 c^2}{1 + 0.52\,c\,b_{\text{dec}}^2}(0.42 + 0.95 h)(1 - 0.30 L_c)\kappa_{\text{chime}}, \qquad
+    y_{\text{bell}} = 0.78\tanh\!\left(1.15\,G_{\text{bell}}\sum_{m=3}^{5} w_m v_m\right).
+\end{equation}
+
+% =============================================================================
+% SECTION 6: PICKUPS, SPECIAL BODIES, COIL SVF & TOUCH BLOOM
+% =============================================================================
+\section{Multi-Architecture Pickup Transducers, Warmth SVF \& Touch Bloom}
+
+Let $y$ and $v$ denote the summed core modal displacement and velocity (plus low-passed keybed thud and shared-harp rail displacement), $b = (1 - d_{\text{gap}})^2$ the pickup-gap bark factor, $D = (0.18 + 1.15b)\,\kappa_{\text{gap}}(0.35 + 0.65 B)$ the air-gap drive, $y_d = D y$, $v_d = D v$, and $y_{\text{bias}} = 0.65(1 - \sigma_{\text{sym}}) + U\Delta y_0$.
+
+\subsection{Six Physical Transducer Equations}
+\begin{enumerate}[leftmargin=1.4em]
+    \item \textbf{Alnico V Magnetic Coil \& Dyno FET Split-Flux:} With treble grade $g_{\text{tr}} = \clip{(k-60)/48}{0}{1}$, fundamental weight $w_1$, octave weight $w_2$, and shifted dipole flux $\Phi(y_d) = \bigl(1 + 0.42(y_d + y_{\text{bias}}(1 - 0.55g_{\text{tr}}))^2\bigr)^{-1}$:
+    \begin{equation}
+        e_{\text{mag}} = \frac{v_d\,\Phi(y_d)\,\bigl(w_1 - 0.95 w_2 y_d - 0.32 b y_d^2\bigr)}{0.22 + 0.72 D}(1 + 0.38 g_{\text{tr}}) + y_{\text{FM}},
+    \end{equation}
+    followed by $\tanh(0.85 e_{\text{mag}})$ (Alnico) or $\tanh(0.90 e_{\text{mag}}) + 0.12\tanh(1.5 v_d)$ (Dyno FET) plus $y_{\text{bell}}$.
+    \item \textbf{150V Electrostatic Comb:} Variable-aperture capacitive current
+    \begin{equation}
+        e_{\text{comb}} = \frac{v_d\bigl(1 + (0.35 + 0.48(1-\sigma_{\text{sym}})) y_d + 0.24 b y_d^2\bigr)}{0.22 + 0.70 D}, \qquad
+        y_{\text{out}} = 1.06\tanh(0.90 e_{\text{comb}}) + 0.40 y_{\text{bell}}.
+    \end{equation}
+    \item \textbf{140B Vacuum Triode Comb:} Adds dynamic grid-bias sag envelope $s_g[n]$ ($\tau_{\text{atk}} = 4.5\text{ ms}$, $\tau_{\text{rel}} = 85\text{ ms}$):
+    \begin{equation}
+        y_{\text{out}} = \frac{1.08}{1 + 0.38 s_g}\Bigl(\tanh\bigl(1.12(e_{\text{comb}} + 0.14 s_g)\bigr) - \tanh(0.1568 s_g)\Bigr) + 0.34 y_{\text{bell}}.
+    \end{equation}
+    \item \textbf{Optical Beam Shutter:} Zero-drag Gaussian shadow aperture ($+15\%$ sustain $k_{\text{decay}}$):
+    \begin{equation}
+        e_{\text{opt}} = \frac{v_d \exp\!\bigl(-0.36(y_d + y_b)^2\bigr)}{0.22 + 0.68 D}, \qquad
+        y_{\text{out}} = 1.18\tanh(0.78 e_{\text{opt}}) + 0.56 y_{\text{bell}} + y_{\text{FM}}.
+    \end{equation}
+    \item \textbf{Piezo Harp Bridge:} Bending-moment strain $e_{\text{pz}} = (0.42 y_d + 0.72 v_d)/(0.22 + 0.70 D)$ with $780\text{ Hz}$ woody contour subtraction $e_{\text{crisp}} = e_{\text{pz}} - 0.38\,\mathrm{LP}_{780}(e_{\text{pz}})$.
+    \item \textbf{Dual Flux Hybrid:} Blends $0.56\,\text{Alnico} + 0.50\,\text{150V Comb}$.
+\end{enumerate}
+
+\subsection{Special Model Couplings: Crystal FM-Flux \& Kalimba Gourd}
+\begin{itemize}[leftmargin=1.4em]
+    \item \textbf{Crystal FM-Flux Cross-Phase Modulation:} Using band guard $\Gamma_{\text{FM}} = \clip{(4200 - f_0)/2800}{0}{1}$ and modulation index $\beta_{\text{FM}} = (0.45 + 1.45c)(0.32 + 0.68B)\Gamma_{\text{FM}}$:
+    \begin{equation}
+        y_{\text{FM}} = \Gamma_{\text{FM}}(0.28 + 0.24c)\sin\!\Bigl(2.15 y_d + 2.55\beta_{\text{FM}}(0.60 u_2 + 1.25 u_3)\Bigr).
+    \end{equation}
+    \item \textbf{Kalimba Gourd \& Mbira Buzz Collar:} Couples a $310\text{ Hz}$ 1-pole wooden gourd cavity into $(y, v)$ plus a soft-rectified buzz collar $0.22 c\,\Gamma_{\text{buzz}}\tanh(\max(0, 1.6 y_{\text{bell}} - 0.06))$ into the bridge piezo.
+\end{itemize}
+
+\subsection{Key-Tracked TPT SVF Coil Warmth \& Hill-Equation Touch Bloom}
+Every pickup passes through a Topology-Preserving Transform (TPT) 2-pole low-pass SVF with key-tracked fundamental protection so treble notes ($C_6$--$C_8$) never vanish on dark presets:
+\begin{equation}
+    f_{\text{coil}} = \clip{\max\!\Bigl(f_0(1.90 + 1.85(1-L_c)),\; \bigl(6800 \cdot 0.068^{L_c} + 0.25 f_0\bigr)(0.55 + 1.15h^2)\beta_{\text{pick}}\Bigr)}{320}{\min(16500,\,0.44\fs)}.
+\end{equation}
+A stray-capacitance bypass adds $0.48 c \tanh(1.25\,\mathrm{LP}_{6800}(y_{\text{bell}}))$ around heavy inductance. Finally, soft-touch thin-to-full \textbf{Touch Bloom} evaluates a 4th-order Hill curve around pivot $v_p = 0.08 + 0.56\,\theta_{\text{bloom}} M(1 - 0.25 g_{\text{tr}})$:
+\begin{equation}
+    B_{\text{hill}} = 0.06 + 0.94\,\frac{(v_{\text{eff}}/v_p)^4}{1 + (v_{\text{eff}}/v_p)^4}, \qquad
+    y_{\text{DI}} = B\,y_{\text{pick}} + (1 - B)\bigl(0.72\,\mathrm{HP}_{380}(y_{\text{pick}}) + 0.16\,y_{\text{pick}}\bigr),
+\end{equation}
+followed by a $20\text{ Hz}$ DC blocker and register gain compensation $G_{\text{reg}}(\hat{k}) = 1 - 0.06\hat{k} + 0.10\sin(\pi\hat{k}) + 0.54\max(0, 2\hat{k}-1)^{1.22}$.
+
+% =============================================================================
+% SECTION 7: SHARED HARP & ACOUSTIC PIANO MICROPHONE
+% =============================================================================
+\section{Shared 88-Key Harp Frame \& Acoustic Piano Microphone}
+
+\subsection{Shared Harp \& Sustain-Pedal Push-Rod (\texttt{SharedHarpResonator.h})}
+Every key bottoming and hammer strike injects impact energy into two heavily damped unpitched modal banks:
+\begin{itemize}[leftmargin=1.4em]
+    \item \textbf{Pine Keybed \& Oak Rail (4 modes):} $f = \{58, 114, 198, 335\}\text{ Hz}$, $\tau = \{32, 22, 14, 9\}\text{ ms}$.
+    \item \textbf{Felt-Damped Harp Bracket (4 modes):} $f = \{86, 152, 268, 470\}\text{ Hz}$, $\tau = \{18, 13, 9, 6\}\text{ ms}$.
+\end{itemize}
+Instantaneous rail displacement $a_{\text{rail}}[n]$ feeds back into all active voices with spatial decay $\exp(-|k - k_{\text{struck}}|/16)$, propagates along a $4\text{ ms}$ stereo rail delay, and passes through a $420\text{ Hz}$ warm pickup low-pass into the DI bus. Sustain-pedal down/up events trigger a $280\text{--}1350\text{ Hz}$ band-limited felt damper-bar brush ($\tau = 18\text{ ms}$).
+
+\subsection{Mono / Stereo External Acoustic Piano Microphone (\texttt{FluxHarpEngine.h})}
+Each vibrating voice radiates faint unamplified dipole air sound through a cascaded 2nd-order $560\text{ Hz}$ high-pass and $5.2\text{ kHz}$ case low-pass:
+\begin{equation}
+    y_{\text{air},k} = 0.92\,G_{\text{vel}} G_{\text{reg}}\,\mathrm{LP}_{5200}\!\left(\mathrm{HP}_{560}^2\bigl(0.42 v + 0.45 v_2 + 1.15 y_{\text{bell}}\bigr) + 0.08 v\right).
+\end{equation}
+Combining $s_k = \alpha_{\text{mov}} y_{\text{mov},k} + \alpha_{\text{air}} y_{\text{air},k}$ across active voices:
+\begin{itemize}[leftmargin=1.4em]
+    \item \textbf{Mono Cardioid Center Mic:} $m_L = m_R = 0.78\sum_k (1 - 0.18\,\text{pan}_k^2) s_k + m_{\text{shared}}$.
+    \item \textbf{Stereo Spaced Harp Pair:} With normalized pan $\tilde{p}_k = \clip{1.65\,\text{pan}_k}{-1}{1}$, direct near-capsule gains $g_{L,R} = \max(0.08, 0.72 \mp 0.58\tilde{p}_k)$ sum with far-capsule crossfeed delayed by $\tau_{\text{ITD}} = 0.56\text{ ms}$ (Haas inter-aural time-of-flight) and shadowed by a $3.4\text{ kHz}$ low-pass.
+\end{itemize}
+Both modes add a $1.85\text{ ms}$ wooden-lid early reflection ($+0.22$), an $85\text{ Hz}$ condenser high-pass, and a $1.35\text{ kHz}$ \textbf{Lid / Air Tone} tilt ($T_{\text{mic}} \in [-1,1]$: low band $\times (1 - 0.45 T_{\text{mic}})$, high air band $\times (1 + 0.75 T_{\text{mic}})$) into a soft capsule ceiling $0.62\tanh(0.92 y)$. Equal-loudness console blending crossfades DI and Mic across $L_{\text{mic}} \in [0,1]$.
+
+% =============================================================================
+% SECTION 8: PREAMPS, TPT EQ, PHASER, TREMOLO, CHORUS, FDN & MASTER
+% =============================================================================
+\section{Analog Preamps, 3-Band EQ, Modulation \& Spatial FX (\texttt{FluxHarpEngine.h})}
+
+\subsection{Four Preamp \& Tape Circuits}
+With squared drive blend $d = D_{\text{pre}}^2$ and loudness-compensated makeup gains:
+\begin{enumerate}[leftmargin=1.4em]
+    \item \textbf{12AX7 Warm Tube:} Asymmetric triode saturation $\tanh\bigl((1 + 2.4d)x + 0.08d\bigr) - \tanh(0.08d)$, makeup $(1 + 0.55d)^{-1}$, $4.2\text{ kHz}$ smoothing LP.
+    \item \textbf{Studio JFET Clean:} Wideband $11.5\text{ kHz}$ buffer, $\tanh\bigl((1 + 1.55d)x + 0.14d\bigr) - \tanh(0.14d)$, makeup $(1 + 0.36d)^{-1}$.
+    \item \textbf{Suitcase $2\times 12''$ Speaker Amp:} Push-pull drive $(1.15 + 2.95d)$, $3.1\text{ kHz}$ paper-cone LP, and $68\text{ Hz}$ open-back cabinet HP.
+    \item \textbf{Vintage Ferric Tape \& Capstan Wow/Flutter:} Reads a $10\text{ ms}$ interpolated ring buffer at modulated delay $\tau_{\text{tape}}(t) = 2.8\text{ ms} + (0.25 + 0.75 D_{\text{pre}})\bigl(0.55\text{ ms}\sin(2\pi\cdot 0.64 t) + 0.12\text{ ms}\sin(2\pi\cdot 4.35 t)\bigr)$ (quadrature offset on R), followed by ferric saturation and $4.3\text{ kHz}$ tape-head LP.
+\end{enumerate}
+
+\subsection{3-Band TPT SVF Tone Stack}
+Three cascaded Cytomic/TPT state-variable filters provide click-free modulation and sample-rate invariance:
+\begin{itemize}[leftmargin=1.4em]
+    \item \textbf{Bass Low Shelf:} $f_c = 115\text{ Hz}$, $\pm 11.0\text{ dB}$, $k = \sqrt{2}$.
+    \item \textbf{Mid Bark Peaking Bell:} $f_c = 850\text{ Hz}$, $\pm 9.5\text{ dB}$, $Q = 0.90$.
+    \item \textbf{Bell Treble High Shelf:} $f_c = 1450\text{ Hz}$, $\pm 11.0\text{ dB}$, $k = \sqrt{2}$.
+\end{itemize}
+
+\subsection{70s 4-Stage TPT Optical All-Pass Phaser}
+A slow stereo LFO ($0.42\text{ Hz}$, $0.65\text{ rad}$ R-offset) sweeps four cascaded 1st-order TPT all-pass filters logarithmically across $f_{\text{ap}}(t) = 240 \cdot 8.8^{\ell(t)} \in [240, 2112]\text{ Hz}$. Each stage computes $g = \tan(\pi f_{\text{ap}}\dt)$, $\kappa = g/(1+g)$:
+\begin{equation}
+    v = \kappa(x - s), \qquad y_{\text{LP}} = v + s, \qquad s \leftarrow y_{\text{LP}} + v, \qquad y_{\text{AP}} = 2 y_{\text{LP}} - x,
+\end{equation}
+yielding $|H_{\text{AP}}(j\omega)| \equiv 1$ unconditionally with soft optical feedback $0.46\tanh(0.42 y_{\text{fb}})$.
+
+\subsection{Incandescent Optocoupler Tremolo, BBD Chorus, Hadamard FDN \& M/S Width}
+\begin{itemize}[leftmargin=1.4em]
+    \item \textbf{Incandescent Optocoupler Tremolo / Suitcase Auto-Pan:} Stereo phase offset $\Delta\phi = \pi\,\text{pan}_{\text{vib}}$ ($0 = $ mono tremolo, $1 = $ $180^\circ$ stereo auto-pan) filtered by an $8.5\text{ ms}$ thermal filament lag $\alpha_{\text{lamp}} = 1 - e^{-\dt/0.0085}$, modulating gain $(1 - 0.82 D_{\text{vib}}) + 1.05 D_{\text{vib}} L_{L,R}[n]$.
+    \item \textbf{Analog BBD Quadrature Stereo Chorus:} $0.58\text{ Hz}$ quadrature LFO modulates cross-pollinated L/R ring buffers at $6.8 \pm 1.9\text{ ms}$ through a $3.9\text{ kHz}$ BBD anti-aliasing low-pass.
+    \item \textbf{4-Line Hadamard Studio Room / Spring FDN:} Base delay lengths $\{613, 947, 1361, 1879\} \cdot (\fs / 44100)$ with orthogonal Householder/Hadamard feedback $f_i = \frac{1}{2}\sum_{j=0}^3 d_j - d_i$, feedback gain $0.65$, and $2.6\text{ kHz}$ air-absorption damping.
+    \item \textbf{Mid-Side Stereo Width \& Safety Limiter:} With $M = \frac{1}{2}(y_L+y_R)$, $S = \frac{1}{2}(y_L-y_R)$, width $w \in [0, 1.5]$, and master linear trim $G_{\text{trim}} = 10^{\text{trim}_{\text{dB}}/20}$:
+    \begin{equation}
+        y_{\text{out},L/R} = \mathcal{C}_{0.95}\!\Bigl(0.85\,G_{\text{trim}}(M \pm w S)\Bigr), \qquad
+        \mathcal{C}_{0.95}(x) = \begin{cases} x & |x| \le 0.95, \\ 0.95\tanh(x/0.95) & |x| > 0.95. \end{cases}
+    \end{equation}
+\end{itemize}
+
+% =============================================================================
+% SECTION 9: SAMPLE-RATE INVARIANCE & CALIBRATION VERIFICATION
+% =============================================================================
+\section{Sample-Rate Invariance \& Calibration Verification Summary}
+
+Every differential equation, modal rotator, Hunt--Crossley contact step ($\dt_{\text{sub}} \approx 2.55\,\mu\text{s}$), TPT filter ($g = \tan(\pi f_c \dt)$), E-Flux sustainer rate ($5.2\dt$), and delay line scales continuously with $\dt = 1/\fs$, while upper modal ceilings are capped identically at $16.5\text{ kHz}$ across sample rates. Automated verification harnesses (\texttt{calibrate\_fluxharp} and \texttt{test\_fluxharp\_96k}) confirm:
+\begin{itemize}[leftmargin=1.4em]
+    \item \textbf{Unity Trim Calibration:} All 36/36 factory presets pass loudness, headroom ($\text{Peak} \le -2.5\text{ dBFS}$), high-register $C_7/E_7$ audibility, and $pp \to mf$ touch-bloom audits at $0.0\text{ dB}$ master trim.
+    \item \textbf{Zero-Click Moving-Reed Retriggering:} Across all 12 resonator models swept over 20 oscillation phases, worst-case sample-to-sample step remains $\le 0.0175$ (threshold $< 0.085$).
+    \item \textbf{$44.1\text{ kHz}$ vs.\ $96.0\text{ kHz}$ Parity:} All 12 resonator models (with Phaser, Vintage Tape, and Mono/Stereo Acoustic Mic active) achieve $|\Delta\text{RMS}| \in [0.01,\, 0.09]\text{ dB}$ ($\le 0.20\text{ dB}$ standard) with zero \texttt{NaN}/\texttt{Inf}.
+    \item \textbf{Bit-Exact Seed Determinism:} Identical seeds produce $0.00000000$ maximum sample error across repeated renders.
+\end{itemize}
+
+\end{document}

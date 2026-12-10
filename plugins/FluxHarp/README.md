@@ -1,4 +1,4 @@
-# FluxHarp (v0.5.0)
+# FluxHarp (v0.5.1)
 
 **Moving-Reed, Harmonic Wire, FM-Flux & Bell Physical Synthesizer with Live Harmonic/Inharmonic Analyzer (VST3, AU, Standalone)**
 
@@ -6,14 +6,16 @@
 
 ## 📦 Direct 1-Click Downloads (GitHub Releases — No Login Required)
 
-* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.0/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
-* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.0/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.1/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
+* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.1/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 📄 **[Mathematical Reference (`FluxHarp_Mathematics.pdf`)](docs/FluxHarp_Mathematics.pdf)** *(9-page LaTeX/PDF derivation of every DSP component)*
 * ⚙️ **[View GitHub Actions CI Build Runs](https://github.com/kijjaz/audio-plugins/actions/workflows/fluxharp.yml)**
 
 ---
 
-## 🌟 What's New in v0.5.0
+## 🌟 What's New in v0.5.1
 
+* **Zero-Pop Live Parameter Automation & Click-Free Circuit Switching:** Audited all 35 parameters during sustained chords — added sample-rate-invariant per-sample smoothing across EQ, Warmth SVF ($g/k$ invariant), Preamp Drive, Phaser, Chorus, Tremolo, Room Reverb (with clean bypass flush), Acoustic Mic, Master Trim, and per-voice pickup controls, plus a 14 ms dual-circuit crossfade for Preamp switching and residual crossfades for Resonator/Pickup switches.
 * **Interactive `Harmonics • Overtones • Inharmonics` Visualizer:** Real-time & predictive center spectrum analyzer plotting `1f` Fundamental (Gold), `2f–5f` Nonlinear Pickup/Amp Integer Harmonics (Cyan), and Physical Resonator Upper Modes (Violet diamonds) against an integer harmonic grid (`1f..16f`) with `Bell Decay` $T_{60}$ ribbons, Warmth/EQ spectral filter overlay, and hover-linked partial highlighting whenever you hover over any control.
 * **Dedicated `Bell Decay` (`10 ms – 6.0 s`), `Inharmonicity`, and `Strike Position`:** Control upper overtone/bell ring time independently from `10 ms` dry woody knocks to `6.0 s` shimmering crystal/vibraphone tails; continuously morph partial ratios from pure integer harmonics (`1:2:3:4:5`) through cantilever physics to stretched gamelan bells; and slide hammer strike position from sharp Root bite to hollow Center-Node odd harmonics.
 * **12 Physical Resonator Models + 70s Optical Phaser + Vintage Tape & Wow (36 Presets):** Added `Electric Grand (CP Wire-Bar)`, `Crystal FM-Flux (DX Tine)`, `Kalimba Lamella (Gourd & Buzz)`, and `Magnetic Bow (E-Flux Infinite Sustainer)` alongside the 8 vintage tine/reed/celeste models, plus a 4-stage TPT `70s Optical Phaser`, `Vintage Tape & Capstan Wow` preamp circuit, and **36 factory presets** calibrated strictly at `0.0 dB` unity trim.

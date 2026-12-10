@@ -210,10 +210,12 @@ public:
         activeSubSteps_ = contactSubSteps_;
         activeSubDt_    = subDt_;
 
-        // Continuous parameter/envelope smoothers (zero click on moving-reed re-strike)
+        // Continuous parameter/envelope smoothers (zero click on moving-reed re-strike & live knob automation!)
         paramSlewCoeff_  = std::exp(-dt_ / 0.0032f);
+        knobSlewCoeff_   = std::exp(-dt_ / 0.0055f);
         damperSlewCoeff_ = std::exp(-dt_ / 0.0022f);
         stealFadeCoeff_  = std::exp(-dt_ / 0.0014f);
+        switchFadeCoeff_ = std::exp(-dt_ / 0.0045f);
         tubeSagAttack_   = std::exp(-dt_ / 0.0045f);
         tubeSagRelease_  = std::exp(-dt_ / 0.0850f);
 
@@ -287,6 +289,9 @@ public:
         stealTailR_ = 0.0f;
         lastOutL_ = 0.0f;
         lastOutR_ = 0.0f;
+        switchTail_ = 0.0f;
+        lastPickupOut_ = 0.0f;
+        smoothParamsInit_ = false;
 
         action_.reset();
     }
@@ -363,6 +368,22 @@ public:
         {
             smoothBloom_ = targetBloom_;
             smoothVelGain_ = computeVelocityGain(action_.getEffectiveHammerVel(), targetBloom_);
+            sPickupDist_  = params.pickupDistance;
+            sPickupSym_   = params.pickupSymmetry;
+            sCoilInd_     = params.coilInductance;
+            sChimeLevel_  = params.chimeLevel;
+            sStrikePos_   = params.strikePosition;
+            sCoilA1_      = coilA1_;
+            sCoilA2_      = coilA2_;
+            sCoilA3_      = coilA3_;
+            sCoilG_       = targetCoilG_;
+            sCoilK_       = targetCoilK_;
+            sWarmthLpCoeff_ = warmthLpCoeff_;
+            lastModel_    = params.model;
+            lastPickup_   = params.pickupModel;
+            smoothParamsInit_ = true;
+            switchTail_   = 0.0f;
+            lastPickupOut_ = 0.0f;
         }
     }
 
@@ -606,10 +627,45 @@ public:
         float targetMute = isMutedByDamper_ ? 1.0f : 0.0f;
         damperMuteBlend_ = damperSlewCoeff_ * damperMuteBlend_ + (1.0f - damperSlewCoeff_) * targetMute;
 
-        // Smooth bloom, velocity scale & per-strike pitch micro-drift transitions across re-strikes
+        // Smooth bloom, velocity scale, per-strike pitch micro-drift & live voice knobs (zero zipper/pop!)
         smoothBloom_            = paramSlewCoeff_ * smoothBloom_            + (1.0f - paramSlewCoeff_) * targetBloom_;
         smoothVelGain_          = paramSlewCoeff_ * smoothVelGain_          + (1.0f - paramSlewCoeff_) * targetVelGain_;
         smoothPitchJitterCents_ = paramSlewCoeff_ * smoothPitchJitterCents_ + (1.0f - paramSlewCoeff_) * targetPitchJitterCents_;
+
+        if (!smoothParamsInit_)
+        {
+            sPickupDist_ = params.pickupDistance;
+            sPickupSym_  = params.pickupSymmetry;
+            sCoilInd_    = params.coilInductance;
+            sChimeLevel_ = params.chimeLevel;
+            sStrikePos_  = params.strikePosition;
+            sCoilA1_     = coilA1_;
+            sCoilA2_     = coilA2_;
+            sCoilA3_     = coilA3_;
+            sCoilG_      = targetCoilG_;
+            sCoilK_      = targetCoilK_;
+            sWarmthLpCoeff_ = warmthLpCoeff_;
+            lastModel_   = params.model;
+            lastPickup_  = params.pickupModel;
+            smoothParamsInit_ = true;
+        }
+        else
+        {
+            sPickupDist_ += (1.0f - knobSlewCoeff_) * (params.pickupDistance - sPickupDist_);
+            sPickupSym_  += (1.0f - knobSlewCoeff_) * (params.pickupSymmetry - sPickupSym_);
+            sCoilInd_    += (1.0f - knobSlewCoeff_) * (params.coilInductance - sCoilInd_);
+            sChimeLevel_ += (1.0f - knobSlewCoeff_) * (params.chimeLevel     - sChimeLevel_);
+            sStrikePos_  += (1.0f - knobSlewCoeff_) * (params.strikePosition - sStrikePos_);
+            sWarmthLpCoeff_ += (1.0f - knobSlewCoeff_) * (warmthLpCoeff_ - sWarmthLpCoeff_);
+            if (std::abs(targetCoilG_ - sCoilG_) > 1e-5f || std::abs(targetCoilK_ - sCoilK_) > 1e-5f)
+            {
+                sCoilG_ += (1.0f - knobSlewCoeff_) * (targetCoilG_ - sCoilG_);
+                sCoilK_ += (1.0f - knobSlewCoeff_) * (targetCoilK_ - sCoilK_);
+                sCoilA1_ = 1.0f / (1.0f + sCoilG_ * (sCoilG_ + sCoilK_));
+                sCoilA2_ = sCoilG_ * sCoilA1_;
+                sCoilA3_ = sCoilG_ * sCoilA2_;
+            }
+        }
 
         // Decay tangential clav pitch chirp smoothly if active
         if (std::abs(pitchChirpCents_) > 0.02f)
@@ -651,11 +707,11 @@ public:
         float liveHardness = std::max(0.02f, std::min(1.0f, params.hammerHardness * profile_.hammerDurometer * strikeHardnessJitter_));
         float seededReedChime = (1.0f + params.unevenness * (profile_.reedChimeVar - 1.0f)) * strikeChimeJitter_;
         // Energy-compensated bell chime gain: strong audible 0->100% authority without peak explosion on multi-second Bell Decay!
-        float bellEnergyComp = 1.0f / (1.0f + 0.52f * params.chimeLevel * params.bellDecay * params.bellDecay);
-        float chimeKnobScale = (0.55f * params.chimeLevel + 1.55f * (params.chimeLevel * params.chimeLevel))
+        float bellEnergyComp = 1.0f / (1.0f + 0.52f * sChimeLevel_ * params.bellDecay * params.bellDecay);
+        float chimeKnobScale = (0.55f * sChimeLevel_ + 1.55f * (sChimeLevel_ * sChimeLevel_))
                              * seededReedChime * bellEnergyComp;
         float liveChimeGain = (0.42f + 0.95f * liveHardness)
-                            * (1.0f - 0.30f * params.coilInductance)
+                            * (1.0f - 0.30f * sCoilInd_)
                             * chimeKnobScale;
 
         if (resonatorAwake_)
@@ -722,8 +778,8 @@ public:
             }
 
             // Strike Position harmonic nodal shaping (0.0 = Root Bridge Bite, 0.5 = Classic, 1.0 = Center Node Hollow)
-            float strikeNodeHollow = std::max(0.0f, (params.strikePosition - 0.5f) * 2.0f);
-            float strikeRootBite   = std::max(0.0f, (0.5f - params.strikePosition) * 2.0f);
+            float strikeNodeHollow = std::max(0.0f, (sStrikePos_ - 0.5f) * 2.0f);
+            float strikeRootBite   = std::max(0.0f, (0.5f - sStrikePos_) * 2.0f);
             float strikeFundScale  = 1.0f + 0.08f * strikeNodeHollow - 0.28f * strikeRootBite;
             float strikeEvenScale  = std::max(0.12f, 1.0f - 0.78f * strikeNodeHollow + 0.35f * strikeRootBite);
             float strikeUpperScale = 1.0f + 0.24f * strikeRootBite + 0.12f * strikeNodeHollow;
@@ -782,12 +838,12 @@ public:
             coreVelY  += thudIntoPickup * 0.65f;
 
             // 4. Multi-Architecture Physical Pickup Transducer Engine (incorporating seeded per-reed bark variance!)
-            float barkAmount = (1.0f - params.pickupDistance) * (1.0f - params.pickupDistance);
+            float barkAmount = (1.0f - sPickupDist_) * (1.0f - sPickupDist_);
             float seededReedBark = 1.0f + params.unevenness * (profile_.reedBarkVar - 1.0f);
             float perKeyGapVar = (1.0f - params.unevenness * profile_.pickupGapDelta * 0.6f) * seededReedBark;
             float drive = (0.18f + 1.15f * barkAmount) * perKeyGapVar * (0.35f + 0.65f * smoothBloom_);
 
-            float asymBias = (1.0f - params.pickupSymmetry) * 0.65f
+            float asymBias = (1.0f - sPickupSym_) * 0.65f
                            + params.unevenness * profile_.pickupOffsetDelta;
 
             float yDriven = coreDispY * drive;
@@ -943,6 +999,20 @@ public:
             dcBlockX1_ = pickupOut;
             dcBlockY1_ = dcOut;
             pickupOut  = dcOut;
+
+            // Zero-discontinuity crossfade if Resonator Model or Pickup Sensor is switched while note is ringing!
+            if (params.model != lastModel_ || params.pickupModel != lastPickup_)
+            {
+                switchTail_ += (lastPickupOut_ - pickupOut);
+                lastModel_  = params.model;
+                lastPickup_ = params.pickupModel;
+            }
+            if (std::abs(switchTail_) > 1e-6f)
+            {
+                pickupOut   += switchTail_;
+                switchTail_ *= switchFadeCoeff_;
+            }
+            lastPickupOut_ = pickupOut;
 
             // 6. Faint Unamplified Acoustic Sound Radiated Directly into Room Air (for Acoustic Microphone!)
             // Small metal tines/reeds act as acoustic dipoles in air (2nd-order HPF > 560 Hz + upper chime + warm lid air)
@@ -1338,6 +1408,8 @@ private:
         float fClamped = std::max(180.0f, std::min(static_cast<float>(sampleRate_ * 0.44), cutoffHz));
         float g = std::tan(3.14159265358979323846f * fClamped * dt_);
         float k = 1.0f / std::max(0.5f, Q);
+        targetCoilG_ = g;
+        targetCoilK_ = k;
         coilA1_ = 1.0f / (1.0f + g * (g + k));
         coilA2_ = g * coilA1_;
         coilA3_ = g * coilA2_;
@@ -1346,12 +1418,12 @@ private:
     float processCoilAndWarmthFilter(float v0)
     {
         float v3 = v0 - coilIc2eq_;
-        float v1 = coilA1_ * coilIc1eq_ + coilA2_ * v3;
-        float v2 = coilIc2eq_ + coilA2_ * coilIc1eq_ + coilA3_ * v3;
+        float v1 = sCoilA1_ * coilIc1eq_ + sCoilA2_ * v3;
+        float v2 = coilIc2eq_ + sCoilA2_ * coilIc1eq_ + sCoilA3_ * v3;
         coilIc1eq_ = 2.0f * v1 - coilIc1eq_;
         coilIc2eq_ = 2.0f * v2 - coilIc2eq_;
 
-        warmthLpState_ = (1.0f - warmthLpCoeff_) * v2 + warmthLpCoeff_ * warmthLpState_;
+        warmthLpState_ = (1.0f - sWarmthLpCoeff_) * v2 + sWarmthLpCoeff_ * warmthLpState_;
         return warmthLpState_;
     }
 
@@ -1407,10 +1479,20 @@ private:
     float registerGainComp_ = 1.0f;
 
     float paramSlewCoeff_  = 0.99f;
+    float knobSlewCoeff_   = 0.995f;
     float damperSlewCoeff_ = 0.99f;
     float stealFadeCoeff_  = 0.98f;
+    float switchFadeCoeff_ = 0.995f;
     float stealTailL_ = 0.0f, stealTailR_ = 0.0f;
     float lastOutL_ = 0.0f, lastOutR_ = 0.0f;
+    float switchTail_ = 0.0f;
+    float lastPickupOut_ = 0.0f;
+    bool  smoothParamsInit_ = false;
+    float sPickupDist_ = 0.55f, sPickupSym_ = 0.35f, sCoilInd_ = 0.62f, sChimeLevel_ = 0.50f, sStrikePos_ = 0.50f;
+    float targetCoilG_ = 0.2f, targetCoilK_ = 1.2f, sCoilG_ = 0.2f, sCoilK_ = 1.2f, sWarmthLpCoeff_ = 0.5f;
+    float sCoilA1_ = 0.0f, sCoilA2_ = 0.0f, sCoilA3_ = 0.0f;
+    TransducerModel lastModel_ = TransducerModel::IronFork;
+    PickupModel     lastPickup_ = PickupModel::AutoMatched;
 
     float pan_ = 0.0f;
     float panGainL_ = 0.7071f;

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(FluxHarp VERSION 0.5.0 LANGUAGES CXX C)
+project(FluxHarp VERSION 0.5.1 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,7 +25,7 @@ FetchContent_MakeAvailable(JUCE)
 # --- Plugin Definition ---
 juce_add_plugin(FluxHarp
     COMPANY_NAME "Kijjaz"
-    VERSION "0.5.0"
+    VERSION "0.5.1"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
@@ -114,4 +114,8 @@ target_compile_definitions(calibrate_fluxharp PRIVATE _USE_MATH_DEFINES)
 add_executable(test_fluxharp_96k tools/TestSineSweep96k.cpp)
 target_include_directories(test_fluxharp_96k PRIVATE Source)
 target_compile_definitions(test_fluxharp_96k PRIVATE _USE_MATH_DEFINES)
+
+add_executable(test_fluxharp_zipper tools/TestParamZipper.cpp)
+target_include_directories(test_fluxharp_zipper PRIVATE Source)
+target_compile_definitions(test_fluxharp_zipper PRIVATE _USE_MATH_DEFINES)
 

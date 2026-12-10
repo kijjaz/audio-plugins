@@ -533,7 +533,7 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
 
     g.setColour(juce::Colour(0xFF7AE582));
     g.setFont(juce::Font(11.0f, juce::Font::bold));
-    g.drawText("v0.5", 142, 11, 48, 20, juce::Justification::centredLeft);
+    g.drawText("v0.5.1", 142, 11, 54, 20, juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(0xFFBBA78C));
     g.setFont(juce::Font(10.5f, juce::Font::plain));

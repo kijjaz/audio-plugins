@@ -75,7 +75,11 @@ public:
         tapeBufR_.assign(static_cast<size_t>(tapeBufLen_), 0.0f);
         tapeWriteIdx_ = 0;
 
-        updateToneFilters();
+        // Sample-rate-invariant per-sample parameter smoothers (~6.5 ms slew, ~5.0 ms mode crossfade)
+        paramSmoothCoeff_ = std::exp(-dt_ / 0.0065f);
+        modeFadeCoeff_    = std::exp(-dt_ / 0.0050f);
+
+        updateToneFilters(bassBoost_, midEq_, bellTreble_);
         reset();
     }
 
@@ -139,6 +143,11 @@ public:
         micHpX1L_ = micHpY1L_ = micHpX1R_ = micHpY1R_ = 0.0f;
         micTiltLpL_ = micTiltLpR_ = 0.0f;
         cabHpX1L_ = cabHpY1L_ = cabHpX1R_ = cabHpY1R_ = 0.0f;
+        for (int m = 0; m < 4; ++m)
+            preampStateL_[m] = preampStateR_[m] = 0.0f;
+        prevPreampModel_ = preampModel_;
+        preampXfade_ = 1.0f;
+        snapSmoothersOnNextBlock_ = true;
 
         for (auto& a : keyActivity_)
             a = 0.0f;
@@ -217,18 +226,9 @@ public:
 
     void setToneControls(float bassBoostNorm, float bellTrebleNorm, float midEqNorm = 0.0f)
     {
-        float clampedBass = std::max(-1.0f, std::min(1.0f, bassBoostNorm));
-        float clampedMid  = std::max(-1.0f, std::min(1.0f, midEqNorm));
-        float clampedBell = std::max(-1.0f, std::min(1.0f, bellTrebleNorm));
-        if (std::abs(clampedBass - bassBoost_) > 0.001f
-         || std::abs(clampedMid  - midEq_)     > 0.001f
-         || std::abs(clampedBell - bellTreble_) > 0.001f)
-        {
-            bassBoost_  = clampedBass;
-            midEq_      = clampedMid;
-            bellTreble_ = clampedBell;
-            updateToneFilters();
-        }
+        bassBoost_  = std::max(-1.0f, std::min(1.0f, bassBoostNorm));
+        midEq_      = std::max(-1.0f, std::min(1.0f, midEqNorm));
+        bellTreble_ = std::max(-1.0f, std::min(1.0f, bellTrebleNorm));
     }
 
     void setVibrato(float rateHz, float depth01, float stereoSpread01)
@@ -342,35 +342,85 @@ public:
         for (auto& k : keyActivity_)
             k *= keyDecay;
 
+        // Snap smoothers on the very first block after reset() so preset loads & offline renders start exact
+        if (snapSmoothersOnNextBlock_)
+        {
+            sMicLevel_      = micLevel_;
+            sMicMovements_  = micMovements_;
+            sMicAir_        = micAir_;
+            sMicTone_       = micTone_;
+            sPreampDrive_   = preampDrive_;
+            sPhaserMix_     = phaserMix_;
+            sBassBoost_     = bassBoost_;
+            sMidEq_         = midEq_;
+            sBellTreble_    = bellTreble_;
+            sVibRateHz_     = vibRateHz_;
+            sVibDepth_      = vibDepth_;
+            sVibStereo_     = vibStereo_;
+            sChorusMix_     = chorusMix_;
+            sRoomMix_       = roomMix_;
+            sStereoWidth_   = stereoWidth_;
+            sMasterTrim_    = masterTrimLinear_;
+            activePreampModel_ = preampModel_;
+            prevPreampModel_   = preampModel_;
+            preampXfade_ = 1.0f;
+            updateToneFilters(sBassBoost_, sMidEq_, sBellTreble_);
+            snapSmoothersOnNextBlock_ = false;
+        }
+
         // Incandescent optocoupler filament thermal time constant (~8.5 ms lag)
         float lampAlpha = 1.0f - std::exp(-dt_ / 0.0085f);
-
-        const float micMovScale = micMovements_ * 0.96f;
-        const float micAirScale = micAir_ * 1.32f;
-        const bool  micActive   = (micLevel_ > 0.0005f);
-
-        // Equal-loudness DI / Acoustic Mic console blend:
-        // 0% -> Pure DI; 35-55% -> Studio DI + Close Mic; 85-100% -> Intimate Unplugged Acoustic Electric Piano!
-        float diConsoleGain = 1.0f;
-        float micConsoleGain = 0.0f;
-        if (micActive)
-        {
-            if (micLevel_ <= 0.55f)
-            {
-                float t = micLevel_ / 0.55f;
-                diConsoleGain  = 1.0f - 0.12f * t;
-                micConsoleGain = 0.78f * t;
-            }
-            else
-            {
-                float t = (micLevel_ - 0.55f) / 0.45f;
-                diConsoleGain  = 0.88f - 0.64f * t;
-                micConsoleGain = 0.78f + 0.44f * t;
-            }
-        }
+        const float oneMinusSmooth = 1.0f - paramSmoothCoeff_;
 
         for (int i = 0; i < numSamples; ++i)
         {
+            // Advance per-sample parameter smoothers (zero clicks, zero zipper noise on live drags & automation!)
+            sMicLevel_     += oneMinusSmooth * (micLevel_         - sMicLevel_);
+            sMicMovements_ += oneMinusSmooth * (micMovements_     - sMicMovements_);
+            sMicAir_       += oneMinusSmooth * (micAir_           - sMicAir_);
+            sMicTone_      += oneMinusSmooth * (micTone_          - sMicTone_);
+            sPreampDrive_  += oneMinusSmooth * (preampDrive_      - sPreampDrive_);
+            sPhaserMix_    += oneMinusSmooth * (phaserMix_        - sPhaserMix_);
+            sVibRateHz_    += oneMinusSmooth * (vibRateHz_        - sVibRateHz_);
+            sVibDepth_     += oneMinusSmooth * (vibDepth_         - sVibDepth_);
+            sVibStereo_    += oneMinusSmooth * (vibStereo_        - sVibStereo_);
+            sChorusMix_    += oneMinusSmooth * (chorusMix_        - sChorusMix_);
+            sRoomMix_      += oneMinusSmooth * (roomMix_          - sRoomMix_);
+            sStereoWidth_  += oneMinusSmooth * (stereoWidth_      - sStereoWidth_);
+            sMasterTrim_   += oneMinusSmooth * (masterTrimLinear_ - sMasterTrim_);
+
+            if (std::abs(bassBoost_ - sBassBoost_) > 1e-4f
+             || std::abs(midEq_ - sMidEq_) > 1e-4f
+             || std::abs(bellTreble_ - sBellTreble_) > 1e-4f)
+            {
+                sBassBoost_  += oneMinusSmooth * (bassBoost_  - sBassBoost_);
+                sMidEq_      += oneMinusSmooth * (midEq_      - sMidEq_);
+                sBellTreble_ += oneMinusSmooth * (bellTreble_ - sBellTreble_);
+                updateToneFilters(sBassBoost_, sMidEq_, sBellTreble_);
+            }
+
+            const float micMovScale = sMicMovements_ * 0.96f;
+            const float micAirScale = sMicAir_ * 1.32f;
+            const bool  micActive   = (sMicLevel_ > 0.0002f);
+
+            float diConsoleGain = 1.0f;
+            float micConsoleGain = 0.0f;
+            if (micActive)
+            {
+                if (sMicLevel_ <= 0.55f)
+                {
+                    float t = sMicLevel_ / 0.55f;
+                    diConsoleGain  = 1.0f - 0.12f * t;
+                    micConsoleGain = 0.78f * t;
+                }
+                else
+                {
+                    float t = (sMicLevel_ - 0.55f) / 0.45f;
+                    diConsoleGain  = 0.88f - 0.64f * t;
+                    micConsoleGain = 0.78f + 0.44f * t;
+                }
+            }
+
             float sumDiL = 0.0f;
             float sumDiR = 0.0f;
 
@@ -493,84 +543,98 @@ public:
 
             float preL = cleanL;
             float preR = cleanR;
-            float satBlend = preampDrive_ * preampDrive_;
+            float satBlend = sPreampDrive_ * sPreampDrive_;
 
             // Keep vintage tape ring buffer hot for click-free circuit switching
             tapeBufL_[static_cast<size_t>(tapeWriteIdx_)] = cleanL;
             tapeBufR_[static_cast<size_t>(tapeWriteIdx_)] = cleanR;
 
-            if (preampModel_ == 1)
-            {
-                // 1: Studio JFET Clean Buffer (High headroom, wide 11.5 kHz transient clarity, subtle 2nd-harmonic sheen)
-                float driveMult = 1.0f + 1.55f * satBlend;
-                float makeup = 1.0f / (1.0f + 0.36f * satBlend);
-                float bias = 0.14f * satBlend;
-                float dL = std::tanh(cleanL * driveMult + bias) - std::tanh(bias);
-                float dR = std::tanh(cleanR * driveMult + bias) - std::tanh(bias);
-                preampSmoothL_ = (1.0f - fetSmoothCoeff_) * dL + fetSmoothCoeff_ * preampSmoothL_;
-                preampSmoothR_ = (1.0f - fetSmoothCoeff_) * dR + fetSmoothCoeff_ * preampSmoothR_;
-                preL = ((1.0f - satBlend) * cleanL + satBlend * preampSmoothL_ * makeup) * 1.03f;
-                preR = ((1.0f - satBlend) * cleanR + satBlend * preampSmoothR_ * makeup) * 1.03f;
-            }
-            else if (preampModel_ == 2)
-            {
-                // 2: Suitcase Twin-12" Speaker Amp (Push-pull compression + 68 Hz cabinet punch + 3.1 kHz paper-cone contour)
-                float driveMult = 1.15f + 2.95f * satBlend;
-                float makeup = 1.0f / (1.06f + 0.62f * satBlend);
-                float dL = std::tanh(cleanL * driveMult + 0.05f * satBlend) - std::tanh(0.05f * satBlend);
-                float dR = std::tanh(cleanR * driveMult + 0.05f * satBlend) - std::tanh(0.05f * satBlend);
-                preampSmoothL_ = (1.0f - suitcaseConeLpCoeff_) * dL + suitcaseConeLpCoeff_ * preampSmoothL_;
-                preampSmoothR_ = (1.0f - suitcaseConeLpCoeff_) * dR + suitcaseConeLpCoeff_ * preampSmoothR_;
+            // Advance tape LFO continuously so switching to Tape never jumps phase
+            tapeWowPhase_     += 2.0f * 3.14159265358979323846f * 0.64f * dt_;
+            tapeFlutterPhase_ += 2.0f * 3.14159265358979323846f * 4.35f * dt_;
+            if (tapeWowPhase_ >= 6.283185307179586f)     tapeWowPhase_ -= 6.283185307179586f;
+            if (tapeFlutterPhase_ >= 6.283185307179586f) tapeFlutterPhase_ -= 6.283185307179586f;
 
-                float cabL = preampSmoothL_ - cabHpX1L_ + suitcaseCabHpCoeff_ * cabHpY1L_;
-                cabHpX1L_ = preampSmoothL_;
-                cabHpY1L_ = cabL;
-                float cabR = preampSmoothR_ - cabHpX1R_ + suitcaseCabHpCoeff_ * cabHpY1R_;
-                cabHpX1R_ = preampSmoothR_;
-                cabHpY1R_ = cabR;
+            auto evalPreampCircuit = [&](int model, float& outPL, float& outPR) {
+                if (model == 1)
+                {
+                    float driveMult = 1.0f + 1.55f * satBlend;
+                    float makeup = 1.0f / (1.0f + 0.36f * satBlend);
+                    float bias = 0.14f * satBlend;
+                    float dL = std::tanh(cleanL * driveMult + bias) - std::tanh(bias);
+                    float dR = std::tanh(cleanR * driveMult + bias) - std::tanh(bias);
+                    preampStateL_[1] = (1.0f - fetSmoothCoeff_) * dL + fetSmoothCoeff_ * preampStateL_[1];
+                    preampStateR_[1] = (1.0f - fetSmoothCoeff_) * dR + fetSmoothCoeff_ * preampStateR_[1];
+                    outPL = ((1.0f - satBlend) * cleanL + satBlend * preampStateL_[1] * makeup) * 1.03f;
+                    outPR = ((1.0f - satBlend) * cleanR + satBlend * preampStateR_[1] * makeup) * 1.03f;
+                }
+                else if (model == 2)
+                {
+                    float driveMult = 1.15f + 2.95f * satBlend;
+                    float makeup = 1.0f / (1.06f + 0.62f * satBlend);
+                    float dL = std::tanh(cleanL * driveMult + 0.05f * satBlend) - std::tanh(0.05f * satBlend);
+                    float dR = std::tanh(cleanR * driveMult + 0.05f * satBlend) - std::tanh(0.05f * satBlend);
+                    preampStateL_[2] = (1.0f - suitcaseConeLpCoeff_) * dL + suitcaseConeLpCoeff_ * preampStateL_[2];
+                    preampStateR_[2] = (1.0f - suitcaseConeLpCoeff_) * dR + suitcaseConeLpCoeff_ * preampStateR_[2];
+                    float cabL = preampStateL_[2] - cabHpX1L_ + suitcaseCabHpCoeff_ * cabHpY1L_;
+                    cabHpX1L_ = preampStateL_[2];
+                    cabHpY1L_ = cabL;
+                    float cabR = preampStateR_[2] - cabHpX1R_ + suitcaseCabHpCoeff_ * cabHpY1R_;
+                    cabHpX1R_ = preampStateR_[2];
+                    cabHpY1R_ = cabR;
+                    outPL = cabL * makeup * 1.08f;
+                    outPR = cabR * makeup * 1.08f;
+                }
+                else if (model == 3)
+                {
+                    float driftAmt = 0.25f + 0.75f * sPreampDrive_;
+                    float modSecL = 0.0028f + (0.00055f * std::sin(tapeWowPhase_) + 0.00012f * std::sin(tapeFlutterPhase_)) * driftAmt;
+                    float modSecR = 0.0028f + (0.00055f * std::sin(tapeWowPhase_ + 0.45f) + 0.00012f * std::cos(tapeFlutterPhase_)) * driftAmt;
+                    float tInL = readRingInterp(tapeBufL_, tapeWriteIdx_, tapeBufLen_, modSecL * static_cast<float>(sampleRate_));
+                    float tInR = readRingInterp(tapeBufR_, tapeWriteIdx_, tapeBufLen_, modSecR * static_cast<float>(sampleRate_));
+                    float driveMult = 1.12f + 2.55f * satBlend;
+                    float makeup = 1.0f / (1.02f + 0.56f * satBlend);
+                    float dL = std::tanh(tInL * driveMult + 0.04f * satBlend) - std::tanh(0.04f * satBlend);
+                    float dR = std::tanh(tInR * driveMult + 0.04f * satBlend) - std::tanh(0.04f * satBlend);
+                    preampStateL_[3] = (1.0f - tapeHeadLpCoeff_) * dL + tapeHeadLpCoeff_ * preampStateL_[3];
+                    preampStateR_[3] = (1.0f - tapeHeadLpCoeff_) * dR + tapeHeadLpCoeff_ * preampStateR_[3];
+                    outPL = preampStateL_[3] * makeup * 1.04f;
+                    outPR = preampStateR_[3] * makeup * 1.04f;
+                }
+                else
+                {
+                    float driveMult = 1.0f + 2.4f * satBlend;
+                    float makeup = 1.0f / (1.0f + 0.55f * satBlend);
+                    float drivenL = std::tanh(cleanL * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
+                    float drivenR = std::tanh(cleanR * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
+                    preampStateL_[0] = (1.0f - preampSmoothCoeff_) * drivenL + preampSmoothCoeff_ * preampStateL_[0];
+                    preampStateR_[0] = (1.0f - preampSmoothCoeff_) * drivenR + preampSmoothCoeff_ * preampStateR_[0];
+                    outPL = (1.0f - satBlend) * cleanL + satBlend * preampStateL_[0] * makeup;
+                    outPR = (1.0f - satBlend) * cleanR + satBlend * preampStateR_[0] * makeup;
+                }
+            };
 
-                preL = cabL * makeup * 1.08f;
-                preR = cabR * makeup * 1.08f;
-            }
-            else if (preampModel_ == 3)
+            if (preampModel_ != activePreampModel_)
             {
-                // 3: Vintage Ferric Tape Preamp & Capstan Wow/Flutter (Warm 4.3 kHz head contour + organic pitch drift)
-                tapeWowPhase_     += 2.0f * 3.14159265358979323846f * 0.64f * dt_;
-                tapeFlutterPhase_ += 2.0f * 3.14159265358979323846f * 4.35f * dt_;
-                if (tapeWowPhase_ >= 6.283185307179586f)     tapeWowPhase_ -= 6.283185307179586f;
-                if (tapeFlutterPhase_ >= 6.283185307179586f) tapeFlutterPhase_ -= 6.283185307179586f;
-
-                float driftAmt = 0.25f + 0.75f * preampDrive_;
-                float modSecL = 0.0028f + (0.00055f * std::sin(tapeWowPhase_) + 0.00012f * std::sin(tapeFlutterPhase_)) * driftAmt;
-                float modSecR = 0.0028f + (0.00055f * std::sin(tapeWowPhase_ + 0.45f) + 0.00012f * std::cos(tapeFlutterPhase_)) * driftAmt;
-                float tInL = readRingInterp(tapeBufL_, tapeWriteIdx_, tapeBufLen_, modSecL * static_cast<float>(sampleRate_));
-                float tInR = readRingInterp(tapeBufR_, tapeWriteIdx_, tapeBufLen_, modSecR * static_cast<float>(sampleRate_));
-
-                float driveMult = 1.12f + 2.55f * satBlend;
-                float makeup = 1.0f / (1.02f + 0.56f * satBlend);
-                float dL = std::tanh(tInL * driveMult + 0.04f * satBlend) - std::tanh(0.04f * satBlend);
-                float dR = std::tanh(tInR * driveMult + 0.04f * satBlend) - std::tanh(0.04f * satBlend);
-                preampSmoothL_ = (1.0f - tapeHeadLpCoeff_) * dL + tapeHeadLpCoeff_ * preampSmoothL_;
-                preampSmoothR_ = (1.0f - tapeHeadLpCoeff_) * dR + tapeHeadLpCoeff_ * preampSmoothR_;
-                preL = preampSmoothL_ * makeup * 1.04f;
-                preR = preampSmoothR_ * makeup * 1.04f;
+                prevPreampModel_   = activePreampModel_;
+                activePreampModel_ = preampModel_;
+                preampXfade_       = 0.0f;
             }
-            else
+
+            evalPreampCircuit(activePreampModel_, preL, preR);
+            if (preampXfade_ < 0.999f)
             {
-                // 0: Warm 12AX7 Triode Preamp (Classic asymmetric tube warmth)
-                float driveMult = 1.0f + 2.4f * satBlend;
-                float makeup = 1.0f / (1.0f + 0.55f * satBlend);
-                float drivenL = std::tanh(cleanL * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
-                float drivenR = std::tanh(cleanR * driveMult + 0.08f * satBlend) - std::tanh(0.08f * satBlend);
-                preampSmoothL_ = (1.0f - preampSmoothCoeff_) * drivenL + preampSmoothCoeff_ * preampSmoothL_;
-                preampSmoothR_ = (1.0f - preampSmoothCoeff_) * drivenR + preampSmoothCoeff_ * preampSmoothR_;
-                preL = (1.0f - satBlend) * cleanL + satBlend * preampSmoothL_ * makeup;
-                preR = (1.0f - satBlend) * cleanR + satBlend * preampSmoothR_ * makeup;
+                float oldL = 0.0f, oldR = 0.0f;
+                evalPreampCircuit(prevPreampModel_, oldL, oldR);
+                preampXfade_ = std::min(1.0f, preampXfade_ + dt_ / 0.014f); // 14 ms true dual-circuit crossfade!
+                preL = oldL * (1.0f - preampXfade_) + preL * preampXfade_;
+                preR = oldR * (1.0f - preampXfade_) + preR * preampXfade_;
             }
+
             if (++tapeWriteIdx_ >= tapeBufLen_)
                 tapeWriteIdx_ = 0;
 
-            // 3-Band Tone Stack (Bass 115 Hz + Mid Bite 850 Hz + Bell Air 2.8 kHz)
+            // 3-Band Tone Stack (Bass 115 Hz + Mid Bite 850 Hz + Bell Air 1.45 kHz)
             float eqL = processLowShelf(preL, lowShelfIc1L_, lowShelfIc2L_);
             float eqR = processLowShelf(preR, lowShelfIc1R_, lowShelfIc2R_);
             eqL = processMidPeak(eqL, midPeakIc1L_, midPeakIc2L_);
@@ -578,8 +642,8 @@ public:
             eqL = processHighShelf(eqL, highShelfIc1L_, highShelfIc2L_);
             eqR = processHighShelf(eqR, highShelfIc1R_, highShelfIc2R_);
 
-            // 70s 4-Stage Optical All-Pass Phaser (Sample-rate-invariant TPT stages)
-            if (phaserMix_ > 0.001f)
+            // 70s 4-Stage Optical All-Pass Phaser (Sample-rate-invariant TPT stages + smooth mix)
+            if (sPhaserMix_ > 0.0002f)
             {
                 phaserPhase_ += 2.0f * 3.14159265358979323846f * 0.42f * dt_;
                 if (phaserPhase_ >= 6.283185307179586f)
@@ -612,34 +676,45 @@ public:
                 phaserFbL_ = xL;
                 phaserFbR_ = xR;
 
-                eqL = eqL * (1.0f - 0.36f * phaserMix_) + xL * (0.58f * phaserMix_);
-                eqR = eqR * (1.0f - 0.36f * phaserMix_) + xR * (0.58f * phaserMix_);
+                eqL = eqL * (1.0f - 0.36f * sPhaserMix_) + xL * (0.58f * sPhaserMix_);
+                eqR = eqR * (1.0f - 0.36f * sPhaserMix_) + xR * (0.58f * sPhaserMix_);
+            }
+            else if (std::abs(phaserFbL_) > 1e-6f || std::abs(phaserFbR_) > 1e-6f)
+            {
+                phaserFbL_ = phaserFbR_ = 0.0f;
+                for (int s = 0; s < 4; ++s)
+                    phaserStateL_[s] = phaserStateR_[s] = 0.0f;
             }
 
-            // Incandescent Optocoupler Stereo Panning Vibrato / Vari-Tremolo
-            if (vibDepth_ > 0.001f)
+            // Incandescent Optocoupler Stereo Panning Vibrato / Vari-Tremolo (smooth depth & zero-click engage!)
+            if (sVibDepth_ > 0.0002f)
             {
-                lfoPhase_ += 2.0f * 3.14159265358979323846f * vibRateHz_ * dt_;
+                lfoPhase_ += 2.0f * 3.14159265358979323846f * sVibRateHz_ * dt_;
                 if (lfoPhase_ >= 6.283185307179586f)
                     lfoPhase_ -= 6.283185307179586f;
 
-                float phaseOffset = vibStereo_ * 3.14159265358979323846f;
+                float phaseOffset = sVibStereo_ * 3.14159265358979323846f;
                 float rawL = 0.5f + 0.5f * std::sin(lfoPhase_);
                 float rawR = 0.5f + 0.5f * std::sin(lfoPhase_ + phaseOffset);
 
                 lampStateL_ += lampAlpha * (rawL - lampStateL_);
                 lampStateR_ += lampAlpha * (rawR - lampStateR_);
 
-                float modGainL = (1.0f - 0.82f * vibDepth_) + (1.05f * vibDepth_) * lampStateL_;
-                float modGainR = (1.0f - 0.82f * vibDepth_) + (1.05f * vibDepth_) * lampStateR_;
+                float modGainL = (1.0f - 0.82f * sVibDepth_) + (1.05f * sVibDepth_) * lampStateL_;
+                float modGainR = (1.0f - 0.82f * sVibDepth_) + (1.05f * sVibDepth_) * lampStateR_;
                 eqL *= modGainL;
                 eqR *= modGainR;
+            }
+            else
+            {
+                lampStateL_ += lampAlpha * (0.5f - lampStateL_);
+                lampStateR_ += lampAlpha * (0.5f - lampStateR_);
             }
 
             // Analog BBD Quadrature Stereo Chorus (Always advance write ring buffer to prevent clicks on dial-in)
             chorusBufL_[static_cast<size_t>(chorusWriteIdx_)] = eqL;
             chorusBufR_[static_cast<size_t>(chorusWriteIdx_)] = eqR;
-            if (chorusMix_ > 0.001f)
+            if (sChorusMix_ > 0.0002f)
             {
                 chorusPhase_ += 2.0f * 3.14159265358979323846f * 0.58f * dt_;
                 if (chorusPhase_ >= 6.283185307179586f)
@@ -656,8 +731,8 @@ public:
                 chorusLpL_ = (1.0f - chorusLpCoeff_) * wetChL + chorusLpCoeff_ * chorusLpL_;
                 chorusLpR_ = (1.0f - chorusLpCoeff_) * wetChR + chorusLpCoeff_ * chorusLpR_;
 
-                float dryScale = 1.0f - 0.26f * chorusMix_;
-                float wetScale = 0.66f * chorusMix_;
+                float dryScale = 1.0f - 0.26f * sChorusMix_;
+                float wetScale = 0.66f * sChorusMix_;
                 eqL = eqL * dryScale + chorusLpL_ * wetScale;
                 eqR = eqR * dryScale + chorusLpR_ * wetScale;
             }
@@ -713,13 +788,13 @@ public:
                 micHpX1R_ = micFinalR;
                 micHpY1R_ = hpR;
 
-                // Acoustic Mic Tilt Voicing (micTone_ < 0: Close Warm Under-Lid Wood; micTone_ > 0: Open-Lid Air Shimmer)
+                // Acoustic Mic Tilt Voicing (sMicTone_ < 0: Close Warm Under-Lid Wood; sMicTone_ > 0: Open-Lid Air Shimmer)
                 micTiltLpL_ = (1.0f - micTiltLpCoeff_) * hpL + micTiltLpCoeff_ * micTiltLpL_;
                 micTiltLpR_ = (1.0f - micTiltLpCoeff_) * hpR + micTiltLpCoeff_ * micTiltLpR_;
                 float airL = hpL - micTiltLpL_;
                 float airR = hpR - micTiltLpR_;
-                float lowGain  = 1.0f - 0.45f * micTone_;
-                float highGain = 1.0f + 0.75f * micTone_;
+                float lowGain  = 1.0f - 0.45f * sMicTone_;
+                float highGain = 1.0f + 0.75f * sMicTone_;
                 float voicedL = micTiltLpL_ * lowGain + airL * highGain;
                 float voicedR = micTiltLpR_ * lowGain + airR * highGain;
 
@@ -731,8 +806,8 @@ public:
             float mixL = eqL * diConsoleGain + micFinalL * micConsoleGain;
             float mixR = eqR * diConsoleGain + micFinalR * micConsoleGain;
 
-            // 4. Studio Room / Spring Ambience
-            if (roomMix_ > 0.001f)
+            // 4. Studio Room / Spring Ambience (smoothed mix + clean bypass flush)
+            if (sRoomMix_ > 0.0002f)
             {
                 float monoIn = 0.5f * (mixL + mixR);
                 float d0 = delayBufs_[0][static_cast<size_t>(delayIdx_[0])];
@@ -758,16 +833,27 @@ public:
 
                 float wetL = 0.50f * (d0 + d2);
                 float wetR = 0.50f * (d1 + d3);
-                float wetScale = roomMix_ * 0.48f;
-                mixL = mixL * (1.0f - 0.22f * roomMix_) + wetL * wetScale;
-                mixR = mixR * (1.0f - 0.22f * roomMix_) + wetR * wetScale;
+                float wetScale = sRoomMix_ * 0.48f;
+                mixL = mixL * (1.0f - 0.22f * sRoomMix_) + wetL * wetScale;
+                mixR = mixR * (1.0f - 0.22f * sRoomMix_) + wetR * wetScale;
+            }
+            else
+            {
+                // Keep FDN delay lines zero-flushed while bypassed so dialing Reverb back in never bursts stale tails!
+                for (int c = 0; c < 4; ++c)
+                {
+                    dampState_[c] = 0.0f;
+                    delayBufs_[c][static_cast<size_t>(delayIdx_[c])] = 0.0f;
+                    if (++delayIdx_[c] >= delayLens_[c])
+                        delayIdx_[c] = 0;
+                }
             }
 
-            // 5. Mid-Side Stereo Harp Width (0.0 = Mono, 1.0 = Natural Stereo, 1.5 = Wide Stage) & Master Trim
+            // 5. Mid-Side Stereo Harp Width (0.0 = Mono, 1.0 = Natural Stereo, 1.5 = Wide Stage) & Smoothed Master Trim
             float mid  = 0.5f * (mixL + mixR);
-            float side = 0.5f * (mixL - mixR) * stereoWidth_;
-            float finalL = (mid + side) * masterTrimLinear_ * 0.85f;
-            float finalR = (mid - side) * masterTrimLinear_ * 0.85f;
+            float side = 0.5f * (mixL - mixR) * sStereoWidth_;
+            float finalL = (mid + side) * sMasterTrim_ * 0.85f;
+            float finalR = (mid - side) * sMasterTrim_ * 0.85f;
 
             if (std::abs(finalL) > 0.95f)
                 finalL = 0.95f * std::tanh(finalL / 0.95f);
@@ -861,11 +947,11 @@ private:
         return bestIdx;
     }
 
-    void updateToneFilters()
+    void updateToneFilters(float bassNorm, float midNorm, float bellNorm)
     {
         // 1. Low Shelf @ 115 Hz (+/- 11.0 dB)
         {
-            float db = bassBoost_ * 11.0f;
+            float db = bassNorm * 11.0f;
             float A = std::pow(10.0f, db / 40.0f);
             float g = std::tan(3.14159265358979323846f * 115.0f * dt_) / std::sqrt(A);
             float k = 1.41421356f;
@@ -879,7 +965,7 @@ private:
 
         // 2. Mid Bark Peaking Bell @ 850 Hz (+/- 9.5 dB, Q = 0.90)
         {
-            float db = midEq_ * 9.5f;
+            float db = midNorm * 9.5f;
             float A = std::pow(10.0f, db / 40.0f);
             float g = std::tan(3.14159265358979323846f * 850.0f * dt_);
             float k = 1.0f / (0.90f * A);
@@ -893,7 +979,7 @@ private:
 
         // 3. High Shelf / Bell Presence @ 1450 Hz (+/- 11.0 dB)
         {
-            float db = bellTreble_ * 11.0f;
+            float db = bellNorm * 11.0f;
             float A = std::pow(10.0f, db / 40.0f);
             float fClamped = std::min(static_cast<float>(sampleRate_ * 0.42), 1450.0f);
             float g = std::tan(3.14159265358979323846f * fClamped * dt_) * std::sqrt(A);
@@ -1017,6 +1103,21 @@ private:
 
     float roomMix_     = 0.18f;
     float masterTrimLinear_ = 1.0f; // 0.0 dB unity default
+
+    // Per-sample smoothed bus parameters & click-free mode crossfade state
+    float paramSmoothCoeff_ = 0.9965f;
+    float modeFadeCoeff_    = 0.9955f;
+    bool  snapSmoothersOnNextBlock_ = true;
+    float sMicLevel_ = 0.0f, sMicMovements_ = 0.55f, sMicAir_ = 0.60f, sMicTone_ = 0.0f;
+    float sPreampDrive_ = 0.15f, sPhaserMix_ = 0.0f;
+    float sBassBoost_ = 0.15f, sMidEq_ = 0.0f, sBellTreble_ = -0.05f;
+    float sVibRateHz_ = 3.8f, sVibDepth_ = 0.22f, sVibStereo_ = 0.90f;
+    float sChorusMix_ = 0.0f, sRoomMix_ = 0.18f, sStereoWidth_ = 1.0f, sMasterTrim_ = 1.0f;
+    int   activePreampModel_ = 0;
+    int   prevPreampModel_ = 0;
+    float preampXfade_ = 1.0f;
+    float preampStateL_[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float preampStateR_[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
     float lsA1_ = 0.0f, lsA2_ = 0.0f, lsA3_ = 0.0f, lsM0_ = 1.0f, lsM1_ = 0.0f, lsM2_ = 0.0f;
     float lowShelfIc1L_ = 0.0f, lowShelfIc2L_ = 0.0f, lowShelfIc1R_ = 0.0f, lowShelfIc2R_ = 0.0f;

@@ -114,20 +114,20 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fluxharp-v0.5.0
-          name: "FluxHarp v0.5.0 — Live Harmonics/Inharmonics Analyzer, Bell Decay, 12 Resonator Models & Phaser/Tape FX"
+          tag_name: fluxharp-v0.5.1
+          name: "FluxHarp v0.5.1 — Zero-Pop Live Parameter Smoothing, Click-Free Mode Crossfades & Mathematical Reference"
           fail_on_unmatched_files: false
           body: |
-            ### FluxHarp v0.5.0 — Live Harmonics/Overtones/Inharmonics Analyzer, Bell Decay, 12 Resonator Styles & 36 Presets
+            ### FluxHarp v0.5.1 — Zero-Pop Live Parameter Automation, Click-Free Circuit Switching & Mathematical Whitepaper
             
             #### 📦 Direct Downloads:
-            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.0/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.0/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.1/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
+            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.1/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
 
-            #### 🌟 What's New in v0.5.0:
-            - **Interactive Harmonics • Overtones • Inharmonics Visualizer:** Live & predictive partial spectrum analyzer showing `1f` Fundamental (Gold), `2f–5f` Nonlinear Pickup/Amp Harmonics (Cyan), and Physical Bell/Beam Partials (Violet diamonds) against an integer harmonic grid (`1f..16f`), complete with `Bell Decay` $T_{60}$ ribbons, Warmth/EQ filter curve, and hover-linked partial spotlighting as you move your mouse over any knob.
-            - **Dedicated `Bell Decay` (`10 ms – 6.0 s`), `Inharmonicity`, and `Strike Position`:** Shape upper bell/overtone ring times independently from dry `10 ms` woody knocks to `6.0 s` crystalline vibraphone/music-box tails, morph partial frequencies continuously from pure integer harmonics (`1:2:3:4:5`) to stretched metallic gamelan bells, and slide hammer strike position from sharp Root bite to hollow Center-Node odd harmonics.
-            - **12 Resonator Models + 70s Optical Phaser + Vintage Tape & Wow (36 Presets):** Added `Electric Grand (CP Wire-Bar)`, `Crystal FM-Flux (DX Tine)`, `Kalimba Lamella (Gourd & Buzz)`, and `Magnetic Bow (E-Flux Infinite Sustainer)`, plus a 4-stage TPT `70s Optical Phaser`, `Vintage Tape & Capstan Wow` preamp circuit, and 36 factory presets calibrated strictly at `0.0 dB` unity trim.
+            #### 🌟 What's New in v0.5.1:
+            - **Zero-Pop Live Parameter Automation & Dragging (35/35 Audited):** Added sample-rate-invariant per-sample parameter smoothing across Master Output Trim, 3-Band TPT SVF EQ (`Bass`, `Mid Bite`, `Treble`), `Warmth` (exact TPT $g/k$ invariant slewing), `Preamp Drive`, `70s Optical Phaser`, `BBD Chorus`, `Tremolo Depth/Rate/Pan`, `Room Reverb` (with clean FDN bypass flush), `Acoustic Mic` mix/tone/air, and per-voice pickup/bell/strike parameters.
+            - **Click-Free Live Mode Switching:** Implemented true 14 ms dual-circuit crossfading when switching Preamp topologies (including `12AX7 Tube` $\leftrightarrow$ `Vintage Tape & Capstan Wow` delay buffer) and zero-discontinuity residual crossfading when switching Resonator Models or Pickup Sensors while notes are ringing.
+            - **Component-Level Mathematical Reference (`FluxHarp_Mathematics.pdf`):** Added full 9-page LaTeX/PDF whitepaper documenting every DSP component equation and TikZ signal-flow architecture.
           files: |
             release_pkgs/FluxHarp-macOS-Universal.zip
             release_pkgs/FluxHarp-Windows-x64.zip
