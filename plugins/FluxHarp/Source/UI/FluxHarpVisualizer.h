@@ -498,12 +498,16 @@ private:
         };
 
         std::vector<PartialSpike> spikes;
-        spikes.reserve(15);
+        spikes.reserve(24);
 
         float physVisScale = 1.0f - 0.55f * vp.pmMix;
+        const bool isClavStr = (vp.model == FluxHarpDSP::TransducerModel::ClavinetString);
+        const bool isGrand   = (vp.model == FluxHarpDSP::TransducerModel::ElectricGrand || isClavStr);
 
         // A) 1f Fundamental
         float h1Preview = (0.54f + 0.36f * vp.pickupSymmetry) * (1.0f + 0.10f * nodeHollow - 0.08f * rootBite);
+        if (isClavStr && vp.pickupSymmetry < 0.25f)
+            h1Preview *= 0.68f; // Out-of-phase D6 C-D rocker cancels low fundamental!
         float h1 = hasLiveNote ? std::min(1.0f, 0.35f * h1Preview + 0.95f * liveM0) : h1Preview;
         bool hi1 = (hoveredParam_ == "pickupSymmetry" || hoveredParam_ == "tonebarSustain"
                  || hoveredParam_ == "bloomThreshold" || hoveredParam_ == "velToLevel");
@@ -511,7 +515,6 @@ private:
 
         // B) Integer Harmonics from Nonlinear Pickup Flux, Symmetry, FM-Flux & Preamp Drive (2f, 3f, 4f, 5f)
         bool isFmModel = (vp.model == FluxHarpDSP::TransducerModel::CrystalFmFlux);
-        bool isGrand   = (vp.model == FluxHarpDSP::TransducerModel::ElectricGrand || vp.model == FluxHarpDSP::TransducerModel::ClavinetString);
         bool hiHarm    = (hoveredParam_ == "pickupDistance" || hoveredParam_ == "pickupSymmetry"
                        || hoveredParam_ == "preampDrive"    || hoveredParam_ == "strikePosition" || hoveredParam_ == "velToTone");
 
@@ -556,7 +559,29 @@ private:
             spikes.push_back({ r, std::min(0.95f, h), 0.06f + 0.94f * vp.bellDecay, inharm, false, false, hiBell });
         }
 
-        // D) Parallel 2-Op Phase-Modulation (PM) Bessel Sidebands (1 + k * r_PM, |1 - r_PM|)
+        // C2) Dispersive 16-Harmonic Dual-Pickup String Comb Partials (6f..18f on Clavinet D6 & CP-80 Electric Grand!)
+        if (isGrand && physVisScale > 0.08f)
+        {
+            constexpr float kPi = 3.14159265358979323846f;
+            float xs = isClavStr ? (0.045f + 0.15f * vp.strikePosition) : (0.080f + 0.13f * vp.strikePosition);
+            float neckPhase = (vp.pickupSymmetry - 0.34f) * 1.50f;
+            const float visHarms[7] = { 6.0f, 7.0f, 8.0f, 10.0f, 12.0f, 14.0f, 16.0f };
+            float baseB = isClavStr ? 0.00018f : 0.00034f;
+            float strB = baseB * (0.25f + 1.50f * vp.inharmonicity);
+            for (float hn : visHarms)
+            {
+                float rStr = hn * std::sqrt(1.0f + strB * (hn * hn - 1.0f));
+                float strikeComb = std::abs(std::sin(kPi * hn * xs)) / std::pow(hn, 0.92f - 0.38f * vp.hammerHardness);
+                float pickupComb = isClavStr
+                    ? std::abs(std::sin(kPi * hn * 0.064f) + neckPhase * std::sin(kPi * hn * 0.305f)) * 1.35f
+                    : (0.60f + 0.55f * std::abs(std::sin(kPi * hn * 0.115f)));
+                float sh = std::min(0.88f, physVisScale * chimeAmp * 2.1f * strikeComb * pickupComb * evalSpectralFilter(rStr));
+                if (sh > 0.04f)
+                    spikes.push_back({ rStr, sh, 0.08f + 0.55f * vp.tonebarSustain, (rStr - hn > 0.05f), false, false, (hiBell || hiHarm) });
+            }
+        }
+
+        // D) Parallel Dual-Branch DX Phase-Modulation (Warm 1:1 Body + C:M Bell Sidebands)
         bool hiPm = (hoveredParam_ == "pmMix" || hoveredParam_ == "pmRatio" || hoveredParam_ == "pmIndex");
         float visPmMix = hiPm ? std::max(0.35f, vp.pmMix) : vp.pmMix;
         if (visPmMix > 0.01f)
@@ -564,21 +589,27 @@ private:
             float rPm = FluxHarpDSP::CantileverVoice::getPmModulatorRatio(vp.pmRatio)
                       * ((vp.pmRatio >= 1) ? (1.0f + 0.014f * (vp.inharmonicity - 0.5f)) : 1.0f);
             float idxDepth = 0.22f + 0.78f * vp.pmIndex;
-            const float sidebandRatios[4] = {
+            // Warm 1:1 DX Body Branch 2f & 3f harmonics + Tine Branch C +/- k*M Bessel sidebands!
+            const float sidebandRatios[6] = {
+                2.0f,
+                3.0f,
                 std::abs(1.0f - rPm),
                 1.0f + rPm,
                 1.0f + 2.0f * rPm,
                 1.0f + 3.0f * rPm
             };
-            const float sidebandWeights[4] = { 0.62f, 0.92f, 0.66f * idxDepth, 0.44f * idxDepth * idxDepth };
-            for (int sb = 0; sb < 4; ++sb)
+            const float sidebandWeights[6] = {
+                0.48f, 0.30f * idxDepth, 0.62f, 0.92f, 0.66f * idxDepth, 0.44f * idxDepth * idxDepth
+            };
+            for (int sb = 0; sb < 6; ++sb)
             {
                 float sr = sidebandRatios[sb];
                 if (sr < 1.15f || sr > 23.2f)
                     continue;
+                float decW = (sb < 2) ? (0.16f + 0.84f * vp.tonebarSustain) : (0.08f + 0.92f * vp.bellDecay);
                 float sh = std::min(0.94f, visPmMix * sidebandWeights[sb] * idxDepth * (0.65f + 0.35f * evalSpectralFilter(sr)));
                 if (sh > 0.04f)
-                    spikes.push_back({ sr, sh, 0.08f + 0.92f * vp.bellDecay, false, false, true, hiPm });
+                    spikes.push_back({ sr, sh, decW, false, false, true, hiPm });
             }
         }
 

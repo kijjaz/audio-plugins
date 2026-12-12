@@ -25,7 +25,7 @@
     colorlinks=true,
     linkcolor=FluxTeal,
     urlcolor=FluxGold,
-    pdftitle={FluxHarp v0.6.0: Mathematical Formulation of DSP Components},
+    pdftitle={FluxHarp v0.6.1: Mathematical Formulation of DSP Components},
     pdfauthor={Kijjaz Audio Plugins}
 }
 
@@ -35,8 +35,8 @@
 
 \pagestyle{fancy}
 \fancyhf{}
-\lhead{\footnotesize\textcolor{FluxMuted}{\textbf{FluxHarp v0.6.0} --- Mathematical Reference}}
-\rhead{\footnotesize\textcolor{FluxMuted}{Physical Reed, PM Bell \& Inharmonic DSP}}
+\lhead{\footnotesize\textcolor{FluxMuted}{\textbf{FluxHarp v0.6.1} --- Mathematical Reference}}
+\rhead{\footnotesize\textcolor{FluxMuted}{Physical Reed, Wire, Mallet, Glass \& Dual-Branch PM DSP}}
 \cfoot{\small\textcolor{FluxMuted}{\thepage}}
 \renewcommand{\headrulewidth}{0.4pt}
 
@@ -53,9 +53,9 @@
 % TITLE HEADER
 % =============================================================================
 \begin{center}
-    {\LARGE\bfseries\color{FluxDark} FluxHarp v0.6.0: Mathematical Formulation of DSP Components}\\[0.45em]
-    {\normalsize\color{FluxMuted} White-Box Physical Modeling of Moving-Reed Soft-Hammer Energy Absorption, 16 Resonator Architectures,\\
-    6 Inharmonic Dispersion Models, Parallel 2-Op Phase-Modulation Bells, and Multi-Pickup Signal Conditioning}\\[0.55em]
+    {\LARGE\bfseries\color{FluxDark} FluxHarp v0.6.1: Mathematical Formulation of DSP Components}\\[0.45em]
+    {\normalsize\color{FluxMuted} White-Box Physical Modeling of Moving-Reed Soft-Hammer Absorption, 16-Harmonic Dual-Pickup Strings,\\
+    Pitch-Tracked $f_0$ Resonator Tubes, Inverse-Slot Reeds, Rubbed Crystal Bowls \& Dual-Branch DX Phase Modulation}\\[0.55em]
     {\small\color{FluxGold}\textbf{Kijjaz Audio Plugins} \quad$\cdot$\quad Sample-Rate-Invariant Architecture ($44.1\text{ kHz} \leftrightarrow 96.0\text{ kHz}$) \quad$\cdot$\quad 52 Unity-Trim Presets}
 \end{center}
 
@@ -215,12 +215,14 @@ Given unevenness $U \in [0,1]$, per-key mass $M = 1 + 1.6U(m_{\text{wood}}-1)$, 
     t_{\text{bot}} &= t_{\text{esc}} + \bigl(0.0020 + 0.0050(1 - v_{\text{eff}})\bigr) F.
 \end{align}
 
-\subsection{Stages 1--3: Felt Scrape, Structural Thud \& 3-Mode Pine Keystick}
-All key-on mechanical excitations vanish smoothly as $v \to 0$ (zero constant floor):
+\subsection{Stages 1--3 \& Model-Aware Physical Exciter Families}
+All key-on mechanical excitations vanish smoothly as $v \to 0$ (zero constant floor) and adapt physically to five instrument exciter families resolved from the selected resonator model:
 \begin{enumerate}[leftmargin=1.4em]
-    \item \textbf{Stage 1 (Pedestal Felt Friction):} Exponential envelope $e_{\text{scr}}[n]$ with initial amplitude $A_{\text{scr}} = 0.38\,v_{\text{eff}}^{1.42}/F$ and decay $\tau_{\text{scr}} = \max(1.4\text{ ms},\, 0.85(t_{\text{esc}} + 1.2\text{ ms}))$ gates white noise $\eta[n]$ into an RBJ constant-skirt bandpass biquad centered at $f_{\text{scr}} = 780 K_w\text{ Hz}$ ($Q = 1.3$).
-    \item \textbf{Stage 2 (Tonebar Structural Thud):} Fired at $t = t_{\text{esc}}$ with $A_{\text{thud}} = 0.26\,v_{\text{eff}}^{1.38}(0.65 + 0.55 h)$, decay $\tau_{\text{thud}} = 8.5\text{ ms} - 3.5\text{ ms}\cdot h$, smoothed by a 1-pole low-pass at $180\text{ Hz}$ ($\alpha = e^{-2\pi \cdot 180 \dt}$).
-    \item \textbf{Stage 3 (Wooden Keystick \& Keybed Cavity):} Fired at $t = t_{\text{bot}}$ with $A_{\text{bot}} = 0.88\,v^{1.48} M / F$, exciting three damped coupled-form modal oscillators at frequencies $f_i = K_w \{72,\; 148\ell_k,\; 290\ell_k\}\text{ Hz}$ ($\ell_k = 1 + 0.22(\hat{k}-0.5)$) with decay constants $\tau_i = \{32, 18, 9.5\}\text{ ms}$ and modal impulse weights $\{0.70, 0.48, 0.30\}$.
+    \item \textbf{\texttt{EpFeltHammer} (Rhodes Tines, Wurlitzer Reeds, CP-80 Grand):} Stage 1 pedestal felt friction ($A_{\text{scr}} = 0.38\,v_{\text{eff}}^{1.42}/F$, RBJ bandpass at $780 K_w\text{ Hz}$, $Q=1.3$); Stage 2 structural rail thud ($180\text{ Hz}$ LP); and Stage 3 3-mode sugar-pine keystick bottoming ($f_i = K_w\{72, 148\ell_k, 290\ell_k\}\text{ Hz}$, $\tau_i = \{32, 18, 9.5\}\text{ ms}$).
+    \item \textbf{\texttt{ClavRubberTangent} (Hohner Clavinet D6 \& Clav-Tine):} Fast $0.35\text{ ms}$ escapement rubber-tangent-on-anvil transient ($1450 K_w\text{ Hz}$ bandpass, $0.28\times$ light keybed knock) plus a signature note-off yarn string-damper \emph{``chk''} snap ($1.2\text{ kHz}$--$2.4\text{ kHz}$ damped burst).
+    \item \textbf{\texttt{AcousticMallet} (Vibraphone, Rosewood Marimba, Mustel Celesta):} Suppresses piano keybed wood thud ($0\%$) and synthesizes a pitched yarn/cord/felt mallet-head contact puff centered at $f_{\text{mal}} = \clip{f_0(1.2 + 2.6 h)}{420}{3800}\text{ Hz}$.
+    \item \textbf{\texttt{PluckNailPad} (Kalimba \& Hohner Pianet):} Thumbnail / adhesive foam-leather pad peel transient ($1850 K_w\text{ Hz}$, $Q=1.6$) with $0\%$ piano keybed knock.
+    \item \textbf{\texttt{ContinuousFrictionBow} (Franklin Glass Harmonica \& E-Flux Bow):} Zero hammer impact and zero keybed knock ($0\%$), emitting only a whisper-soft airy wet-finger / bow onset shimmer ($2100\text{ Hz}$, $Q=2.2$).
 \end{enumerate}
 
 \subsection{Stage 4: Reed-Energy-Proportional Key-Off Damper}
@@ -273,13 +275,14 @@ FluxHarp v0.6.0 achieves exact moving-reed energy conservation through three cou
 \end{enumerate}
 Multiplying $(u_m, v_m)$ symmetrically by $(1 - \gamma)$ dissipates polar amplitude $A_m$ at exact instantaneous phase $\phi_m$ without derivative clicks even at displacement turning points ($v_m = 0$).
 
-\subsection{Pianet Sticky-Pad, Kalimba Pluck, E-Flux Bow \& Singing Glass Harmonica}
+\subsection{Pianet Sticky-Pad, Kalimba Pluck, E-Flux Bow \& Zero-Impact Singing Glass Harmonica}
 For \texttt{StickyPad} ($T_0 = 1.7\text{ ms}$) and \texttt{KalimbaTine} ($T_0 = 1.3\text{ ms}$), when $\xi_{\text{ex}} > 0$ on an already-ringing lamella, pad contact absorbs $(u_m, v_m) \leftarrow (1 - \lambda_m^{\text{abs}} \xi_{\text{ex}} \rho)(u_m, v_m)$ ($\lambda^{\text{abs}} \in \{0.14, 0.30\}$); when $\xi_{\text{ex}} = 0$, standard half-sine adhesion tension pulls $v_m \leftarrow v_m(1 - \lambda_m\rho) - 0.68 c_m s_m A_{\text{pull}}\sin(\pi\phi)\rho$.
 
-Both \textbf{MagneticBow} ($\tau_{\text{atk}} = 55\text{ ms}$, rate $5.2\dt$) and \textbf{GlassHarmonica} (rubbed crystal bowls, velvety onset cushion $0.08$, $\tau_{\text{atk}} = 88\text{ ms}$, rate $4.4\dt$) sustain held chords via phase-locked continuous feedback:
-\begin{equation}
-    (u_m, v_m) \leftarrow \left(1 + \kappa_{\text{bow}}\,\dt\,\frac{A_{\text{eq},m} - A_m}{0.08 + A_{\text{eq},m}}\right)(u_m, v_m) \quad \text{whenever } 10^{-5} < A_m = \sqrt{u_m^2+v_m^2} < A_{\text{eq},m}.
-\end{equation}
+Unlike struck bars, \textbf{GlassHarmonica} bypasses hammer flight completely (\texttt{hammerFlightActive = false}), silently nucleating modes $m \in \{0..3\}$ at $u_m[0] = \{4.5, 2.0, 1.5, 1.0\}\times 10^{-3}$ and swelling purely from silence via pitch-compensated stick-slip wet-finger friction $\kappa_{\text{glass}} = 12.5 + 0.0042 f_0$ ($\tau_{\text{atk}} = 115\text{ ms}$; \textbf{MagneticBow} uses $\kappa_{\text{bow}} = 5.2$, $\tau_{\text{atk}} = 55\text{ ms}$). Re-touching an already-singing crystal bowl more softly ($A_m > 1.06 A_{\text{eq},m}$) gently absorbs excess amplitude at rate $4.8\dt$:
+\begin{align}
+    (u_m, v_m) &\leftarrow \left(1 + \kappa\,\dt\,\frac{A_{\text{eq},m} - A_m}{0.06 + A_{\text{eq},m}}\right)(u_m, v_m), && (A_m < A_{\text{eq},m}), \\
+    (u_m, v_m) &\leftarrow \left(1 - 4.8\,\dt\,\frac{A_m - A_{\text{eq},m}}{A_m}\right)(u_m, v_m), && (\text{soft glass re-touch: } A_m > 1.06 A_{\text{eq},m}).
+\end{align}
 
 % =============================================================================
 % SECTION 5: 6-MODE RESONATOR BANK, BELL DECAY, INHARMONICITY & STRIKE POS
@@ -328,7 +331,7 @@ Mode 0 and Mode 1 form the beating fundamental doublet $f_{0,1} = f_0 + \{-0.45,
 15 & Glass Harmonica (Rubbed Bowls) & 2.000 & 3.000 & 4.002 & 5.005 & 33.5 & Optical Shutter \\
 \bottomrule
 \end{tabular}
-\caption{Natural modal eigenfrequency ratios, decay constants, and default pickups for all 16 FluxHarp v0.6.0 models.}
+\caption{Natural modal eigenfrequency ratios, decay constants, and default pickups for all 16 FluxHarp v0.6.1 models.}
 \label{tab:models}
 \end{table}
 
@@ -342,13 +345,23 @@ Given \textbf{Inharmonicity} $I \in [0,1]$, FluxHarp provides six selectable dis
     \item \textbf{5 --- Odd Hollow Series (\texttt{1:3:5} Preset):} Cylindrical-pipe/square odd harmonics $(3, 5, 7, 9)$ at $I=0$, morphing to stretched hollow reed bells $(3.06, 5.38, 7.86, 10.57)$ at $I=1$.
 \end{enumerate}
 
-\subsection{Parallel 2-Operator Phase-Modulation (PM) Tone \& Bell Layer}
-Any physical resonator can be continuously blended ($\alpha_{\text{PM}} \in [0,1]$) with a phase-continuous 2-operator Phase-Modulation synthesizer sharing the voice's live pitch $f_0$, sustain $\tau_{\text{fund}}$, damper release $\tau_{\text{rel}}$, and \textbf{Bell Decay} $\tau_{\text{bell}}$. For modulator ratio $R_{\text{PM}} \in \{1,\, 2,\, 3,\, 4,\, 7.003,\, 11.005,\, 14.008,\, 3.5\}$ and frequency $f_{\text{mod}} = f_0 R_{\text{PM}}\bigl(1 + 0.014(I - 0.5)\bigr)$:
+\subsection{16-Harmonic Dispersive Stiff-String \& Dual-Pickup Spatial Comb (\texttt{ClavinetString} \& \texttt{ElectricGrand})}
+Struck and tangent-driven strings owe their unmistakable acoustic realism to dense dispersive overtones up to the 18th partial combined with spatial pickup comb filtering. For \texttt{ClavinetString} (Hohner D6) and \texttt{ElectricGrand} (Yamaha CP-80), FluxHarp augments the 6 core modes with 12 coupled-form dispersive upper-string oscillators $n \in \{6,7,8,9,10,11,12,13,14,15,16,18\}$ at $f_n = n f_0 \sqrt{1 + B_{\text{str}}(n^2 - 1)}$ (strictly band-guarded to $f_n < \min(0.45\fs, 16200\text{ Hz})$ for $44.1/96\text{ kHz}$ invariance), excited during Hunt--Crossley contact with spatial strike compliance $c_n \propto \sin(\pi n x_s) / n^{\alpha(h)}$.
+
+During readout, \texttt{ClavinetString} models the Hohner D6 dual single-coil pickups at bridge $x_D = 0.064 L$ and neck $x_C = 0.305 L$, mapping \texttt{pickupSymmetry} $\sigma_{\text{sym}} \in [0,1]$ continuously across the classic D6 rocker switches ($\sigma_{\text{sym}} = 0 \implies$ Out-of-Phase Nasal Funk $C - D$; $\sigma_{\text{sym}} = 0.34 \implies$ Pure Bridge Bite $D$; $\sigma_{\text{sym}} = 1 \implies$ Full In-Phase Dual-Coil $C + D$):
+\begin{align}
+    P_{\text{D6}}(n)   &= 1.45\Bigl[\sin(0.064\pi n) + 1.50(\sigma_{\text{sym}} - 0.34)\sin(0.305\pi n)\Bigr], \\
+    P_{\text{CP80}}(n) &= \bigl(0.55 + 0.65|\sin(0.115\pi n)|\bigr)(0.75 + 0.50\sigma_{\text{sym}}).
+\end{align}
+
+\subsection{Parallel Dual-Branch DX7 Phase-Modulation (PM) Tone \& Bell Layer}
+To capture authentic 1983 DX7 Algorithm-5 electric pianos (which pair a warm $1:1$ body carrier stack alongside a high-ratio $1:14$ tine bell stack) rather than a thin single-pair chime, FluxHarp v0.6.1 runs two detuned, Carson-band-limited 2-operator PM branches in parallel: \textbf{Branch A} ($C:M = 1:R_{\text{PM}}$, $+1.6\text{ cents}$, modulator ratios $R_{\text{PM}} \in \{1, 2, 3, 4, 7.003, 11.005, 14.008, 3.5\}$) and \textbf{Branch B} ($1:1$ warm EP body stack, $-1.6\text{ cents}$, enabled automatically when $R_{\text{PM}} \ge 3.5$ with weight $w_{\text{body}} = 0.44$):
 \begin{align}
     \beta_{\max} &= \clip{\frac{16200 - f_0}{\max(40,\, f_{\text{mod}})} - 0.75}{0}{7.2}, \\
-    \beta[n] &= \min\!\Bigl(\beta_{\max},\; (0.12 + 4.80 I_{\text{PM}}^2)(0.32 + 0.68 B)(1 - 0.32 L_c)\Bigr)\,E_{\text{PM},m}[n], \\
-    m[n] &= \sin\!\bigl(\phi_m[n] + 0.16 I_{\text{PM}}\bar{m}[n-1]\bigr), \qquad
-    y_{\text{PM}}[n] = 0.76\,E_{\text{PM},c}[n]\sin\!\bigl(\phi_c[n] + \beta[n]\,m[n]\bigr).
+    \beta_A[n] &= \min\!\Bigl(\beta_{\max},\; (0.12 + 4.80 I_{\text{PM}}^2)(0.32 + 0.68 B)(1 - 0.32 L_c)\Bigr)\,E_{\text{PM},m}[n], \\
+    y_{\text{PM},A}[n] &= E_{\text{PM},c}[n]\sin\!\Bigl(\phi_{c,A}[n] + \beta_A[n]\sin\bigl(\phi_{m,A}[n] + 0.16 I_{\text{PM}}\bar{m}_A[n-1]\bigr)\Bigr), \\
+    y_{\text{PM},B}[n] &= E_{\text{PM},c}[n]\sin\!\Bigl(\phi_{c,B}[n] + \beta_B[n]\sin\bigl(\phi_{m,B}[n] + 0.22\bar{m}_B[n-1]\bigr)\Bigr), \\
+    y_{\text{PM}}[n] &= 0.74\Bigl((1 - 0.30 w_{\text{body}})\,y_{\text{PM},A}[n] + w_{\text{body}}\,y_{\text{PM},B}[n]\Bigr).
 \end{align}
 Because $\beta_{\max}$ enforces a fixed physical $16.2\text{ kHz}$ Carson sideband ceiling independent of $\fs$, $44.1\text{ kHz}$ and $96.0\text{ kHz}$ renders match identically without ultrasonic foldover. Both envelopes $E_{\text{PM},c}$ and $E_{\text{PM},m}$ use a branchless $C^0$-exact bi-exponential state-lag formulation $E[n] = \max(0, S[n] - L[n])$ ($S[n+1] = r_{\text{dec}} S[n]$, $L[n+1] = e^{-\dt/1.3\text{ ms}} L[n]$); on re-strike to target $T$ from current value $E_{\text{cur}}$, setting $S \leftarrow T$ and $L \leftarrow T - E_{\text{cur}}$ guarantees $S - L \equiv E_{\text{cur}}$ at $t = 0^+$ (zero click) whether absorbing energy on a soft touch ($T = \max(T_{\text{raw}}, E_{\text{cur}}(0.70 + 0.20 T_{\text{raw}}/E_{\text{cur}}))$) or adding energy on a hard strike ($T = \sqrt{0.38 E_{\text{cur}}^2 + T_{\text{raw}}^2}$). Constant-loudness cross-blending combines physical and PM layers:
 \begin{equation}
@@ -386,14 +399,14 @@ Let $y$ and $v$ denote the summed core modal displacement and velocity (plus low
         e_{\text{mag}} = \frac{v_d\,\Phi(y_d)\,\bigl(w_1 - 0.95 w_2 y_d - 0.32 b y_d^2\bigr)}{0.22 + 0.72 D}(1 + 0.38 g_{\text{tr}}) + y_{\text{FM}},
     \end{equation}
     followed by $\tanh(0.85 e_{\text{mag}})$ (Alnico) or $\tanh(0.90 e_{\text{mag}}) + 0.12\tanh(1.5 v_d)$ (Dyno FET) plus $y_{\text{bell}}$.
-    \item \textbf{150V Electrostatic Comb:} Variable-aperture capacitive current
+    \item \textbf{150V Wurlitzer Inverse-Slot Electrostatic Comb:} Models the sharp $\partial C/\partial y$ fringe-capacitance spike as the pyramid-soldered flat steel reed swings near the narrow comb-tooth slot clearance walls ($u_s = \clip{(y_d + 0.26 y_{\text{bias}})(0.46 + 0.42 b)}{-0.90}{0.90}$), paired with lead-solder upper-mode damping ($\beta_{\text{model}} = 0.28$) for authentic vocal midrange $2f$--$6f$ bark without Rhodes-like glassy tink:
+    \begin{align}
+        e_{\text{comb}} &= \frac{v_d\,(1 - 0.80\,u_s^2)^{-0.76}\,\bigl(0.86 + (0.28 + 0.44(1-\sigma_{\text{sym}})) u_s\bigr)}{0.24 + 0.78 D}, \\
+        y_{\text{out}}  &= 0.95\bigl(1.05\tanh(0.96 e_{\text{comb}}) + 0.26 y_{\text{bell}}\bigr).
+    \end{align}
+    \item \textbf{140B Vacuum Triode Comb:} Applies the same inverse-slot capacitance $e_{\text{comb}}$ into a dynamic grid-bias sag envelope $s_g[n]$ ($\tau_{\text{atk}} = 4.5\text{ ms}$, $\tau_{\text{rel}} = 85\text{ ms}$):
     \begin{equation}
-        e_{\text{comb}} = \frac{v_d\bigl(1 + (0.35 + 0.48(1-\sigma_{\text{sym}})) y_d + 0.24 b y_d^2\bigr)}{0.22 + 0.70 D}, \qquad
-        y_{\text{out}} = 1.06\tanh(0.90 e_{\text{comb}}) + 0.40 y_{\text{bell}}.
-    \end{equation}
-    \item \textbf{140B Vacuum Triode Comb:} Adds dynamic grid-bias sag envelope $s_g[n]$ ($\tau_{\text{atk}} = 4.5\text{ ms}$, $\tau_{\text{rel}} = 85\text{ ms}$):
-    \begin{equation}
-        y_{\text{out}} = \frac{1.08}{1 + 0.38 s_g}\Bigl(\tanh\bigl(1.12(e_{\text{comb}} + 0.14 s_g)\bigr) - \tanh(0.1568 s_g)\Bigr) + 0.34 y_{\text{bell}}.
+        y_{\text{out}} = \frac{0.96 \cdot 1.06}{1 + 0.40 s_g}\Bigl(\tanh\bigl(1.14(e_{\text{comb}} + 0.16 s_g)\bigr) - \tanh(0.1824 s_g)\Bigr) + 0.21 y_{\text{bell}}.
     \end{equation}
     \item \textbf{Optical Beam Shutter:} Zero-drag Gaussian shadow aperture ($+15\%$ sustain $k_{\text{decay}}$):
     \begin{equation}
@@ -404,14 +417,14 @@ Let $y$ and $v$ denote the summed core modal displacement and velocity (plus low
     \item \textbf{Dual Flux Hybrid:} Blends $0.56\,\text{Alnico} + 0.50\,\text{150V Comb}$.
 \end{enumerate}
 
-\subsection{Special Model Couplings: Crystal FM-Flux, Kalimba Gourd, Marimba Tube, Vibe Motor \& Clav Bridge}
+\subsection{Pitch-Tracked $f_0$ Quarter-Wave Resonator Tubes, Butterfly Motor Fans \& Clean Acoustic Radiation}
 \begin{itemize}[leftmargin=1.4em]
     \item \textbf{Crystal FM-Flux Cross-Phase Modulation:} Using band guard $\Gamma_{\text{FM}} = \clip{(4200 - f_0)/2800}{0}{1}$ and modulation index $\beta_{\text{FM}} = (0.45 + 1.45c)(0.32 + 0.68B)\Gamma_{\text{FM}}$:
     \begin{equation}
         y_{\text{FM}} = \Gamma_{\text{FM}}(0.28 + 0.24c)\sin\!\Bigl(2.15 y_d + 2.55\beta_{\text{FM}}(0.60 u_2 + 1.25 u_3)\Bigr).
     \end{equation}
-    \item \textbf{Kalimba Gourd \& Rosewood Marimba Helmholtz Tubes:} Couple 1-pole resonant cavities at $310\text{ Hz}$ ($+0.42\,\mathrm{LP}_{310}(v)$) and $275\text{ Hz}$ ($+0.58\,\mathrm{LP}_{275}(v)$) respectively into $(y,v)$, plus a soft-rectified Kalimba mbira buzz collar.
-    \item \textbf{Vibraphone Motor Vane \& Clavinet D6 Bridge Snap:} \texttt{VibraphoneBar} modulates resonator-tube excursion by $1 + 0.14\sin(2\pi\cdot 5.6 t)$; \texttt{ClavinetString} adds an $11\,v_{\text{tone}}^{1.35}\text{ cent}$ tangent pitch snap and high-passed bridge comb $1.18(v - 0.52\,\mathrm{LP}_{540}(v))$.
+    \item \textbf{Pitch-Tracked $f_0$ Quarter-Wave Helmholtz Tubes (\texttt{RosewoodMarimba}, \texttt{VibraphoneBar}, \texttt{GlassCeleste}):} Each voice runs a key-tracked unity-peak TPT SVF bandpass tuned directly to the bar's fundamental $f_{\text{tube}} = \clip{f_0}{55}{4200}\text{ Hz}$ ($Q_{\text{marimba}} = 5.2$, $Q_{\text{vibe}} = 6.4$, $Q_{\text{celesta}} = 3.8$). On \texttt{VibraphoneBar}, a $5.6\text{ Hz}$ rotating butterfly fan disk inside the tube modulates tube coupling by $1 - 0.48\,d_{\text{fan}}\bigl(\frac{1}{2} - \frac{1}{2}\sin(2\pi\cdot 5.6 t)\bigr)$, where \texttt{pickupDistance} controls fan depth $d_{\text{fan}} = \max(0, 1 - 1.05 d_{\text{gap}})$ from lush Jazz Club motor pulsation down to $0\%$ Still-Fan Concert Vibraphone ($d_{\text{gap}} \ge 0.96$). When \texttt{pickupModel = AutoMatched}, all acoustic mallet and crystal-bowl models bypass nonlinear magnetic coil distortion and the Rhodes $380\text{ Hz}$ thin-HP cut via a clean acoustic radiation path.
+    \item \textbf{Kalimba Gourd \& Clavinet D6 Bridge Snap:} \texttt{KalimbaTine} couples a $310\text{ Hz}$ gourd cavity ($+0.46\,\mathrm{LP}_{310}(v)$) and soft-rectified mbira buzz collar; \texttt{ClavinetString} adds an $11\,v_{\text{tone}}^{1.35}\text{ cent}$ tangent pitch snap and high-passed magnetic bridge contour $1.12(v - 0.38\,\mathrm{LP}_{540}(v))$.
 \end{itemize}
 
 \subsection{Key-Tracked TPT SVF Coil Warmth \& Hill-Equation Touch Bloom}
@@ -437,7 +450,7 @@ Every key bottoming and hammer strike injects impact energy into two heavily dam
     \item \textbf{Pine Keybed \& Oak Rail (4 modes):} $f = \{58, 114, 198, 335\}\text{ Hz}$, $\tau = \{32, 22, 14, 9\}\text{ ms}$.
     \item \textbf{Felt-Damped Harp Bracket (4 modes):} $f = \{86, 152, 268, 470\}\text{ Hz}$, $\tau = \{18, 13, 9, 6\}\text{ ms}$.
 \end{itemize}
-Instantaneous rail displacement $a_{\text{rail}}[n]$ feeds back into all active voices with spatial decay $\exp(-|k - k_{\text{struck}}|/16)$, propagates along a $4\text{ ms}$ stereo rail delay, and passes through a $420\text{ Hz}$ warm pickup low-pass into the DI bus. Sustain-pedal down/up events trigger a $280\text{--}1350\text{ Hz}$ band-limited felt damper-bar brush ($\tau = 18\text{ ms}$).
+Instantaneous rail displacement $a_{\text{rail}}[n]$ feeds back into all active voices with spatial decay $\exp(-|k - k_{\text{struck}}|/16)$, propagates along a $4\text{ ms}$ stereo rail delay, and passes through a $420\text{ Hz}$ warm pickup low-pass into the DI bus. Dedicated \textbf{Sustain Pedal Noise} (\texttt{pedalNoise} $P_{\text{ped}} \in [0,1]$) scales both the push-rod oak-rail thump impulse ($0.24 P_{\text{ped}}$ down / $0.15 P_{\text{ped}}$ up) and the $280\text{--}1350\text{ Hz}$ 88-damper felt whoosh ($0.42 P_{\text{ped}}$ down / $0.30 P_{\text{ped}}$ up, $\tau = 18\text{ ms}$), yielding exact $-240\text{ dB}$ digital silence at $P_{\text{ped}} = 0$.
 
 \subsection{Mono / Stereo External Acoustic Piano Microphone (\texttt{FluxHarpEngine.h})}
 Each vibrating voice radiates faint unamplified dipole air sound through a cascaded 2nd-order $560\text{ Hz}$ high-pass and $5.2\text{ kHz}$ case low-pass:
@@ -499,10 +512,11 @@ yielding $|H_{\text{AP}}(j\omega)| \equiv 1$ unconditionally with soft optical f
 
 Every differential equation, modal rotator, Hunt--Crossley contact step ($\dt_{\text{sub}} \approx 2.55\,\mu\text{s}$), TPT filter ($g = \tan(\pi f_c \dt)$), PM Carson sideband ceiling ($16.2\text{ kHz}$), E-Flux/Glass sustainer rate, parameter smoother, and delay line scales continuously with $\dt = 1/\fs$. Automated test suites (\texttt{calibrate\_fluxharp}, \texttt{test\_fluxharp\_96k}, and \texttt{test\_fluxharp\_zipper}) confirm:
 \begin{itemize}[leftmargin=1.4em]
-    \item \textbf{Unity Trim Calibration (52 Sorted Presets):} All 52/52 category-sorted factory presets pass loudness, headroom ($\text{Peak} \le -2.5\text{ dBFS}$), high-register $C_7/E_7$ audibility, and $pp \to mf$ touch-bloom audits at $0.0\text{ dB}$ master trim.
-    \item \textbf{Moving-Reed Soft-Hammer Absorption vs.\ Hard-Hammer Addition:} Across 12 phase angles, a soft $0.14$ strike on a ringing $0.95$ reed smoothly absorbs $1.62\text{ dB}$ (physical) / $2.65\text{ dB}$ (PM hybrid) of excess vibration energy without sudden muting ($\approx 14.5\text{ dB}$ louder than a fresh $pp$ reset!), while a $0.95$ strike on a ringing $0.16$ reed adds $+13.46\text{ dB}$ / $+16.21\text{ dB}$ of energy.
-    \item \textbf{Zero-Click Retriggering \& Live Automation (45/45 Parameters):} Across all 16 resonator models swept over 20 oscillation phases, worst-case sample-to-sample step remains $\le 0.0180$ ($< 0.085$), and all 45 continuous/discrete parameters pass live chord automation with $0$ pop/spike failures.
-    \item \textbf{$44.1\text{ kHz}$ vs.\ $96.0\text{ kHz}$ Parity:} All 16 resonator models (with 2-Op PM Bell layer, 6 Inharmonic algorithms, Phaser, Vintage Tape, and Mono/Stereo Acoustic Mic active) achieve $|\Delta\text{RMS}| \in [0.01,\, 0.14]\text{ dB}$ ($\le 0.20\text{ dB}$ standard) with zero \texttt{NaN}/\texttt{Inf}.
+    \item \textbf{Unity Trim Calibration (52 Re-Voiced Category-Sorted Presets):} All 52/52 factory presets (\texttt{[TINE]}, \texttt{[REED]}, \texttt{[CLAV \& WIRE]}, \texttt{[MALLET \& PLUCK]}, \texttt{[FM / DX EP]}, \texttt{[GLASS \& BOW]}, \texttt{[FANTASY / MIC / REF]}) pass loudness, headroom ($\text{Peak} \le -4.2\text{ dBFS}$), high-register $C_7/E_7$ audibility, and $pp \to mf$ touch-bloom audits at $0.0\text{ dB}$ master trim.
+    \item \textbf{Acoustic Realism \& Sustain-Pedal Noise Audits:} \texttt{pedalNoise} measures $0.00\times 10^0$ ($-240\text{ dBFS}$) at $0\%$ and $-47.3\text{ dBFS}$ push-rod/felt-bar energy at $100\%$; \texttt{GlassHarmonica} exhibits a pure zero-clank friction swell ($0\text{--}8\text{ ms}$ peak is $2.3\%$ of $350\text{ ms}$ singing peak); and \texttt{ClavinetString} produces a $6.8\text{ dB}$ dual-pickup waveform delta between Out-of-Phase ($C - D$) and In-Phase ($C + D$) settings.
+    \item \textbf{Moving-Reed Soft-Hammer Absorption vs.\ Hard-Hammer Addition:} Across 12 phase angles, a soft $0.14$ strike on a ringing $0.95$ reed smoothly absorbs $1.61\text{ dB}$ (physical) / $2.52\text{ dB}$ (PM hybrid) of excess vibration energy without sudden muting ($\approx 14.4\text{ dB}$ louder than a fresh $pp$ reset!), while a $0.95$ strike on a ringing $0.16$ reed adds $+13.21\text{ dB}$ / $+15.73\text{ dB}$ of energy.
+    \item \textbf{Zero-Click Retriggering \& Live Automation (46/46 Parameters):} Across all 16 resonator models swept over 20 oscillation phases, worst-case sample-to-sample step remains $\le 0.0182$ ($< 0.085$, with \texttt{GlassHarmonica} at $0.0013$), and all 46 continuous/discrete parameters (including \texttt{pedalNoise}) pass live chord automation with $0$ pop/spike failures.
+    \item \textbf{$44.1\text{ kHz}$ vs.\ $96.0\text{ kHz}$ Parity:} All 16 resonator models (with Dual-Branch PM layer, 16-harmonic string comb, $f_0$ resonator tubes, Phaser, Vintage Tape, and Mono/Stereo Acoustic Mic active) achieve $|\Delta\text{RMS}| \in [0.01,\, 0.19]\text{ dB}$ ($\le 0.20\text{ dB}$ standard) with zero \texttt{NaN}/\texttt{Inf}.
     \item \textbf{Bit-Exact Seed Determinism:} Identical seeds produce $0.00000000$ maximum sample error across repeated renders.
 \end{itemize}
 

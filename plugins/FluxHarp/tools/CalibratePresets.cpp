@@ -60,12 +60,13 @@ static void applyFullPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpA
     engine.setVelToTone(p.velToTone);
     engine.setVelToBell(p.velToBell);
     engine.setVelToAction(p.velToAction);
+    engine.setPedalNoiseLevel(p.pedalNoiseLevel);
 }
 
 int main()
 {
     std::cout << "=================================================================\n";
-    std::cout << "  FLUXHARP v0.6.0 PRESET LOUDNESS, UNITY-TRIM & BLOOM AUDIT      \n";
+    std::cout << "  FLUXHARP v0.6.1 PRESET LOUDNESS, UNITY-TRIM & BLOOM AUDIT      \n";
     std::cout << "=================================================================\n";
 
     FluxHarpDSP::FluxHarpEngine engine;
@@ -535,6 +536,84 @@ int main()
     checkParam("18. Bell Treble (2.8kHz)",  [](auto& e){ e.setToneControls(0.0f, -1.0f, 0.0f); }, [](auto& e){ e.setToneControls(0.0f, 1.0f, 0.0f); });
     checkParam("19. Analog BBD Chorus",     [](auto& e){ e.setChorusMix(0.0f); },        [](auto& e){ e.setChorusMix(1.0f); });
     checkParam("20. Studio Spring / Room",  [](auto& e){ e.setRoomMix(0.0f); },          [](auto& e){ e.setRoomMix(1.0f); });
+
+    std::cout << "\n=================================================================\n";
+    std::cout << "  v0.6.1 PEDAL NOISE & ACOUSTIC INSTRUMENT REALISM AUDIT         \n";
+    std::cout << "=================================================================\n";
+    {
+        // 1. Sustain Pedal Noise Audit (0% == completely silent, 100% == audible push-rod + 88-felt whoosh)
+        auto measurePedalPumpRms = [&](float pedalLvl, float& outMaxSample) -> float {
+            applyFullPreset(engine, presets[49]); // Preset 50: Felt, Wood & Pedal ASMR
+            engine.setRoomMix(0.0f);
+            engine.setPedalNoiseLevel(pedalLvl);
+            std::vector<float> l(16000, 0.0f), r(16000, 0.0f);
+            engine.setSustainPedal(true);
+            engine.processBlock(l.data(), r.data(), 8000);
+            engine.setSustainPedal(false);
+            engine.processBlock(l.data() + 8000, r.data() + 8000, 8000);
+            outMaxSample = 0.0f;
+            double sq = 0.0;
+            for (size_t i = 0; i < l.size(); ++i)
+            {
+                float v = 0.5f * (std::abs(l[i]) + std::abs(r[i]));
+                outMaxSample = std::max(outMaxSample, v);
+                sq += static_cast<double>(v * v);
+            }
+            return 20.0f * std::log10(static_cast<float>(std::sqrt(sq / l.size())) + 1e-12f);
+        };
+
+        float maxAtZero = 1.0f, maxAtFull = 0.0f;
+        float pedalZeroDb = measurePedalPumpRms(0.0f, maxAtZero);
+        float pedalFullDb = measurePedalPumpRms(1.0f, maxAtFull);
+        bool pedalPass = (maxAtZero == 0.0f && pedalFullDb > -58.0f);
+        if (!pedalPass) allPassed = false;
+        std::cout << "Sustain Pedal Noise (0% Peak=" << std::scientific << std::setprecision(2) << maxAtZero
+                  << std::fixed << std::setprecision(1) << " [" << pedalZeroDb << " dB] -> 100% RMS=" << pedalFullDb
+                  << " dBFS) -> " << (pedalPass ? "[PASS: 0% Silent & 100% Active]" : "[FAIL]") << "\n";
+
+        // 2. Glass Harmonica Zero-Impact Swell Audit (Preset 41 = presets[40])
+        {
+            applyFullPreset(engine, presets[40]);
+            engine.setRoomMix(0.0f);
+            constexpr int kSwellN = 22050; // 500 ms
+            std::vector<float> gl(kSwellN, 0.0f), gr(kSwellN, 0.0f);
+            engine.noteOn(67, 0.80f); // G4 crystal bowl
+            engine.processBlock(gl.data(), gr.data(), kSwellN);
+            float pk8ms = 0.0f, pk350ms = 0.0f;
+            for (int i = 0; i < 353; ++i) // First 8 ms
+                pk8ms = std::max(pk8ms, 0.5f * (std::abs(gl[static_cast<size_t>(i)]) + std::abs(gr[static_cast<size_t>(i)])));
+            for (int i = 14000; i < 18000; ++i) // ~317..408 ms sustained singing bowl
+                pk350ms = std::max(pk350ms, 0.5f * (std::abs(gl[static_cast<size_t>(i)]) + std::abs(gr[static_cast<size_t>(i)])));
+            float ratio = (pk350ms > 1e-6f) ? (pk8ms / pk350ms) : 1.0f;
+            bool glassPass = (pk350ms > 0.02f && ratio < 0.15f);
+            if (!glassPass) allPassed = false;
+            std::cout << "Glass Harmonica Swell (0..8ms Peak=" << std::setprecision(4) << pk8ms
+                      << " vs 350ms Singing Peak=" << pk350ms << ", Ratio=" << std::setprecision(1) << (ratio * 100.0f)
+                      << "%) -> " << (glassPass ? "[PASS: Pure Zero-Clank Friction Swell]" : "[FAIL]") << "\n";
+        }
+
+        // 3. Hohner Clavinet D6 Out-of-Phase (C-D) vs Dual-Coil (C+D) Comb Filter Activity
+        {
+            auto renderClavSym = [&](float sym) -> std::vector<float> {
+                applyFullPreset(engine, presets[17]); // Preset 18: Hohner D6 Out-of-Phase Funk
+                engine.setRoomMix(0.0f);
+                engine.setPickupSymmetry(sym);
+                std::vector<float> l(22050, 0.0f), r(22050, 0.0f);
+                engine.noteOn(48, 0.82f);
+                engine.noteOn(60, 0.80f);
+                engine.processBlock(l.data(), r.data(), 22050);
+                return l;
+            };
+            auto clavOutPhase = renderClavSym(0.02f);
+            auto clavInPhase  = renderClavSym(0.92f);
+            float clavCombDeltaDb = computeRmsDiffDb(clavOutPhase, clavInPhase);
+            bool clavPass = (clavCombDeltaDb > -15.0f);
+            if (!clavPass) allPassed = false;
+            std::cout << "Clavinet D6 Dual-Pickup Comb (C-D Out-of-Phase vs C+D In-Phase Delta: "
+                      << clavCombDeltaDb << " dB) -> "
+                      << (clavPass ? "[PASS: Authentic Dual-Coil Phasing]" : "[FAIL]") << "\n";
+        }
+    }
 
     std::cout << std::string(100, '-') << "\n";
     return allPassed ? 0 : 1;

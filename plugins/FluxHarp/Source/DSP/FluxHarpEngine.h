@@ -205,6 +205,7 @@ public:
     void setReleaseTime(float val)      { voiceParams_.releaseTime      = std::max(0.0f, std::min(1.0f, val)); }
     void setBloomThreshold(float val)   { voiceParams_.bloomThreshold   = std::max(0.0f, std::min(1.0f, val)); }
     void setDamperNoiseLevel(float val) { voiceParams_.damperNoiseLevel = std::max(0.0f, std::min(1.0f, val)); }
+    void setPedalNoiseLevel(float val)  { voiceParams_.pedalNoiseLevel  = std::max(0.0f, std::min(1.0f, val)); }
 
     void setReedRandomSeed(int userSeed, int styleIdx = 0)
     {
@@ -322,7 +323,7 @@ public:
         if (wasDown != down)
         {
             // Physical sustain-pedal rod & 88-key damper bar lift/drop mechanical sound!
-            sharedHarp_.triggerSustainPedalAction(down);
+            sharedHarp_.triggerSustainPedalAction(down, voiceParams_.pedalNoiseLevel);
         }
         if (wasDown && !down)
         {
@@ -518,7 +519,7 @@ public:
             sharedHarp_.processSample(sustainPedalDown_,
                                       voiceParams_.keyWoodLevel,
                                       voiceParams_.damperNoiseLevel,
-                                      voiceParams_.coilInductance,
+                                      voiceParams_.pedalNoiseLevel,
                                       sumDiL,
                                       sumDiR,
                                       sharedMicMechL,

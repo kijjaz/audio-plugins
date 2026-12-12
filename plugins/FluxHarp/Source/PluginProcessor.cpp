@@ -262,7 +262,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "damperNoise", "Key-Off Damper & Harp",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.58f, pctAttr));
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.48f, pctAttr));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "pedalNoise", "Sustain Pedal Noise",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.35f, pctAttr));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "unevenness", "88-Reed Seed Spread",
@@ -402,6 +406,7 @@ void FluxHarpAudioProcessor::updateEngineParameters()
     engine_.setReleaseTime(*apvts_.getRawParameterValue("releaseTime"));
     engine_.setBloomThreshold(*apvts_.getRawParameterValue("bloomThreshold"));
     engine_.setDamperNoiseLevel(*apvts_.getRawParameterValue("damperNoise"));
+    engine_.setPedalNoiseLevel(*apvts_.getRawParameterValue("pedalNoise"));
 
     bool stereoMic = (*apvts_.getRawParameterValue("micStereo") > 0.5f);
     engine_.setAcousticMic(*apvts_.getRawParameterValue("micLevel"),
@@ -469,6 +474,7 @@ void FluxHarpAudioProcessor::loadPreset(int index)
     setParam("releaseTime",    p.releaseTime);
     setParam("bloomThreshold", p.bloomThreshold);
     setParam("damperNoise",    p.damperNoiseLevel);
+    setParam("pedalNoise",     p.pedalNoiseLevel);
     setParam("micStereo",      p.micStereo ? 1.0f : 0.0f);
     setParam("micLevel",       p.micLevel);
     setParam("micMovements",   p.micMovements);

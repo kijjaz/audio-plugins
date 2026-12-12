@@ -47,6 +47,7 @@ static void applyPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpAudio
     engine.setVelToTone(p.velToTone);
     engine.setVelToBell(p.velToBell);
     engine.setVelToAction(p.velToAction);
+    engine.setPedalNoiseLevel(p.pedalNoiseLevel);
 }
 
 struct ParamTestResult
@@ -213,6 +214,7 @@ int main()
     results.push_back(testContinuousParam("releaseTime",             p0, [](auto& e, float v){ e.setReleaseTime(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("keyWoodLevel",            p0, [](auto& e, float v){ e.setKeyWoodLevel(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("damperNoise",             p0, [](auto& e, float v){ e.setDamperNoiseLevel(v); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("pedalNoise",              p0, [](auto& e, float v){ e.setPedalNoiseLevel(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("unevenness (Reed Spread)",p0, [](auto& e, float v){ e.setUnevenness(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("micLevel (Acoustic Mic)", p0, [](auto& e, float v){ e.setAcousticMic(v, 0.7f, 0.8f, true, 0.0f); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("micMovements",            p0, [](auto& e, float v){ e.setAcousticMic(0.8f, v, 0.7f, true, 0.0f); }, 0.0f, 1.0f));
@@ -253,7 +255,7 @@ int main()
         [](auto& e, float v){ e.setTransducerModel(v < 0.5f ? 0 : 15); }, 0.0f, 1.0f));
 
     std::cout << "=================================================================================================\n";
-    std::cout << "  FLUXHARP v0.6.0 LIVE PARAMETER CHANGE CLICK / POP / ZIPPER AUDIT                               \n";
+    std::cout << "  FLUXHARP v0.6.1 LIVE PARAMETER CHANGE CLICK / POP / ZIPPER AUDIT                               \n";
     std::cout << "=================================================================================================\n";
     std::cout << std::left << std::setw(32) << "Parameter"
               << std::setw(11) << "BaseStep"

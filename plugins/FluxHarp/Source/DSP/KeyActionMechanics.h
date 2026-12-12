@@ -18,6 +18,15 @@ namespace FluxHarpDSP
  * Preserves all ongoing resonator & filter states continuously across rapid re-strikes so
  * re-pressing an active key never introduces state-reset clicks.
  */
+enum class ExciterFamily : int
+{
+    EpFeltHammer = 0,     // 0: 4-Stage Rhodes / Wurli / CP-80 wooden keybed + pedestal felt + wool damper
+    ClavRubberTangent,    // 1: Hohner D6 rubber tangent snap + yarn string-damper "chk" release
+    AcousticMallet,       // 2: Yarn / Cord / Wood mallet-head impact (ZERO piano keybed thud!)
+    PluckNailPad,         // 3: Kalimba thumbnail / Pianet adhesive pad pluck + hollow gourd tap
+    ContinuousFrictionBow // 4: Pure bowed / wet-finger glass friction swell (ZERO hammer impact!)
+};
+
 class KeyActionMechanics
 {
 public:
@@ -69,7 +78,8 @@ public:
                         float hammerHardnessParam,
                         bool isPluckedPad,
                         const KeyPhysicalProfile& profile,
-                        float velToActionDepth = 1.0f)
+                        float velToActionDepth = 1.0f,
+                        ExciterFamily family = ExciterFamily::EpFeltHammer)
     {
         const bool wasActive = active_;
         active_ = true;
@@ -77,6 +87,7 @@ public:
         hammerFired_ = false;
         keyBottomFired_ = false;
         elapsedSec_ = 0.0f;
+        exciterFamily_ = family;
 
         // If damper choke was still decaying from a rapid release, let it decay faster smoothly (no hard cut)
         if (wasActive && chokeEnv_ > 0.0f)
@@ -94,40 +105,125 @@ public:
 
         float vNorm = std::max(0.01f, std::min(1.0f, rawVelocity));
 
-        // Heavier wooden keys require slightly more finger force to overcome inertia at feather touch,
-        // while delivering heavier momentum at firm strikes.
         float frictionLoss = 0.04f * keyMass * (1.0f - 0.55f * vNorm);
         float vAfterFriction = std::max(0.015f, (vNorm - frictionLoss) / (1.0f - frictionLoss));
         effectiveHammerVel_ = std::min(1.0f, vAfterFriction * (1.0f + 0.30f * (1.0f / keyMass - 1.0f)));
 
-        // Non-linear "Full Sound Emergence" (Body Bloom) base factor:
         float inertiaPivot = 0.38f * keyMass;
         float vRatio = effectiveHammerVel_ / std::max(0.10f, inertiaPivot);
         float vPow3 = vRatio * vRatio * vRatio;
         bodyBloomFactor_ = 0.06f + 0.94f * (vPow3 / (1.0f + vPow3));
 
-        // Stage 1: Escapement travel time before hammer strikes tine/reed
-        // (Sticky-pad plucked reeds lift immediately as the key descends!)
+        float hardness = std::max(0.05f, std::min(1.0f, hammerHardnessParam * profile.hammerDurometer));
+        float actVel = (1.0f - velToActionDepth) * 0.55f + velToActionDepth * effectiveHammerVel_;
+        float actRaw = (1.0f - velToActionDepth) * 0.55f + velToActionDepth * vNorm;
+        float velActionScale = std::pow(std::max(0.01f, actVel), 1.42f);
+
+        float keyNorm = static_cast<float>(std::max(21, std::min(108, midiNote)) - 21) / 87.0f;
+        float keyLengthFactor = 1.0f + 0.22f * (keyNorm - 0.5f);
+        float f0Approx = 440.0f * std::pow(2.0f, static_cast<float>(midiNote - 69) / 12.0f);
+
+        if (family == ExciterFamily::ContinuousFrictionBow)
+        {
+            // Pure Bowed / Rubbed Glass Harmonica: immediate onset, ZERO hammer hit & ZERO keybed thud!
+            escapementTimeSec_  = 0.0f;
+            keyBottomTimeSec_   = 0.0005f;
+            scrapeAmp_          = 0.065f * velActionScale;
+            scrapeEnv_          = std::max(scrapeEnv_, 1.0f);
+            scrapeDecayCoeff_   = std::exp(-dt_ / 0.028f);
+            updateScrapeFilter(2200.0f * woodStiff, 1.6f, !wasActive);
+            thudTargetAmp_      = 0.0f;
+            keyBottomTargetAmp_ = 0.0f;
+            harpImpulseScale_   = 0.0f;
+            return;
+        }
+        else if (family == ExciterFamily::AcousticMallet)
+        {
+            // Yarn / Cord / Wood Mallet: immediate strike, pitched mallet-head puff/tap, ZERO piano keybed boom!
+            escapementTimeSec_ = 0.00015f;
+            keyBottomTimeSec_  = 0.00025f;
+            scrapeAmp_         = (0.42f * velActionScale * (0.55f + 0.75f * hardness)) / feltCushion;
+            scrapeEnv_         = std::max(scrapeEnv_, 1.0f);
+            scrapeDecayCoeff_  = std::exp(-dt_ / (0.0042f - 0.0022f * hardness));
+
+            float malletFreq = std::min(4800.0f, (460.0f + 2300.0f * hardness * hardness) * std::pow(f0Approx / 261.63f, 0.28f));
+            updateScrapeFilter(malletFreq, 1.15f, !wasActive);
+
+            const float mFreqs[3]  = { 235.0f, 540.0f * keyLengthFactor, 1180.0f * keyLengthFactor };
+            const float mDecays[3] = { 0.0085f, 0.0050f, 0.0028f };
+            for (int i = 0; i < 3; ++i)
+            {
+                float w = 2.0f * 3.14159265358979323846f * (mFreqs[i] * woodStiff) * dt_;
+                float r = std::exp(-dt_ / mDecays[i]);
+                woodCos_[i] = r * std::cos(w);
+                woodSin_[i] = r * std::sin(w);
+            }
+            thudTargetAmp_      = 0.0f;
+            keyBottomTargetAmp_ = 0.32f * std::pow(std::max(0.01f, actRaw), 1.38f) * (0.5f + 0.7f * hardness);
+            harpImpulseScale_   = 0.0f; // No 88-key electric-piano harp rail thud!
+            return;
+        }
+        else if (family == ExciterFamily::PluckNailPad)
+        {
+            // Kalimba Thumbnail / Pianet Pad: crisp nail/pad release + small hollow gourd tap, ZERO piano keybed boom!
+            escapementTimeSec_ = 0.00025f * keyMass;
+            keyBottomTimeSec_  = 0.0009f;
+            scrapeAmp_         = 0.34f * velActionScale * (0.55f + 0.70f * hardness);
+            scrapeEnv_         = std::max(scrapeEnv_, 1.0f);
+            scrapeDecayCoeff_  = std::exp(-dt_ / 0.0024f);
+            updateScrapeFilter((1400.0f + 1600.0f * hardness) * woodStiff, 1.45f, !wasActive);
+
+            const float pFreqs[3]  = { 270.0f, 560.0f * keyLengthFactor, 1140.0f * keyLengthFactor };
+            const float pDecays[3] = { 0.014f, 0.0075f, 0.0035f };
+            for (int i = 0; i < 3; ++i)
+            {
+                float w = 2.0f * 3.14159265358979323846f * (pFreqs[i] * woodStiff) * dt_;
+                float r = std::exp(-dt_ / pDecays[i]);
+                woodCos_[i] = r * std::cos(w);
+                woodSin_[i] = r * std::sin(w);
+            }
+            thudTargetAmp_      = 0.0f;
+            keyBottomTargetAmp_ = 0.34f * std::pow(std::max(0.01f, actRaw), 1.40f);
+            harpImpulseScale_   = 0.0f;
+            return;
+        }
+        else if (family == ExciterFamily::ClavRubberTangent)
+        {
+            // Hohner D6 Clavinet Rubber Tangent striking Steel String on Metal Anvil: ultra-fast & snappy!
+            escapementTimeSec_ = (0.00035f + 0.0011f * std::pow(1.0f - effectiveHammerVel_, 1.5f)) * keyMass;
+            keyBottomTimeSec_  = escapementTimeSec_ + 0.0006f;
+            scrapeAmp_         = 0.52f * velActionScale * (0.65f + 0.55f * hardness);
+            scrapeEnv_         = std::max(scrapeEnv_, 1.0f);
+            scrapeDecayCoeff_  = std::exp(-dt_ / 0.0020f);
+            updateScrapeFilter((1350.0f + 950.0f * hardness) * woodStiff, 1.65f, !wasActive);
+
+            const float cFreqs[3]  = { 175.0f, 410.0f * keyLengthFactor, 920.0f * keyLengthFactor };
+            const float cDecays[3] = { 0.012f, 0.0065f, 0.0032f };
+            for (int i = 0; i < 3; ++i)
+            {
+                float w = 2.0f * 3.14159265358979323846f * (cFreqs[i] * woodStiff) * dt_;
+                float r = std::exp(-dt_ / cDecays[i]);
+                woodCos_[i] = r * std::cos(w);
+                woodSin_[i] = r * std::sin(w);
+            }
+            thudDecayCoeff_     = std::exp(-dt_ / 0.0040f);
+            thudTargetAmp_      = 0.08f * velActionScale;
+            keyBottomTargetAmp_ = 0.46f * std::pow(std::max(0.01f, actRaw), 1.42f);
+            harpImpulseScale_   = 0.22f;
+            return;
+        }
+
+        // Default Family 0: EpFeltHammer (Rhodes, Wurlitzer, CP-80 Electric Grand)
         if (isPluckedPad)
             escapementTimeSec_ = 0.00025f * keyMass;
         else
             escapementTimeSec_ = (0.0010f + 0.0045f * std::pow(1.0f - effectiveHammerVel_, 1.6f)) * keyMass;
 
-        // Stage 3: Key-bottoming into front-rail felt occurs slightly AFTER hammer strike
         keyBottomTimeSec_ = escapementTimeSec_ + (0.0020f + 0.0050f * (1.0f - effectiveHammerVel_)) * feltCushion;
 
-        // Stage 1 pedestal/cam felt scrape envelope:
-        // Scales with velocity & user Vel->Action sensitivity (zero constant floor when velToAction == 100%)
-        float actVel = (1.0f - velToActionDepth) * 0.55f + velToActionDepth * effectiveHammerVel_;
-        float actRaw = (1.0f - velToActionDepth) * 0.55f + velToActionDepth * vNorm;
-        float velActionScale = std::pow(std::max(0.01f, actVel), 1.42f);
         scrapeAmp_ = (0.38f * velActionScale) / feltCushion;
         scrapeEnv_ = std::max(scrapeEnv_, 1.0f);
         scrapeDecayCoeff_ = std::exp(-dt_ / std::max(0.0014f, (escapementTimeSec_ + 0.0012f) * 0.85f));
-
-        // Configure 3 wooden keystick & pine keybed cavity modal resonators (preserve existing modal U/V!)
-        float keyNorm = static_cast<float>(std::max(21, std::min(108, midiNote)) - 21) / 87.0f;
-        float keyLengthFactor = 1.0f + 0.22f * (keyNorm - 0.5f);
 
         const float baseFreqs[3]  = { 72.0f, 148.0f * keyLengthFactor, 290.0f * keyLengthFactor };
         const float baseDecays[3] = { 0.032f, 0.018f, 0.0095f };
@@ -141,16 +237,13 @@ public:
             woodSin_[i] = r * std::sin(omega);
         }
 
-        // Update filter coefficients WITHOUT zeroing filter state on re-strike
         updateScrapeFilter(780.0f * woodStiff, 1.3f, !wasActive);
 
-        // Stage 2: Smooth low-frequency tonebar structural thud
-        float hardness = std::max(0.05f, std::min(1.0f, hammerHardnessParam * profile.hammerDurometer));
         thudDecayCoeff_ = std::exp(-dt_ / (0.0085f - 0.0035f * hardness));
         thudTargetAmp_  = (0.26f * std::pow(std::max(0.01f, actVel), 1.38f)) * (0.65f + 0.55f * hardness);
 
-        // Stage 3: Wooden keybed bottoming impulse strength
         keyBottomTargetAmp_ = (0.88f * std::pow(std::max(0.01f, actRaw), 1.48f)) * keyMass / feltCushion;
+        harpImpulseScale_   = 1.0f;
     }
 
     /**
@@ -181,6 +274,31 @@ public:
         float releaseSoftness = 1.0f / (1.0f + 1.8f * std::max(0.0f, releaseTimeNorm - 0.25f));
         float energyWeight = normEnergy * std::sqrt(normEnergy) * (0.25f + 0.85f * damperHaloAmount) * releaseSoftness;
 
+        // Family-specific release mechanics!
+        if (exciterFamily_ == ExciterFamily::ContinuousFrictionBow)
+        {
+            // Wet finger / magnetic bow lifting off glass or reed: completely silent & click-free!
+            chokeEnv_ = 0.0f;
+            return;
+        }
+        else if (exciterFamily_ == ExciterFamily::AcousticMallet || exciterFamily_ == ExciterFamily::PluckNailPad)
+        {
+            // Subtle felt damper bar kiss on vibraphone/celeste, zero wooden piano key-return knock!
+            chokeEnv_ = 0.06f * energyWeight;
+            chokeDecayCoeff_ = std::exp(-dt_ / (0.0055f + 0.010f * releaseTimeNorm));
+            return;
+        }
+        else if (exciterFamily_ == ExciterFamily::ClavRubberTangent)
+        {
+            // Signature Hohner D6 Clavinet tangent lift-off & yarn string damper "chk" snap!
+            chokeEnv_ = 0.24f * energyWeight;
+            chokeDecayCoeff_ = std::exp(-dt_ / (0.0028f + 0.0050f * releaseTimeNorm));
+            float returnImpulse = 0.035f * energyWeight;
+            woodModeV_[1] += returnImpulse * 0.45f;
+            woodModeV_[2] += returnImpulse * 0.35f;
+            return;
+        }
+
         // 1. Subtle felt damper pad grazing the vibrating reed (zero constant floor!)
         chokeEnv_ = 0.14f * energyWeight;
         float grazeTau = 0.0045f + 0.010f * releaseTimeNorm;
@@ -206,7 +324,7 @@ public:
             out.hammerStrikeNow       = true;
             out.effectiveHammerVel    = effectiveHammerVel_;
             out.bodyBloomFactor       = bodyBloomFactor_;
-            out.harpRailImpactImpulse += thudTargetAmp_ * 0.45f;
+            out.harpRailImpactImpulse += thudTargetAmp_ * 0.45f * harpImpulseScale_;
             thudEnv_ = std::min(0.65f, thudEnv_ + thudTargetAmp_);
         }
 
@@ -219,8 +337,8 @@ public:
             woodModeV_[2] += keyBottomTargetAmp_ * 0.30f;
 
             // Inject the wooden key-bottoming shockwave into the Shared 88-Key Harp Frame & Tonebars!
-            out.harpRailImpactImpulse += keyBottomTargetAmp_ * 0.85f;
-            thudEnv_ = std::min(0.75f, thudEnv_ + keyBottomTargetAmp_ * 0.18f);
+            out.harpRailImpactImpulse += keyBottomTargetAmp_ * 0.85f * harpImpulseScale_;
+            thudEnv_ = std::min(0.75f, thudEnv_ + keyBottomTargetAmp_ * 0.18f * harpImpulseScale_);
         }
 
         float white = nextWhiteNoise();
@@ -277,7 +395,9 @@ public:
             if (releasePhase_ > 6.2831853f)
                 releasePhase_ -= 6.2831853f;
 
-            float muteWave = std::sin(releasePhase_) * 0.35f + white * 0.45f;
+            float muteWave = (exciterFamily_ == ExciterFamily::ClavRubberTangent)
+                ? (std::sin(releasePhase_ * 2.0f) * 0.24f + white * 0.76f)
+                : (std::sin(releasePhase_) * 0.35f + white * 0.45f);
             chokeSig = muteWave * chokeEnv_ * 0.11f;
             chokeEnv_ *= chokeDecayCoeff_;
         }
@@ -337,6 +457,8 @@ private:
 
     int   midiNote_ = 60;
     uint32_t rngState_ = 12345u;
+    ExciterFamily exciterFamily_ = ExciterFamily::EpFeltHammer;
+    float harpImpulseScale_ = 1.0f;
 
     float elapsedSec_ = 0.0f;
     float escapementTimeSec_ = 0.002f;

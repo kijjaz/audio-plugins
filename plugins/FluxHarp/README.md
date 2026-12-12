@@ -1,19 +1,27 @@
-# FluxHarp (v0.6.0)
+# FluxHarp (v0.6.1)
 
-**16-Model Physical Moving-Reed, Wire, Mallet, Glass & Phase-Modulation Bell Synthesizer with Live Harmonic/Inharmonic/PM Analyzer (VST3, AU, Standalone)**
+**16-Model Physical Moving-Reed, Wire, Mallet, Glass & Dual-Branch Phase-Modulation Synthesizer with Live Harmonic/Inharmonic/PM Analyzer (VST3, AU, Standalone)**
 
 ---
 
 ## 📦 Direct 1-Click Downloads (GitHub Releases — No Login Required)
 
-* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.0/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
-* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.0/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
-* 📄 **[Mathematical Reference (`FluxHarp_Mathematics.pdf`)](docs/FluxHarp_Mathematics.pdf)** *(10-page LaTeX/PDF derivation of every DSP component)*
+* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.1/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
+* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.1/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 📄 **[Mathematical Reference (`FluxHarp_Mathematics.pdf`)](docs/FluxHarp_Mathematics.pdf)** *(LaTeX/PDF derivation of every DSP component)*
 * ⚙️ **[View GitHub Actions CI Build Runs](https://github.com/kijjaz/audio-plugins/actions/workflows/fluxharp.yml)**
 
 ---
 
-## 🌟 What's New in v0.6.0
+## 🌟 What's New in v0.6.1
+
+* **Dedicated Sustain Pedal Noise Knob (`PEDAL`, `0..100%`):** Independently adjust sustain-pedal push-rod oak-rail thump and 88-damper felt bar whoosh right in `3. ACTION, PEDAL & SEED` (`0%` = completely silent on both DI and Acoustic Mic).
+* **16-Harmonic Dispersive String & Hohner D6 Dual-Pickup Comb Core:** `Clavinet String` and `Electric Grand (CP-80)` now synthesize dispersive stiff-string harmonics `1f..18f` with continuous Hohner D6 `C-D` Out-of-Phase Nasal Funk, Pure Bridge `D` Bite, and Full `C+D` Dual-Coil pickup phasing, plus rubber-tangent snap and note-off yarn *"chk"* string damping.
+* **Pitch-Tracked `f0` Quarter-Wave Resonator Tubes & Model-Aware Exciters:** `Rosewood Marimba`, `Vibraphone Bar` (with `5.6 Hz` butterfly motor fan depth controlled by `PICKUP GAP` from Jazz Club shimmer to Still-Fan Concert Vibe), and `Orchestral Mustel Celesta` now use pitched yarn/cord/felt mallet-head puffs (`0%` piano keybed wood thud), key-tracked `f0` Helmholtz tubes/boxes, and clean acoustic radiation.
+* **Wurlitzer Inverse-Slot Comb, Zero-Impact Glass Harmonica & Dual-Branch DX7 PM:** Added narrow comb-slot capacitance pinch + solder-damped upper modes for authentic Wurlitzer 200A/140B midrange bark, pure zero-strike wet-finger friction swells for `Franklin Singing Glass Harmonica`, and a parallel `1:1 Body + C:M Tine` Dual-Branch DX7 Phase-Modulation core.
+* **52 Re-Voiced Category-Sorted Factory Presets (`0.0 dB` Unity Trim):** Completely re-voiced all 52 presets across `[TINE]`, `[REED]`, `[CLAV & WIRE]`, `[MALLET & PLUCK]`, `[FM / DX EP]`, `[GLASS & BOW]`, and `[FANTASY / MIC / REF]` so real-world instruments sound genuinely distinct alongside creative hybrids.
+
+## 🌟 Highlights from v0.6.0
 
 * **Energy-Conserving Moving-Reed Soft-Hammer Absorption vs. Hard-Hit Addition:** Pressing a low-velocity `noteOn` on an already-vibrating loud reed no longer makes it go quiet suddenly. Escapement dynamic hammer inertia + phase-preserving viscoelastic Rayleigh felt contact smoothly absorb ~20-35% of excess vibration energy (`~1.6-2.6 dB`) while preserving reed momentum, whereas harder strikes add `+13-16 dB` of energy cleanly.
 * **Mixable 2-Op Phase-Modulation (`FM-Style`) Tone & Bell Layer:** Blend a parallel 2-operator Phase-Modulation synthesizer (`PM Mix 0..100%`, 8 modulator ratios `1:1`, `1:2`, `1:3`, `1:4`, `1:7`, `1:11`, `1:14`, `1:3.5`, and `PM Bite`) continuously with ANY physical reed, tine, wire, mallet, or glass resonator, with live blue Bessel sideband visualization and `16.2 kHz` Carson bandwidth guarding (`<= 0.14 dB` 44.1/96 kHz parity).

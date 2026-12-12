@@ -244,11 +244,11 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
                  "pickupModel");
 
     setupKnob(pickupDistanceSlider_, pickupDistanceLabel_, "PICKUP GAP", "pickupDistance",
-              "Pickup Gap (Nonlinear Bark Harmonics)",
-              "Distance in mm between resonator tip and pickup. Turn LEFT (0.4 mm) to boost nonlinear 2f-5f bark harmonics and growl on hard hits; turn RIGHT (3.0 mm) for pure, glassy fundamental + bell clarity.");
+              "Pickup Gap (Nonlinear Bark / Vibe Motor Depth)",
+              "Distance in mm between resonator and pickup (0.4 mm = chewy Rhodes bark or Wurlitzer comb-slot rasp; 3.0 mm = glassy clarity). On Vibraphone Bar, controls 5.6 Hz Butterfly Motor Fan depth (0.4 mm = Jazz Club motor shimmer, 3.0 mm = Still-Fan Concert Vibe)!");
     setupKnob(pickupSymmetrySlider_, pickupSymmetryLabel_, "BODY / OCT", "pickupSymmetry",
-              "Pickup Symmetry (1f Fundamental vs 2f Octave)",
-              "Shifts pickup alignment. Turn LEFT (0%) to boost the even 2f octave harmonic for a woody, hollow tone; turn RIGHT (100%) to maximize deep 1f fundamental body (watch 1f vs 2f in the center graph!).");
+              "Pickup Symmetry & Clavinet D6 Dual-Pickup Phase",
+              "On Tines/Reeds: LEFT (0%) boosts 2f octave hollow bark; RIGHT (100%) boosts deep 1f fundamental. On Clavinet D6 String: morphs the C/D rocker switches from Out-of-Phase Nasal Funk (0% = C-D) -> Pure Bridge Bite (34% = D) -> Full Dual-Coil Rock (100% = C+D)!");
     setupKnob(coilInductanceSlider_, coilInductanceLabel_, "WARMTH", "coilInductance",
               "Pickup Warmth (High-Overtone Roll-off)",
               "Models pickup coil inductance (amber filter curve in the center analyzer). Turn LEFT (0%) for open studio sparkle; turn RIGHT (100%) for warm vintage high-overtone roll-off.");
@@ -372,24 +372,28 @@ FluxHarpAudioProcessorEditor::FluxHarpAudioProcessorEditor(FluxHarpAudioProcesso
     registerHelp(seedDiceBtn_, "Roll Random Seed (RND)", "Instantly generates a brand-new random 88-reed seed (#0001-#9999) and updates the 88-reed fingerprint graph above!");
 
     setupKnob(strikePositionSlider_, strikePositionLabel_, "STRIKE POS",   "strikePosition",
-              "Hammer / Pluck Strike Position (Root vs Center Node)",
-              "Moves where the hammer strikes along the resonator! Turn LEFT (100% Root) for sharp clav/koto upper-harmonic bite near the bridge; CENTER (Classic) for balanced EP tone; RIGHT (+100% Node) to cancel even 2f harmonics for a woody, hollow clarinet-like reed!");
-    setupKnob(keyWoodSlider_,      keyWoodLabel_,      "KEY-ON THUD",    "keyWoodLevel",
-              "Key-On Wooden Thud",
-              "Volume of the physical wooden keystick bottoming into the pine keybed and front-rail felt on note attack (scales with VEL > ACTION).");
-    setupKnob(damperNoiseSlider_,  damperNoiseLabel_,  "KEY-OFF DAMPER", "damperNoise",
-              "Key-Off Damper Felt & Harp Halo",
-              "Controls sympathetic 88-key harp resonance and the subtle felt-on-metal graze when releasing a vibrating reed (automatically silent if the note has already faded out!).");
-    setupKnob(unevennessSlider_,   unevennessLabel_,   "REED SPREAD",    "unevenness",
+              "Hammer / Tangent / Mallet Strike Position",
+              "Moves where the exciter strikes along the bar or string! Turn LEFT (Root/Bridge) for harpsichord/clav upper-harmonic bite; CENTER (Classic) for balanced tone; RIGHT (Center Node) to cancel even 2f harmonics for a woody, hollow reed!");
+    setupKnob(keyWoodSlider_,      keyWoodLabel_,      "KEY-ON",         "keyWoodLevel",
+              "Model-Aware Key-On / Mallet / Tangent Transient",
+              "Automatically adapts to the active instrument: wooden keybed thud on Electric Pianos, snappy rubber-tangent click on Clavinet D6, yarn/wood mallet-head puff on Vibraphone & Marimba, thumbnail tap on Kalimba, or airy finger touch on Glass Harmonica!");
+    setupKnob(damperNoiseSlider_,  damperNoiseLabel_,  "KEY-OFF",        "damperNoise",
+              "Key-Off Damper & String Release Snap",
+              "Controls note-off damper felt graze (or signature Hohner Clavinet D6 yarn string-damper 'chk' release snap!) plus sympathetic harp halo -- strictly proportional to remaining vibration energy!");
+    setupKnob(pedalNoiseSlider_,   pedalNoiseLabel_,   "PEDAL",          "pedalNoise",
+              "Sustain Pedal Push-Rod & 88-Damper Felt Level",
+              "Dedicated volume control for the physical sustain-pedal push-rod thump (in DI) and 88-key felt damper-bar lift/drop whoosh (in Acoustic Mic). Set to 0% for completely silent pedaling!");
+    setupKnob(unevennessSlider_,   unevennessLabel_,   "SPREAD",         "unevenness",
               "88-Reed Seed Tolerance Spread",
-              "How strongly the active Reed Seed (#0001-#9999) differentiates the 88 reeds. 0% = uniform factory blueprint; 100% = full vintage reed-to-reed character in overtones, bark, decay, and tuning.");
-    setupKnob(strikeJitterSlider_, strikeJitterLabel_, "HIT VARIATION",  "strikeJitter",
+              "How strongly the active Reed Seed (#0001-#9999) differentiates the 88 notes. 0% = uniform concert blueprint; 100% = full vintage note-to-note character in overtones, bark, decay, and tuning.");
+    setupKnob(strikeJitterSlider_, strikeJitterLabel_, "HIT VAR",        "strikeJitter",
               "Hit-to-Hit Organic Variation",
-              "Adds subtle, natural round-robin micro-variations when pressing the exact same key repeatedly (slight hammer lateral tracking, felt patch texture, and sub-cent reed air drift).");
+              "Adds subtle, natural round-robin micro-variations when pressing the exact same key repeatedly (slight hammer/mallet lateral tracking, felt texture, and sub-cent air drift).");
 
     strikePositionAttach_ = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "strikePosition", strikePositionSlider_);
     keyWoodAttach_        = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "keyWoodLevel",   keyWoodSlider_);
     damperNoiseAttach_    = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "damperNoise",    damperNoiseSlider_);
+    pedalNoiseAttach_     = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "pedalNoise",     pedalNoiseSlider_);
     unevennessAttach_     = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "unevenness",     unevennessSlider_);
     strikeJitterAttach_   = std::make_unique<SliderAttachment>(audioProcessor_.getAPVTS(), "strikeJitter",   strikeJitterSlider_);
 
@@ -675,7 +679,7 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
 
     g.setColour(juce::Colour(0xFF7AE582));
     g.setFont(juce::Font(11.0f, juce::Font::bold));
-    g.drawText("v0.6.0", 142, 11, 54, 20, juce::Justification::centredLeft);
+    g.drawText("v0.6.1", 142, 11, 54, 20, juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(0xFFBBA78C));
     g.setFont(juce::Font(10.5f, juce::Font::plain));
@@ -772,7 +776,7 @@ void FluxHarpAudioProcessorEditor::paint(juce::Graphics& g)
 
     drawSectionCard({ x1, row1Y, colW, cardH }, "1. REED, PICKUP & BELL",    "16 Models | Bell Decay",       juce::Colour(0xFFE5A93C));
     drawSectionCard({ x2, row1Y, colW, cardH }, "2. INHARMONICS & ENVELOPE", "Ratios | Sustain | Release",   juce::Colour(0xFFF4A261));
-    drawSectionCard({ x3, row1Y, colW, cardH }, "3. STRIKE, ACTION & SEED",  "Strike Pos & 88-Reed Seed",    juce::Colour(0xFFE9C46A));
+    drawSectionCard({ x3, row1Y, colW, cardH }, "3. ACTION, PEDAL & SEED",   "Strike | Pedal | 88-Seed",     juce::Colour(0xFFE9C46A));
 
     drawSectionCard({ x1, row2Y, colW, cardH }, "4. ACOUSTIC PIANO MIC",     "Room & Movement Mic",          juce::Colour(0xFF52B788));
     drawSectionCard({ x2, row2Y, colW, cardH }, "5. PREAMP, PHASER & EQ",    "Amp | Phaser | 3-Band EQ",     juce::Colour(0xFFE76F51));
@@ -908,9 +912,9 @@ void FluxHarpAudioProcessorEditor::resized()
         shelf.removeFromRight(6.0f);
         reedStyleBox_.setBounds(shelf.toNearestInt());
 
-        juce::Slider* s[5] = { &strikePositionSlider_, &keyWoodSlider_, &damperNoiseSlider_, &unevennessSlider_, &strikeJitterSlider_ };
-        juce::Label*  l[5] = { &strikePositionLabel_,  &keyWoodLabel_,  &damperNoiseLabel_,  &unevennessLabel_,  &strikeJitterLabel_ };
-        layoutCardKnobs(box, s, l, 5);
+        juce::Slider* s[6] = { &strikePositionSlider_, &keyWoodSlider_, &damperNoiseSlider_, &pedalNoiseSlider_, &unevennessSlider_, &strikeJitterSlider_ };
+        juce::Label*  l[6] = { &strikePositionLabel_,  &keyWoodLabel_,  &damperNoiseLabel_,  &pedalNoiseLabel_,  &unevennessLabel_,  &strikeJitterLabel_ };
+        layoutCardKnobs(box, s, l, 6);
     }
 
     // Card 4: Acoustic Piano Mic (4 Knobs)

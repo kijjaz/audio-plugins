@@ -122,21 +122,26 @@ public:
     /**
      * Physical sustain-pedal push-rod & 88-key aluminum damper bar movement!
      * Pedal-down lifts all 88 felt dampers off the tines/reeds; pedal-up drops the felt bar back.
+     * Strictly scaled by pedalNoiseLevel (0% = completely silent on both DI and Mic!).
      */
-    void triggerSustainPedalAction(bool pedalDown)
+    void triggerSustainPedalAction(bool pedalDown, float pedalNoiseLevel = 0.45f)
     {
-        float thump = pedalDown ? 0.24f : 0.30f;
+        float pLvl = std::max(0.0f, std::min(1.0f, pedalNoiseLevel));
+        if (pLvl <= 0.0005f)
+            return;
+
+        float thump = (pedalDown ? 0.26f : 0.32f) * pLvl;
         kbV_[0] += thump * 0.45f;
         kbV_[1] += thump * 0.30f;
         mhV_[0] += thump * 0.25f;
         mhV_[1] += thump * 0.18f;
-        pedalBrushEnv_ = std::max(pedalBrushEnv_, pedalDown ? 0.42f : 0.55f);
+        pedalBrushEnv_ = std::max(pedalBrushEnv_, (pedalDown ? 0.48f : 0.62f) * pLvl);
     }
 
     void processSample(bool /*sustainPedalDown*/,
                        float keyWoodLevel,
                        float sympatheticLevel,
-                       float /*hfDamping*/,
+                       float pedalNoiseLevel,
                        float& outDiL,
                        float& outDiR,
                        float& outMicMechL,
@@ -201,10 +206,10 @@ public:
         coilLpR_ = (1.0f - coilLpCoeff_) * rawPickupR + coilLpCoeff_ * coilLpR_;
 
         float woodScale = keyWoodLevel * 0.45f;
-        float harpPickupScale = sympatheticLevel * 0.42f;
+        float harpPickupScale = std::max(sympatheticLevel, pedalNoiseLevel * 0.85f) * 0.42f;
 
-        outDiL += plateDispl * panL * woodScale + coilLpL_ * (woodScale * 0.45f + harpPickupScale);
-        outDiR += plateDispl * panR * woodScale + coilLpR_ * (woodScale * 0.45f + harpPickupScale);
+        outDiL += plateDispl * panL * (woodScale + pedalNoiseLevel * 0.18f) + coilLpL_ * (woodScale * 0.45f + harpPickupScale);
+        outDiR += plateDispl * panR * (woodScale + pedalNoiseLevel * 0.18f) + coilLpR_ * (woodScale * 0.45f + harpPickupScale);
 
         // 5. Sustain Pedal Damper-Bar Felt Brush + Acoustic Wooden Case Thock into External Microphone
         float pedalAir = 0.0f;
