@@ -88,18 +88,22 @@ private:
     {
         switch (m)
         {
-            case FluxHarpDSP::TransducerModel::IronFork:      return "IRON FORK";
-            case FluxHarpDSP::TransducerModel::BellDyno:      return "BELL DYNO";
-            case FluxHarpDSP::TransducerModel::AmberReed:     return "AMBER 200A";
-            case FluxHarpDSP::TransducerModel::VelvetReed:    return "VELVET 140B";
-            case FluxHarpDSP::TransducerModel::DualFlux:      return "DUAL BILLET";
-            case FluxHarpDSP::TransducerModel::StickyPad:     return "STICKY PAD";
-            case FluxHarpDSP::TransducerModel::ClavTine:      return "CLAV-TINE";
-            case FluxHarpDSP::TransducerModel::GlassCeleste:  return "GLASS CELESTE";
-            case FluxHarpDSP::TransducerModel::ElectricGrand: return "CP WIRE-BAR";
-            case FluxHarpDSP::TransducerModel::CrystalFmFlux: return "CRYSTAL FM";
-            case FluxHarpDSP::TransducerModel::KalimbaTine:   return "KALIMBA GOURD";
-            case FluxHarpDSP::TransducerModel::MagneticBow:   return "E-FLUX BOW";
+            case FluxHarpDSP::TransducerModel::IronFork:        return "IRON FORK";
+            case FluxHarpDSP::TransducerModel::BellDyno:        return "BELL DYNO";
+            case FluxHarpDSP::TransducerModel::AmberReed:       return "AMBER 200A";
+            case FluxHarpDSP::TransducerModel::VelvetReed:      return "VELVET 140B";
+            case FluxHarpDSP::TransducerModel::DualFlux:        return "DUAL BILLET";
+            case FluxHarpDSP::TransducerModel::StickyPad:       return "STICKY PAD";
+            case FluxHarpDSP::TransducerModel::ClavTine:        return "CLAV-TINE";
+            case FluxHarpDSP::TransducerModel::GlassCeleste:    return "GLASS CELESTE";
+            case FluxHarpDSP::TransducerModel::ElectricGrand:   return "CP WIRE-BAR";
+            case FluxHarpDSP::TransducerModel::CrystalFmFlux:   return "CRYSTAL FM";
+            case FluxHarpDSP::TransducerModel::KalimbaTine:     return "KALIMBA GOURD";
+            case FluxHarpDSP::TransducerModel::MagneticBow:     return "E-FLUX BOW";
+            case FluxHarpDSP::TransducerModel::VibraphoneBar:   return "VIBRAPHONE";
+            case FluxHarpDSP::TransducerModel::RosewoodMarimba: return "MARIMBA TUBE";
+            case FluxHarpDSP::TransducerModel::ClavinetString:  return "CLAV STRING";
+            case FluxHarpDSP::TransducerModel::GlassHarmonica:  return "GLASS BOWLS";
         }
         return "IRON FORK";
     }
@@ -170,8 +174,9 @@ private:
                        juce::Justification::centredLeft);
         }
 
-        // E-Flux Magnetic Bow Sustainer Coil visual above center of reed
-        if (vp.model == FluxHarpDSP::TransducerModel::MagneticBow)
+        // E-Flux Magnetic Bow / Glass Harmonica / Kalimba / Marimba / Vibraphone visual cues
+        if (vp.model == FluxHarpDSP::TransducerModel::MagneticBow
+         || vp.model == FluxHarpDSP::TransducerModel::GlassHarmonica)
         {
             float bowX = (leftRootX + tineTipX) * 0.54f;
             g.setColour(juce::Colour(0xFF64DFDF).withAlpha(0.28f));
@@ -179,12 +184,17 @@ private:
             g.setColour(juce::Colour(0xFF48CAE4));
             g.fillRoundedRectangle(bowX - 10.0f, cy - 23.0f, 20.0f, 7.0f, 2.0f);
         }
-        else if (vp.model == FluxHarpDSP::TransducerModel::KalimbaTine)
+        else if (vp.model == FluxHarpDSP::TransducerModel::KalimbaTine
+              || vp.model == FluxHarpDSP::TransducerModel::RosewoodMarimba
+              || vp.model == FluxHarpDSP::TransducerModel::VibraphoneBar)
         {
-            // Kalimba Wooden Gourd Resonator Cavity under root
-            g.setColour(juce::Colour(0xFF6F4518).withAlpha(0.55f));
+            // Gourd / Marimba / Vibraphone Resonator Cavity under bar
+            juce::Colour cavCol = (vp.model == FluxHarpDSP::TransducerModel::VibraphoneBar)
+                ? juce::Colour(0xFF5C7A89)
+                : juce::Colour(0xFF6F4518);
+            g.setColour(cavCol.withAlpha(0.55f));
             g.fillEllipse(leftRootX - 2.0f, cy + 8.0f, 44.0f, 18.0f);
-            g.setColour(juce::Colour(0xFFA47148));
+            g.setColour(cavCol.brighter(0.35f));
             g.drawEllipse(leftRootX - 2.0f, cy + 8.0f, 44.0f, 18.0f, 1.2f);
         }
 
@@ -331,17 +341,19 @@ private:
             ? "I. SOFT FRINGE"
             : ((lastVel > 0.82f && vp.pickupDistance < 0.55f) ? "III. POLE BARK" : "II. FULL BLOOM");
 
+        juce::String pmBadge = (vp.pmMix > 0.01f)
+            ? (" | PM " + juce::String(static_cast<int>(std::round(vp.pmMix * 100.0f))) + "%")
+            : juce::String();
         g.setColour(bloom < 0.42f ? juce::Colour(0xFF8ECAE6)
                                   : (lastVel > 0.82f ? juce::Colour(0xFFF48C06) : juce::Colour(0xFF90BE6D)));
-        g.setFont(juce::Font(9.8f, juce::Font::bold));
-        g.drawText(regimeText + " • BLOOM " + juce::String(static_cast<int>(bloom * 100.0f)) + "%",
+        g.setFont(juce::Font(9.6f, juce::Font::bold));
+        g.drawText(regimeText + " | BLOOM " + juce::String(static_cast<int>(bloom * 100.0f)) + "%" + pmBadge,
                    footer, juce::Justification::centredLeft);
     }
 
     /**
-     * Center Interactive Analyzer: Live + Predictive Harmonics, Overtones & Inharmonic Bell Partials!
-     * Shows exact partial frequency ratios against integer harmonic grid lines (1f..16f),
-     * nonlinear pickup/amp harmonics, Warmth/EQ filter envelope, and Bell Decay T60 tails!
+     * Center Interactive Analyzer: Live + Predictive Harmonics, Overtones, Inharmonics & PM Sidebands!
+     * Pure 7-bit ASCII text + native vector badges (zero UTF-8 mojibake!).
      */
     void drawHarmonicsAndInharmonicsPanel(juce::Graphics& g, juce::Rectangle<float> area)
     {
@@ -354,19 +366,40 @@ private:
         int refMidi = std::max(21, std::min(108, engine_.getLastMidiNote()));
         const auto& prof = engine_.getKeybedProfile88().getProfile(refMidi);
 
-        // Header + Color Legend
+        // Header + Vector Color Legend (pure ASCII + vector shapes!)
         auto header = area.reduced(8.0f, 4.0f).removeFromTop(15.0f);
         g.setColour(juce::Colour(0xFFFFD166));
-        g.setFont(juce::Font(10.5f, juce::Font::bold));
-        g.drawText("HARMONICS • OVERTONES • INHARMONICS", header.removeFromLeft(238.0f), juce::Justification::centredLeft);
+        g.setFont(juce::Font(10.2f, juce::Font::bold));
+        g.drawText("HARMONICS | OVERTONES | INHARMONICS", header.removeFromLeft(224.0f), juce::Justification::centredLeft);
 
-        g.setFont(juce::Font(9.2f, juce::Font::bold));
-        g.setColour(juce::Colour(0xFFFFD166));
-        g.drawText("● 1f FUND", header.removeFromLeft(56.0f), juce::Justification::centredRight);
-        g.setColour(juce::Colour(0xFF4ECDC4));
-        g.drawText("● HARMONIC", header.removeFromLeft(74.0f), juce::Justification::centredRight);
-        g.setColour(juce::Colour(0xFFC77DFF));
-        g.drawText("◆ INHARMONIC / BELL", header, juce::Justification::centredRight);
+        g.setFont(juce::Font(8.8f, juce::Font::bold));
+        auto drawLegendDot = [&](float width, juce::Colour col, const juce::String& lbl, bool diamond) {
+            auto seg = header.removeFromLeft(width);
+            float iy = seg.getCentreY();
+            float ix = seg.getX() + 5.0f;
+            g.setColour(col);
+            if (diamond)
+            {
+                juce::Path d;
+                d.startNewSubPath(ix, iy - 3.3f);
+                d.lineTo(ix + 3.3f, iy);
+                d.lineTo(ix, iy + 3.3f);
+                d.lineTo(ix - 3.3f, iy);
+                d.closeSubPath();
+                g.fillPath(d);
+            }
+            else
+            {
+                g.fillEllipse(ix - 2.8f, iy - 2.8f, 5.6f, 5.6f);
+            }
+            g.drawText(lbl, seg.withTrimmedLeft(11.0f), juce::Justification::centredLeft);
+        };
+
+        drawLegendDot(50.0f, juce::Colour(0xFFFFD166), "1f", false);
+        drawLegendDot(66.0f, juce::Colour(0xFF4ECDC4), "HARM", false);
+        drawLegendDot(66.0f, juce::Colour(0xFFC77DFF), "INHARM", true);
+        if (vp.pmMix > 0.01f || hoveredParam_ == "pmMix" || hoveredParam_ == "pmRatio" || hoveredParam_ == "pmIndex")
+            drawLegendDot(64.0f, juce::Colour(0xFF38BDF8), "PM BELL", false);
 
         auto plot = area.reduced(10.0f, 21.0f);
         plot.removeFromBottom(12.0f); // Leave room for 1f..16f grid labels + footer
@@ -385,7 +418,7 @@ private:
 
         // 1. Draw Integer Harmonic Reference Grid Lines (1f, 2f, 3f, 4f, 5f, 6f, 8f, 12f, 16f)
         const int gridHarmonics[9] = { 1, 2, 3, 4, 5, 6, 8, 12, 16 };
-        const bool highlightGrid = (hoveredParam_ == "inharmonicity");
+        const bool highlightGrid = (hoveredParam_ == "inharmonicity" || hoveredParam_ == "inharmAlgo");
         g.setFont(juce::Font(8.8f, juce::Font::bold));
         for (int h : gridHarmonics)
         {
@@ -401,9 +434,9 @@ private:
                        22, 11, juce::Justification::centred);
         }
 
-        // 2. Compute Exact Physical Partial Ratios & Filter Envelope
+        // 2. Compute Exact Physical Partial Ratios & Filter Envelope (including Inharmonic Algorithm 0..5!)
         float ratios[FluxHarpDSP::CantileverVoice::kNumModes];
-        FluxHarpDSP::CantileverVoice::computePartialRatios(vp.model, vp.inharmonicity, vp.unevenness, prof, ratios);
+        FluxHarpDSP::CantileverVoice::computePartialRatios(vp.model, vp.inharmonicity, vp.unevenness, prof, ratios, vp.inharmAlgo);
 
         float barkAmount = (1.0f - vp.pickupDistance) * (1.0f - vp.pickupDistance);
         float ampDrive   = engine_.getPreampDrive();
@@ -460,47 +493,52 @@ private:
             float decayRibbon; // 0..1 visual T60 tail width
             bool  isInharmonic;
             bool  isFundamental;
+            bool  isPmSideband;
             bool  highlighted;
         };
 
         std::vector<PartialSpike> spikes;
-        spikes.reserve(10);
+        spikes.reserve(15);
+
+        float physVisScale = 1.0f - 0.55f * vp.pmMix;
 
         // A) 1f Fundamental
         float h1Preview = (0.54f + 0.36f * vp.pickupSymmetry) * (1.0f + 0.10f * nodeHollow - 0.08f * rootBite);
         float h1 = hasLiveNote ? std::min(1.0f, 0.35f * h1Preview + 0.95f * liveM0) : h1Preview;
-        bool hi1 = (hoveredParam_ == "pickupSymmetry" || hoveredParam_ == "tonebarSustain" || hoveredParam_ == "bloomThreshold");
-        spikes.push_back({ 1.0f, std::min(0.98f, h1 * evalSpectralFilter(1.0f)), 0.18f + 0.82f * vp.tonebarSustain, false, true, hi1 });
+        bool hi1 = (hoveredParam_ == "pickupSymmetry" || hoveredParam_ == "tonebarSustain"
+                 || hoveredParam_ == "bloomThreshold" || hoveredParam_ == "velToLevel");
+        spikes.push_back({ 1.0f, std::min(0.98f, h1 * evalSpectralFilter(1.0f)), 0.18f + 0.82f * vp.tonebarSustain, false, true, false, hi1 });
 
         // B) Integer Harmonics from Nonlinear Pickup Flux, Symmetry, FM-Flux & Preamp Drive (2f, 3f, 4f, 5f)
         bool isFmModel = (vp.model == FluxHarpDSP::TransducerModel::CrystalFmFlux);
-        bool isGrand   = (vp.model == FluxHarpDSP::TransducerModel::ElectricGrand);
+        bool isGrand   = (vp.model == FluxHarpDSP::TransducerModel::ElectricGrand || vp.model == FluxHarpDSP::TransducerModel::ClavinetString);
         bool hiHarm    = (hoveredParam_ == "pickupDistance" || hoveredParam_ == "pickupSymmetry"
-                       || hoveredParam_ == "preampDrive"    || hoveredParam_ == "strikePosition");
+                       || hoveredParam_ == "preampDrive"    || hoveredParam_ == "strikePosition" || hoveredParam_ == "velToTone");
 
         float h2Base = ((0.22f + 0.56f * (1.0f - vp.pickupSymmetry) + 0.25f * barkAmount + 0.16f * ampDrive)
-                     * evenStrike + (isGrand ? 0.22f : 0.0f));
+                     * evenStrike + (isGrand ? 0.22f : 0.0f)) * physVisScale;
         if (hasLiveNote) h2Base = std::min(1.0f, 0.40f * h2Base + 1.35f * liveM2);
-        bool m2Stretched = (std::abs(ratios[2] - 2.0f) > 0.025f);
+        bool m2Stretched = (std::abs(ratios[2] - std::round(ratios[2])) > 0.025f);
         spikes.push_back({ ratios[2], std::min(0.95f, h2Base * evalSpectralFilter(ratios[2])),
-                           0.14f + 0.55f * vp.tonebarSustain + 0.25f * vp.bellDecay, m2Stretched, false, hiHarm });
+                           0.14f + 0.55f * vp.tonebarSustain + 0.25f * vp.bellDecay, m2Stretched, false, false, hiHarm });
 
-        // Nonlinear flux bark harmonics at exact 3f, 4f, 5f (only draw separate from resonator modes if resonator isn't already sitting on 3f/4f/5f!)
-        float barkH3 = (0.10f + 0.55f * barkAmount + 0.34f * ampDrive + (isFmModel ? 0.32f * vp.chimeLevel : 0.0f)) * oddStrike;
-        float barkH4 = (0.06f + 0.38f * barkAmount * (1.0f - vp.pickupSymmetry) + 0.22f * ampDrive + (isFmModel ? 0.28f * vp.chimeLevel : 0.0f)) * evenStrike;
-        float barkH5 = (0.04f + 0.30f * barkAmount + 0.20f * ampDrive + (isFmModel ? 0.24f * vp.chimeLevel : 0.0f)) * oddStrike;
+        // Nonlinear flux bark harmonics at exact 3f, 4f, 5f
+        float barkH3 = (0.10f + 0.55f * barkAmount + 0.34f * ampDrive + (isFmModel ? 0.32f * vp.chimeLevel : 0.0f)) * oddStrike * physVisScale;
+        float barkH4 = (0.06f + 0.38f * barkAmount * (1.0f - vp.pickupSymmetry) + 0.22f * ampDrive + (isFmModel ? 0.28f * vp.chimeLevel : 0.0f)) * evenStrike * physVisScale;
+        float barkH5 = (0.04f + 0.30f * barkAmount + 0.20f * ampDrive + (isFmModel ? 0.24f * vp.chimeLevel : 0.0f)) * oddStrike * physVisScale;
 
-        if (std::abs(ratios[3] - 3.0f) > 0.12f)
-            spikes.push_back({ 3.0f, std::min(0.88f, barkH3 * evalSpectralFilter(3.0f)), 0.12f + 0.45f * vp.tonebarSustain, false, false, hiHarm });
+        if (std::abs(ratios[3] - 3.0f) > 0.12f && std::abs(ratios[2] - 3.0f) > 0.12f)
+            spikes.push_back({ 3.0f, std::min(0.88f, barkH3 * evalSpectralFilter(3.0f)), 0.12f + 0.45f * vp.tonebarSustain, false, false, false, hiHarm });
         if (std::abs(ratios[5] - 4.0f) > 0.14f && std::abs(ratios[3] - 4.0f) > 0.14f)
-            spikes.push_back({ 4.0f, std::min(0.82f, barkH4 * evalSpectralFilter(4.0f)), 0.10f + 0.38f * vp.tonebarSustain, false, false, hiHarm });
-        if (std::abs(ratios[4] - 5.0f) > 0.16f && std::abs(ratios[5] - 5.0f) > 0.16f)
-            spikes.push_back({ 5.0f, std::min(0.76f, barkH5 * evalSpectralFilter(5.0f)), 0.08f + 0.32f * vp.tonebarSustain, false, false, hiHarm });
+            spikes.push_back({ 4.0f, std::min(0.82f, barkH4 * evalSpectralFilter(4.0f)), 0.10f + 0.38f * vp.tonebarSustain, false, false, false, hiHarm });
+        if (std::abs(ratios[4] - 5.0f) > 0.16f && std::abs(ratios[5] - 5.0f) > 0.16f && std::abs(ratios[3] - 5.0f) > 0.16f)
+            spikes.push_back({ 5.0f, std::min(0.76f, barkH5 * evalSpectralFilter(5.0f)), 0.08f + 0.32f * vp.tonebarSustain, false, false, false, hiHarm });
 
-        // C) Upper Physical Resonator Modes M3, M5, M4 (Morph from Pure Harmonic -> Inharmonic Cantilever/Bell!)
-        bool hiBell = (hoveredParam_ == "chimeLevel" || hoveredParam_ == "bellDecay"
-                    || hoveredParam_ == "inharmonicity" || hoveredParam_ == "hammerHardness" || hoveredParam_ == "strikePosition");
-        float chimeAmp = (0.14f + 0.86f * vp.chimeLevel) * (0.42f + 0.58f * vp.hammerHardness);
+        // C) Upper Physical Resonator Modes M3, M5, M4 (Morph across 6 Inharmonic Algorithms!)
+        bool hiBell = (hoveredParam_ == "chimeLevel" || hoveredParam_ == "bellDecay" || hoveredParam_ == "inharmAlgo"
+                    || hoveredParam_ == "inharmonicity" || hoveredParam_ == "hammerHardness" || hoveredParam_ == "strikePosition"
+                    || hoveredParam_ == "velToBell");
+        float chimeAmp = (0.14f + 0.86f * vp.chimeLevel) * (0.42f + 0.58f * vp.hammerHardness) * physVisScale;
         const int upperIndices[3]   = { 3, 5, 4 };
         const float upperWeights[3] = { 0.92f * oddStrike, 0.72f * (0.85f + 0.45f * rootBite), 0.58f * (0.80f + 0.55f * rootBite) };
         const float liveUpper[3]    = { liveM3, liveM5, liveM4 };
@@ -515,7 +553,33 @@ private:
             if (!inharm && idx == 0) h = std::max(h, barkH3 * evalSpectralFilter(r));
             if (hasLiveNote)
                 h = std::min(0.96f, 0.35f * h + 2.4f * liveUpper[idx] * (0.3f + 0.9f * vp.chimeLevel));
-            spikes.push_back({ r, std::min(0.95f, h), 0.06f + 0.94f * vp.bellDecay, inharm, false, hiBell });
+            spikes.push_back({ r, std::min(0.95f, h), 0.06f + 0.94f * vp.bellDecay, inharm, false, false, hiBell });
+        }
+
+        // D) Parallel 2-Op Phase-Modulation (PM) Bessel Sidebands (1 + k * r_PM, |1 - r_PM|)
+        bool hiPm = (hoveredParam_ == "pmMix" || hoveredParam_ == "pmRatio" || hoveredParam_ == "pmIndex");
+        float visPmMix = hiPm ? std::max(0.35f, vp.pmMix) : vp.pmMix;
+        if (visPmMix > 0.01f)
+        {
+            float rPm = FluxHarpDSP::CantileverVoice::getPmModulatorRatio(vp.pmRatio)
+                      * ((vp.pmRatio >= 1) ? (1.0f + 0.014f * (vp.inharmonicity - 0.5f)) : 1.0f);
+            float idxDepth = 0.22f + 0.78f * vp.pmIndex;
+            const float sidebandRatios[4] = {
+                std::abs(1.0f - rPm),
+                1.0f + rPm,
+                1.0f + 2.0f * rPm,
+                1.0f + 3.0f * rPm
+            };
+            const float sidebandWeights[4] = { 0.62f, 0.92f, 0.66f * idxDepth, 0.44f * idxDepth * idxDepth };
+            for (int sb = 0; sb < 4; ++sb)
+            {
+                float sr = sidebandRatios[sb];
+                if (sr < 1.15f || sr > 23.2f)
+                    continue;
+                float sh = std::min(0.94f, visPmMix * sidebandWeights[sb] * idxDepth * (0.65f + 0.35f * evalSpectralFilter(sr)));
+                if (sh > 0.04f)
+                    spikes.push_back({ sr, sh, 0.08f + 0.92f * vp.bellDecay, false, false, true, hiPm });
+            }
         }
 
         // 3. Render Partial Decay-Tail Ribbons & Crisp Stems
@@ -530,7 +594,9 @@ private:
 
             juce::Colour col = sp.isFundamental
                 ? juce::Colour(0xFFFFD166)
-                : (sp.isInharmonic ? juce::Colour(0xFFC77DFF) : juce::Colour(0xFF4ECDC4));
+                : (sp.isPmSideband
+                    ? juce::Colour(0xFF38BDF8)
+                    : (sp.isInharmonic ? juce::Colour(0xFFC77DFF) : juce::Colour(0xFF4ECDC4)));
 
             if (sp.highlighted)
                 col = col.brighter(0.35f);
@@ -579,15 +645,17 @@ private:
             ? (juce::String(static_cast<int>(std::round(bellSec * 1000.0f))) + " ms")
             : (juce::String(bellSec, 2) + " s");
 
-        juce::String modeType = (vp.inharmonicity < 0.12f)
-            ? "PURE HARMONIC"
-            : ((vp.inharmonicity > 0.68f) ? "STRETCHED BELL" : "NATURAL PARTIALS");
+        static const char* kAlgoTags[6] = { "BEAM", "WIRE", "BAR", "GONG", "OCT", "ODD 1:3:5" };
+        juce::String algoTag = kAlgoTags[std::max(0, std::min(5, vp.inharmAlgo))];
+        juce::String pmTag = (vp.pmMix > 0.01f)
+            ? ("  |  PM 1:" + juce::String(FluxHarpDSP::CantileverVoice::getPmModulatorRatio(vp.pmRatio), 1))
+            : juce::String();
 
         g.setColour(juce::Colour(0xFFD9C5A7));
-        g.setFont(juce::Font(9.5f, juce::Font::bold));
-        g.drawText(modeType + " (" + juce::String(ratios[3], 2) + "x, "
+        g.setFont(juce::Font(9.3f, juce::Font::bold));
+        g.drawText(algoTag + " (" + juce::String(ratios[2], 1) + "x, " + juce::String(ratios[3], 2) + "x, "
                    + juce::String(ratios[5], 2) + "x, " + juce::String(ratios[4], 1)
-                   + "x)  •  BELL DECAY: " + bellStr,
+                   + "x)  |  BELL DECAY: " + bellStr + pmTag,
                    footer, juce::Justification::centredLeft);
     }
 
@@ -609,7 +677,7 @@ private:
         g.setColour(juce::Colour(0xFFE5A93C));
         g.setFont(juce::Font(10.2f, juce::Font::bold));
         g.drawText("SEED #" + juce::String(curSeed).paddedLeft('0', 4) + " [" + styleName
-                   + "] • CLICK KEYS (SHIFT=HOLD)",
+                   + "] | CLICK KEYS (SHIFT=HOLD)",
                    header, juce::Justification::centredLeft);
 
         auto inner = area.reduced(7.0f, 20.0f);

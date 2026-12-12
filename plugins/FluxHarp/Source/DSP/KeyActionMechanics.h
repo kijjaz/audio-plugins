@@ -68,7 +68,8 @@ public:
                         float unevennessAmt,
                         float hammerHardnessParam,
                         bool isPluckedPad,
-                        const KeyPhysicalProfile& profile)
+                        const KeyPhysicalProfile& profile,
+                        float velToActionDepth = 1.0f)
     {
         const bool wasActive = active_;
         active_ = true;
@@ -116,8 +117,10 @@ public:
         keyBottomTimeSec_ = escapementTimeSec_ + (0.0020f + 0.0050f * (1.0f - effectiveHammerVel_)) * feltCushion;
 
         // Stage 1 pedestal/cam felt scrape envelope:
-        // Strictly scales with velocity (and user Touch Feel curve) with ZERO constant floor at v -> 0!
-        float velActionScale = std::pow(effectiveHammerVel_, 1.42f);
+        // Scales with velocity & user Vel->Action sensitivity (zero constant floor when velToAction == 100%)
+        float actVel = (1.0f - velToActionDepth) * 0.55f + velToActionDepth * effectiveHammerVel_;
+        float actRaw = (1.0f - velToActionDepth) * 0.55f + velToActionDepth * vNorm;
+        float velActionScale = std::pow(std::max(0.01f, actVel), 1.42f);
         scrapeAmp_ = (0.38f * velActionScale) / feltCushion;
         scrapeEnv_ = std::max(scrapeEnv_, 1.0f);
         scrapeDecayCoeff_ = std::exp(-dt_ / std::max(0.0014f, (escapementTimeSec_ + 0.0012f) * 0.85f));
@@ -141,13 +144,13 @@ public:
         // Update filter coefficients WITHOUT zeroing filter state on re-strike
         updateScrapeFilter(780.0f * woodStiff, 1.3f, !wasActive);
 
-        // Stage 2: Smooth low-frequency tonebar structural thud (strictly velocity-scaled, zero floor at pp)
+        // Stage 2: Smooth low-frequency tonebar structural thud
         float hardness = std::max(0.05f, std::min(1.0f, hammerHardnessParam * profile.hammerDurometer));
         thudDecayCoeff_ = std::exp(-dt_ / (0.0085f - 0.0035f * hardness));
-        thudTargetAmp_  = (0.26f * std::pow(effectiveHammerVel_, 1.38f)) * (0.65f + 0.55f * hardness);
+        thudTargetAmp_  = (0.26f * std::pow(std::max(0.01f, actVel), 1.38f)) * (0.65f + 0.55f * hardness);
 
-        // Stage 3: Wooden keybed bottoming impulse strength (kinetic impact proportional to v^1.48, whisper-soft at pp!)
-        keyBottomTargetAmp_ = (0.88f * std::pow(vNorm, 1.48f)) * keyMass / feltCushion;
+        // Stage 3: Wooden keybed bottoming impulse strength
+        keyBottomTargetAmp_ = (0.88f * std::pow(std::max(0.01f, actRaw), 1.48f)) * keyMass / feltCushion;
     }
 
     /**

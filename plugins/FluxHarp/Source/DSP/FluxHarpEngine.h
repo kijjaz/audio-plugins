@@ -75,8 +75,9 @@ public:
         tapeBufR_.assign(static_cast<size_t>(tapeBufLen_), 0.0f);
         tapeWriteIdx_ = 0;
 
-        // Sample-rate-invariant per-sample parameter smoothers (~6.5 ms slew, ~5.0 ms mode crossfade)
+        // Sample-rate-invariant per-sample parameter smoothers (~6.5 ms slew, ~10 ms master trim, ~5.0 ms mode crossfade)
         paramSmoothCoeff_ = std::exp(-dt_ / 0.0065f);
+        trimSmoothCoeff_  = std::exp(-dt_ / 0.0100f);
         modeFadeCoeff_    = std::exp(-dt_ / 0.0050f);
 
         updateToneFilters(bassBoost_, midEq_, bellTreble_);
@@ -158,7 +159,7 @@ public:
     // --- Parameter Setters ---
     void setTransducerModel(int modelIdx)
     {
-        int clamped = std::max(0, std::min(11, modelIdx));
+        int clamped = std::max(0, std::min(15, modelIdx));
         voiceParams_.model = static_cast<TransducerModel>(clamped);
     }
 
@@ -173,6 +174,16 @@ public:
         velCurveMode_ = std::max(0, std::min(4, curveIdx));
     }
 
+    void setInharmAlgo(int algoIdx)
+    {
+        voiceParams_.inharmAlgo = std::max(0, std::min(5, algoIdx));
+    }
+
+    void setPmRatio(int ratioIdx)
+    {
+        voiceParams_.pmRatio = std::max(0, std::min(7, ratioIdx));
+    }
+
     void setPickupDistance(float val)   { voiceParams_.pickupDistance   = std::max(0.0f, std::min(1.0f, val)); }
     void setPickupSymmetry(float val)   { voiceParams_.pickupSymmetry   = std::max(0.0f, std::min(1.0f, val)); }
     void setCoilInductance(float val)   { voiceParams_.coilInductance   = std::max(0.0f, std::min(1.0f, val)); }
@@ -180,6 +191,12 @@ public:
     void setBellDecay(float val)        { voiceParams_.bellDecay        = std::max(0.0f, std::min(1.0f, val)); }
     void setInharmonicity(float val)    { voiceParams_.inharmonicity    = std::max(0.0f, std::min(1.0f, val)); }
     void setStrikePosition(float val)   { voiceParams_.strikePosition   = std::max(0.0f, std::min(1.0f, val)); }
+    void setPmMix(float val)            { voiceParams_.pmMix            = std::max(0.0f, std::min(1.0f, val)); }
+    void setPmIndex(float val)          { voiceParams_.pmIndex          = std::max(0.0f, std::min(1.0f, val)); }
+    void setVelToLevel(float val)       { voiceParams_.velToLevel       = std::max(0.0f, std::min(1.0f, val)); }
+    void setVelToTone(float val)        { voiceParams_.velToTone        = std::max(0.0f, std::min(1.0f, val)); }
+    void setVelToBell(float val)        { voiceParams_.velToBell        = std::max(0.0f, std::min(1.0f, val)); }
+    void setVelToAction(float val)      { voiceParams_.velToAction      = std::max(0.0f, std::min(1.0f, val)); }
     void setKeyWoodLevel(float val)     { voiceParams_.keyWoodLevel     = std::max(0.0f, std::min(1.0f, val)); }
     void setHammerHardness(float val)   { voiceParams_.hammerHardness   = std::max(0.0f, std::min(1.0f, val)); }
     void setUnevenness(float val)       { voiceParams_.unevenness       = std::max(0.0f, std::min(1.0f, val)); }
@@ -387,7 +404,7 @@ public:
             sChorusMix_    += oneMinusSmooth * (chorusMix_        - sChorusMix_);
             sRoomMix_      += oneMinusSmooth * (roomMix_          - sRoomMix_);
             sStereoWidth_  += oneMinusSmooth * (stereoWidth_      - sStereoWidth_);
-            sMasterTrim_   += oneMinusSmooth * (masterTrimLinear_ - sMasterTrim_);
+            sMasterTrim_   += (1.0f - trimSmoothCoeff_) * (masterTrimLinear_ - sMasterTrim_);
 
             if (std::abs(bassBoost_ - sBassBoost_) > 1e-4f
              || std::abs(midEq_ - sMidEq_) > 1e-4f
@@ -1106,6 +1123,7 @@ private:
 
     // Per-sample smoothed bus parameters & click-free mode crossfade state
     float paramSmoothCoeff_ = 0.9965f;
+    float trimSmoothCoeff_  = 0.9977f;
     float modeFadeCoeff_    = 0.9955f;
     bool  snapSmoothersOnNextBlock_ = true;
     float sMicLevel_ = 0.0f, sMicMovements_ = 0.55f, sMicAir_ = 0.60f, sMicTone_ = 0.0f;

@@ -7,11 +7,11 @@
 int main()
 {
     std::cout << "=================================================================\n";
-    std::cout << "  FLUXHARP v0.5.0 96 kHz SAMPLE-RATE INVARIANCE & STABILITY AUDIT\n";
+    std::cout << "  FLUXHARP v0.6.0 96 kHz SAMPLE-RATE INVARIANCE & STABILITY AUDIT\n";
     std::cout << "=================================================================\n";
 
     bool allPassed = true;
-    const char* modelNames[12] = {
+    const char* modelNames[16] = {
         "0. Iron Fork (Stage Tine)",
         "1. Bell Dyno (Hardened Tine)",
         "2. Amber Reed (200A Solder)",
@@ -23,10 +23,14 @@ int main()
         "8. Electric Grand (CP Wire)",
         "9. Crystal FM-Flux (DX Tine)",
         "10. Kalimba Lamella (Gourd)",
-        "11. Magnetic Bow (E-Flux Pad)"
+        "11. Magnetic Bow (E-Flux Pad)",
+        "12. Vibraphone Bar (Motor)",
+        "13. Rosewood Marimba (Tube)",
+        "14. Clavinet String (D6)",
+        "15. Glass Harmonica (Bowls)"
     };
 
-    for (int m = 0; m < 12; ++m)
+    for (int m = 0; m < 16; ++m)
     {
         FluxHarpDSP::FluxHarpEngine eng44;
         FluxHarpDSP::FluxHarpEngine eng96;
@@ -43,6 +47,10 @@ int main()
             e.setAcousticMic(0.38f, 0.65f, 0.70f, (m & 1) == 0);
             e.setPreampModel((m == 3) ? 3 : 0);
             e.setPhaserMix((m == 0) ? 0.45f : 0.0f);
+            e.setInharmAlgo(m % 6);
+            e.setPmMix((m % 3 == 1) ? 0.55f : 0.0f);
+            e.setPmRatio(m % 8);
+            e.setPmIndex(0.62f);
             e.setChorusMix(0.25f);
             e.setToneControls(0.18f, 0.08f, 0.12f);
         };
@@ -119,7 +127,7 @@ int main()
     std::cout << std::string(98, '-') << "\n";
     if (allPassed)
     {
-        std::cout << ">>> 96 kHz SAMPLE-RATE INVARIANCE PASSED across all 12 Models + Phaser/Tape + Acoustic Mic (Delta <= 0.20 dB)! <<<\n";
+        std::cout << ">>> 96 kHz SAMPLE-RATE INVARIANCE PASSED across all 16 Models + PM Layer + Phaser/Tape + Mic (Delta <= 0.20 dB)! <<<\n";
         return 0;
     }
     return 1;

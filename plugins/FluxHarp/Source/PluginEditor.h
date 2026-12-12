@@ -59,16 +59,30 @@ private:
     juce::String defaultHelpText_;
     std::unordered_map<const juce::Component*, HelpEntry> helpMap_;
 
-    // Card 1: Reed, Pickup & Bell Tone (2 Dropdowns + 5 Knobs including BELL DECAY!)
+    // Ribbon Left: PM Tone & Bell Layer (Mixable 2-Op Phase Modulation)
+    juce::Label    pmRatioInlineLabel_, pmMixInlineLabel_, pmIndexInlineLabel_;
+    juce::ComboBox pmRatioBox_;
+    juce::Slider   pmMixSlider_, pmIndexSlider_;
+
+    // Ribbon Right: Velocity Curve & 4-Way Velocity Mapping Matrix
+    juce::ComboBox touchBox_;
+    juce::Label    velLevelLabel_, velToneLabel_, velBellLabel_, velActionLabel_;
+    juce::Slider   velLevelSlider_, velToneSlider_, velBellSlider_, velActionSlider_;
+
+    // Card 1: Reed, Pickup & Bell Tone (16 Resonators + 7 Pickups + 5 Knobs including BELL DECAY!)
     juce::ComboBox modelBox_, pickupBox_;
     juce::Slider   pickupDistanceSlider_, pickupSymmetrySlider_, coilInductanceSlider_, chimeLevelSlider_, bellDecaySlider_;
     juce::Label    pickupDistanceLabel_,  pickupSymmetryLabel_,  coilInductanceLabel_,  chimeLevelLabel_,  bellDecayLabel_;
 
-    // Card 2: Harmonics, Envelope & Dynamics (Velocity Curve Dropdown + 5 Knobs including INHARMONIC & RELEASE!)
-    juce::Label    touchInlineLabel_;
-    juce::ComboBox touchBox_;
-    juce::Slider   inharmonicitySlider_, hammerHardnessSlider_, bloomThresholdSlider_, tonebarSustainSlider_, releaseTimeSlider_;
-    juce::Label    inharmonicityLabel_,  hammerHardnessLabel_,  bloomThresholdLabel_,  tonebarSustainLabel_,  releaseTimeLabel_;
+    // Card 2: Inharmonics & Envelope (Inharm Algo Dropdown + 5 Quick Ratio Pills + 5 Knobs!)
+    juce::ComboBox   inharmAlgoBox_;
+    juce::TextButton ratio123Btn_{ "1:2:3" };
+    juce::TextButton ratio135Btn_{ "1:3:5" };
+    juce::TextButton ratio124Btn_{ "1:2:4" };
+    juce::TextButton ratioNatBtn_{ "NAT" };
+    juce::TextButton ratioBellBtn_{ "BELL" };
+    juce::Slider     inharmonicitySlider_, hammerHardnessSlider_, bloomThresholdSlider_, tonebarSustainSlider_, releaseTimeSlider_;
+    juce::Label      inharmonicityLabel_,  hammerHardnessLabel_,  bloomThresholdLabel_,  tonebarSustainLabel_,  releaseTimeLabel_;
 
     // Card 3: Strike Position, Action Mechanics & Seeded Reed Randomness (Style + Seed Stepper + RND + 5 Knobs)
     juce::ComboBox   reedStyleBox_;
@@ -103,6 +117,9 @@ private:
     using ComboBoxAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     std::unique_ptr<ComboBoxAttachment> modelAttach_, pickupAttach_, touchAttach_, reedStyleAttach_, preampModelAttach_;
+    std::unique_ptr<ComboBoxAttachment> inharmAlgoAttach_, pmRatioAttach_;
+    std::unique_ptr<SliderAttachment> pmMixAttach_, pmIndexAttach_;
+    std::unique_ptr<SliderAttachment> velLevelAttach_, velToneAttach_, velBellAttach_, velActionAttach_;
     std::unique_ptr<SliderAttachment> reedSeedAttach_, stereoWidthAttach_, masterTrimAttach_;
     std::unique_ptr<SliderAttachment> pickupDistanceAttach_, pickupSymmetryAttach_, coilInductanceAttach_, chimeLevelAttach_, bellDecayAttach_;
     std::unique_ptr<SliderAttachment> inharmonicityAttach_, hammerHardnessAttach_, bloomThresholdAttach_, tonebarSustainAttach_, releaseTimeAttach_;

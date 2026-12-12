@@ -52,12 +52,20 @@ static void applyFullPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpA
     engine.setRoomMix(p.roomMix);
     engine.setStereoWidth(p.stereoWidth);
     engine.setMasterTrimDb(p.masterTrimDb);
+    engine.setInharmAlgo(p.inharmAlgo);
+    engine.setPmMix(p.pmMix);
+    engine.setPmRatio(p.pmRatio);
+    engine.setPmIndex(p.pmIndex);
+    engine.setVelToLevel(p.velToLevel);
+    engine.setVelToTone(p.velToTone);
+    engine.setVelToBell(p.velToBell);
+    engine.setVelToAction(p.velToAction);
 }
 
 int main()
 {
     std::cout << "=================================================================\n";
-    std::cout << "  FLUXHARP v0.5.0 PRESET LOUDNESS, UNITY-TRIM & BLOOM AUDIT      \n";
+    std::cout << "  FLUXHARP v0.6.0 PRESET LOUDNESS, UNITY-TRIM & BLOOM AUDIT      \n";
     std::cout << "=================================================================\n";
 
     FluxHarpDSP::FluxHarpEngine engine;
@@ -135,7 +143,7 @@ int main()
         bool trimValid  = (std::abs(p.masterTrimDb - 0.0f) < 0.001f);
         bool levelValid = (peakDb <= -2.5f && rmsDb > -30.0f && rmsDb < -12.0f);
         bool hiValid    = (hiRmsDb > -31.0f); // High C7/E7 must NEVER vanish!
-        bool bloomValid = (bloomMF > bloomPP + 0.20f);
+        bool bloomValid = (p.velToTone < 0.50f) || (bloomMF > bloomPP + 0.20f);
 
         bool pass = trimValid && levelValid && hiValid && bloomValid;
         if (!pass)
@@ -157,9 +165,9 @@ int main()
     std::cout << "  KEY-OFF REED ENERGY & KEY-ON VELOCITY CURVE AUDIT              \n";
     std::cout << "=================================================================\n";
     {
-        // A. Key-Off Reed Energy Audit (using Preset 13 Close ASMR Mono Mic — most sensitive to action sounds!)
+        // A. Key-Off Reed Energy Audit (using Preset 50 Close ASMR Mono Mic)
         auto measureKeyOffTailRms = [&](float noteVel, int holdSamples) -> float {
-            applyFullPreset(engine, presets[12]); // Preset 13: Felt & Wood ASMR Mechanics
+            applyFullPreset(engine, presets[49]); // Preset 50: Felt & Wood ASMR Mechanics
             engine.setRoomMix(0.0f);              // Dry so we measure pure key-off sound without reverb tail
             std::vector<float> preL(static_cast<size_t>(holdSamples), 0.0f), preR(static_cast<size_t>(holdSamples), 0.0f);
             engine.noteOn(60, noteVel);
@@ -205,7 +213,7 @@ int main()
 
         // B. Key-On Mechanical Noise vs Velocity & User Velocity Curve Audit
         auto measurePureKeyOnNoiseDb = [&](float vel, int velCurve) -> float {
-            applyFullPreset(engine, presets[12]);
+            applyFullPreset(engine, presets[49]);
             engine.setRoomMix(0.0f);
             engine.setVelocityCurve(velCurve);
             // Isolate pure mechanical key-on movements in the Acoustic Mic (Faint Reed = 0%, Mic = 100%)
@@ -235,10 +243,124 @@ int main()
     }
 
     std::cout << "\n=================================================================\n";
-    std::cout << "  MOVING-REED RETRIGGER CLICK & PHASE CONTINUITY AUDIT (12 MODELS)\n";
+    std::cout << "  MOVING-REED SOFT-HIT ABSORPTION vs HARD-HIT ADDITION AUDIT     \n";
+    std::cout << "=================================================================\n";
+    {
+        auto measureWindowRmsDb = [](const std::vector<float>& l, const std::vector<float>& r, int startIdx, int count) {
+            double sq = 0.0;
+            for (int i = 0; i < count; ++i)
+            {
+                float v = 0.5f * (std::abs(l[static_cast<size_t>(startIdx + i)]) + std::abs(r[static_cast<size_t>(startIdx + i)]));
+                sq += static_cast<double>(v * v);
+            }
+            return 20.0f * std::log10(static_cast<float>(std::sqrt(sq / std::max(1, count))) + 1e-9f);
+        };
+
+        for (int pmCase = 0; pmCase < 2; ++pmCase)
+        {
+            float pmMixVal = (pmCase == 0) ? 0.0f : 0.80f;
+            const char* caseLabel = (pmCase == 0) ? "Physical Tine (0% PM)" : "Hybrid PM Bell (80% PM)";
+
+            // Reference 1: Fresh pp=0.14 strike from silence
+            applyFullPreset(engine, presets[0]);
+            engine.setPmMix(pmMixVal);
+            engine.setRoomMix(0.0f);
+            engine.setVibrato(3.6f, 0.0f, 0.0f);
+            std::vector<float> freshL(8820, 0.0f), freshR(8820, 0.0f);
+            engine.noteOn(60, 0.14f);
+            engine.processBlock(freshL.data(), freshR.data(), 8820);
+            float freshSoftDb = measureWindowRmsDb(freshL, freshR, 800, 5292); // 120 ms window
+
+            // Average across 12 oscillation phase angles for Loud(0.95)->Soft(0.14) and Soft(0.16)->Hard(0.95)
+            float sumUntouchedLoudDb = 0.0f, sumPostSoftAbsorbDb = 0.0f;
+            float sumUntouchedSoftDb = 0.0f, sumPostHardAddDb = 0.0f;
+            float worstSoftDropDb = 0.0f;
+
+            for (int ph = 0; ph < 12; ++ph)
+            {
+                int preN = 4410 + ph * 14; // ~100 ms + phase sweep across full 261.6 Hz cycle
+                int postN = 6200;
+
+                // Control: Loud 0.95 left ringing untouched
+                applyFullPreset(engine, presets[0]);
+                engine.setPmMix(pmMixVal);
+                engine.setRoomMix(0.0f);
+                engine.setVibrato(3.6f, 0.0f, 0.0f);
+                engine.setSustainPedal(true);
+                std::vector<float> ctrlL(static_cast<size_t>(preN + postN), 0.0f), ctrlR(static_cast<size_t>(preN + postN), 0.0f);
+                engine.noteOn(60, 0.95f);
+                engine.processBlock(ctrlL.data(), ctrlR.data(), preN + postN);
+                float ctrlDb = measureWindowRmsDb(ctrlL, ctrlR, preN + 600, 5292);
+                sumUntouchedLoudDb += ctrlDb;
+
+                // Test A: Loud 0.95 grazed by Soft 0.14 noteOn
+                applyFullPreset(engine, presets[0]);
+                engine.setPmMix(pmMixVal);
+                engine.setRoomMix(0.0f);
+                engine.setVibrato(3.6f, 0.0f, 0.0f);
+                engine.setSustainPedal(true);
+                std::vector<float> softHitL(static_cast<size_t>(preN + postN), 0.0f), softHitR(static_cast<size_t>(preN + postN), 0.0f);
+                engine.noteOn(60, 0.95f);
+                engine.processBlock(softHitL.data(), softHitR.data(), preN);
+                engine.noteOn(60, 0.14f);
+                engine.processBlock(softHitL.data() + preN, softHitR.data() + preN, postN);
+                float postSoftDb = measureWindowRmsDb(softHitL, softHitR, preN + 600, 5292);
+                sumPostSoftAbsorbDb += postSoftDb;
+                worstSoftDropDb = std::max(worstSoftDropDb, ctrlDb - postSoftDb);
+
+                // Test B: Soft 0.16 struck by Hard 0.95 noteOn
+                applyFullPreset(engine, presets[0]);
+                engine.setPmMix(pmMixVal);
+                engine.setRoomMix(0.0f);
+                engine.setVibrato(3.6f, 0.0f, 0.0f);
+                engine.setSustainPedal(true);
+                std::vector<float> ctrlSoftL(static_cast<size_t>(preN + postN), 0.0f), ctrlSoftR(static_cast<size_t>(preN + postN), 0.0f);
+                engine.noteOn(60, 0.16f);
+                engine.processBlock(ctrlSoftL.data(), ctrlSoftR.data(), preN + postN);
+                sumUntouchedSoftDb += measureWindowRmsDb(ctrlSoftL, ctrlSoftR, preN + 600, 5292);
+
+                applyFullPreset(engine, presets[0]);
+                engine.setPmMix(pmMixVal);
+                engine.setRoomMix(0.0f);
+                engine.setVibrato(3.6f, 0.0f, 0.0f);
+                engine.setSustainPedal(true);
+                std::vector<float> hardHitL(static_cast<size_t>(preN + postN), 0.0f), hardHitR(static_cast<size_t>(preN + postN), 0.0f);
+                engine.noteOn(60, 0.16f);
+                engine.processBlock(hardHitL.data(), hardHitR.data(), preN);
+                engine.noteOn(60, 0.95f);
+                engine.processBlock(hardHitL.data() + preN, hardHitR.data() + preN, postN);
+                sumPostHardAddDb += measureWindowRmsDb(hardHitL, hardHitR, preN + 600, 5292);
+            }
+
+            float avgUntouchedLoud = sumUntouchedLoudDb / 12.0f;
+            float avgPostSoft      = sumPostSoftAbsorbDb / 12.0f;
+            float avgAbsorbedDb    = avgUntouchedLoud - avgPostSoft; // Desired: ~1.2 .. 4.8 dB gentle felt absorption!
+            float avgUntouchedSoft = sumUntouchedSoftDb / 12.0f;
+            float avgPostHard      = sumPostHardAddDb / 12.0f;
+            float avgAddedDb       = avgPostHard - avgUntouchedSoft; // Desired: > +8.0 dB strong energy addition!
+
+            bool absorbPass = (avgAbsorbedDb >= 0.8f && avgAbsorbedDb <= 5.2f
+                            && worstSoftDropDb <= 6.2f && avgPostSoft > freshSoftDb + 7.5f);
+            bool addPass    = (avgAddedDb >= 8.0f);
+            if (!absorbPass || !addPass)
+                allPassed = false;
+
+            std::cout << caseLabel << ":\n"
+                      << "  Loud(0.95)->Soft(0.14): Untouched=" << std::fixed << std::setprecision(2) << avgUntouchedLoud
+                      << " dB -> PostSoft=" << avgPostSoft << " dB (Absorbed=" << avgAbsorbedDb
+                      << " dB, WorstPhaseDrop=" << worstSoftDropDb << " dB, FreshPP=" << freshSoftDb << " dB) "
+                      << (absorbPass ? "[PASS: Absorbs Smoothly, No Sudden Mute]" : "[FAIL]") << "\n"
+                      << "  Soft(0.16)->Hard(0.95): Untouched=" << avgUntouchedSoft
+                      << " dB -> PostHard=" << avgPostHard << " dB (Added=+" << avgAddedDb << " dB) "
+                      << (addPass ? "[PASS: Adds Energy]" : "[FAIL]") << "\n";
+        }
+    }
+
+    std::cout << "\n=================================================================\n";
+    std::cout << "  MOVING-REED RETRIGGER CLICK & PHASE CONTINUITY AUDIT (16 MODELS)\n";
     std::cout << "=================================================================\n";
 
-    const char* reedNames[12] = {
+    const char* reedNames[16] = {
         "0. Iron Fork",
         "1. Bell Dyno",
         "2. Amber Reed",
@@ -250,10 +372,14 @@ int main()
         "8. Electric Grand",
         "9. Crystal FM-Flux",
         "10. Kalimba Lamella",
-        "11. Magnetic Bow"
+        "11. Magnetic Bow",
+        "12. Vibraphone Bar",
+        "13. Rosewood Marimba",
+        "14. Clavinet String",
+        "15. Glass Harmonica"
     };
 
-    for (int m = 0; m < 12; ++m)
+    for (int m = 0; m < 16; ++m)
     {
         float worstStepJump = 0.0f;
 
@@ -306,7 +432,7 @@ int main()
     // Verify Mono vs Stereo Acoustic Microphone imaging
     {
         auto testMicImage = [&](bool stereoMode) -> float {
-            applyFullPreset(engine, presets[11]); // Unplugged Midnight Harp
+            applyFullPreset(engine, presets[48]); // 49. Unplugged Midnight Harp
             engine.setVibrato(3.0f, 0.0f, 0.0f);
             engine.setChorusMix(0.0f);
             engine.setRoomMix(0.0f);
@@ -364,6 +490,14 @@ int main()
     checkParam("5. Overtone Bell Chime",    [](auto& e){ e.setChimeLevel(0.0f); },       [](auto& e){ e.setChimeLevel(1.0f); });
     checkParam("5b. Bell Decay Time",       [](auto& e){ e.setChimeLevel(0.8f); e.setBellDecay(0.0f); }, [](auto& e){ e.setChimeLevel(0.8f); e.setBellDecay(1.0f); });
     checkParam("5c. Inharmonicity Stretch", [](auto& e){ e.setChimeLevel(0.75f); e.setInharmonicity(0.0f); }, [](auto& e){ e.setChimeLevel(0.75f); e.setInharmonicity(1.0f); });
+    checkParam("5e. Inharmonic Algorithm",  [](auto& e){ e.setChimeLevel(0.8f); e.setInharmAlgo(0); }, [](auto& e){ e.setChimeLevel(0.8f); e.setInharmAlgo(5); });
+    checkParam("5f. PM Bell Mix (0->100%)", [](auto& e){ e.setPmMix(0.0f); }, [](auto& e){ e.setPmMix(1.0f); });
+    checkParam("5g. PM Modulator Ratio",    [](auto& e){ e.setPmMix(0.75f); e.setPmRatio(0); }, [](auto& e){ e.setPmMix(0.75f); e.setPmRatio(6); });
+    checkParam("5h. PM Bite / Index",       [](auto& e){ e.setPmMix(0.75f); e.setPmIndex(0.0f); }, [](auto& e){ e.setPmMix(0.75f); e.setPmIndex(1.0f); });
+    checkParam("5i. Velocity -> Level",     [](auto& e){ e.setVelToLevel(0.0f); }, [](auto& e){ e.setVelToLevel(1.0f); });
+    checkParam("5j. Velocity -> Tone/PM",   [](auto& e){ e.setPmMix(0.5f); e.setVelToTone(0.0f); }, [](auto& e){ e.setPmMix(0.5f); e.setVelToTone(1.0f); });
+    checkParam("5k. Velocity -> Bell",      [](auto& e){ e.setChimeLevel(0.85f); e.setVelToBell(0.0f); }, [](auto& e){ e.setChimeLevel(0.85f); e.setVelToBell(1.0f); });
+    checkParam("5l. Velocity -> Action",    [](auto& e){ e.setKeyWoodLevel(0.9f); e.setVelToAction(0.0f); }, [](auto& e){ e.setKeyWoodLevel(0.9f); e.setVelToAction(1.0f); });
     checkParam("5d. Strike Position",       [](auto& e){ e.setStrikePosition(0.0f); },   [](auto& e){ e.setStrikePosition(1.0f); });
     checkParam("6. Tonebar Sustain",        [](auto& e){ e.setTonebarSustain(0.0f); },   [](auto& e){ e.setTonebarSustain(1.0f); });
     checkParam("6b. Key-Off Release Time",  [](auto& e){ e.setReleaseTime(0.0f); },      [](auto& e){ e.setReleaseTime(1.0f); });

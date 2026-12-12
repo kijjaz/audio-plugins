@@ -39,6 +39,14 @@ static void applyPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpAudio
     engine.setRoomMix(p.roomMix);
     engine.setStereoWidth(p.stereoWidth);
     engine.setMasterTrimDb(p.masterTrimDb);
+    engine.setInharmAlgo(p.inharmAlgo);
+    engine.setPmMix(p.pmMix);
+    engine.setPmRatio(p.pmRatio);
+    engine.setPmIndex(p.pmIndex);
+    engine.setVelToLevel(p.velToLevel);
+    engine.setVelToTone(p.velToTone);
+    engine.setVelToBell(p.velToBell);
+    engine.setVelToAction(p.velToAction);
 }
 
 struct ParamTestResult
@@ -63,10 +71,10 @@ static ParamTestResult testContinuousParam(
     FluxHarpDSP::FluxHarpEngine eng;
     eng.setSampleRate(44100.0);
 
-    auto measureBaseline = [&]() -> float {
+    auto measureBaselineAt = [&](float testVal) -> float {
         applyPreset(eng, basePreset);
         if (extraSetup) extraSetup(eng);
-        setter(eng, 0.5f * (minVal + maxVal));
+        setter(eng, testVal);
         eng.setSustainPedal(true);
         eng.noteOn(48, 0.78f);
         eng.noteOn(55, 0.78f);
@@ -85,7 +93,8 @@ static ParamTestResult testContinuousParam(
         return maxStep;
     };
 
-    float baseStep = measureBaseline();
+    float baseStep = measureBaselineAt(0.5f * (minVal + maxVal));
+    float baseMax  = measureBaselineAt(maxVal);
     float worstStepJump = 0.0f;
     float worstSweepJump = 0.0f;
     float maxPeak = 0.0f;
@@ -170,8 +179,8 @@ static ParamTestResult testContinuousParam(
         }
     }
 
-    // Strict zero-click threshold: sample-to-sample jump during automation must stay <= max(0.032, 2.5x baseline)
-    float allowed = std::max(0.032f, baseStep * 2.5f);
+    // Strict zero-click threshold: sample-to-sample jump during automation must stay <= max(0.032, 2.5x mid baseline, 1.30x steady-state maxVal slope)
+    float allowed = std::max({ 0.032f, baseStep * 2.5f, baseMax * 1.30f });
     bool pass = !hasNaN && (worstStepJump <= allowed) && (worstSweepJump <= allowed) && (maxPeak <= 0.99f);
     return { name, baseStep, worstStepJump, worstSweepJump, maxPeak, hasNaN, pass };
 }
@@ -190,6 +199,13 @@ int main()
     results.push_back(testContinuousParam("chimeLevel (Bell Chime)", p0, [](auto& e, float v){ e.setChimeLevel(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("bellDecay (Bell T60)",    p0, [](auto& e, float v){ e.setBellDecay(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("inharmonicity (Stretch)", p0, [](auto& e, float v){ e.setInharmonicity(v); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("pmMix (PM Bell 0..100%)", p0, [](auto& e, float v){ e.setPmMix(v); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("pmIndex (PM Bite)",       p0, [](auto& e, float v){ e.setPmIndex(v); }, 0.0f, 1.0f,
+                                          [](auto& e){ e.setPmMix(0.75f); e.setPmRatio(4); }));
+    results.push_back(testContinuousParam("velToLevel",              p0, [](auto& e, float v){ e.setVelToLevel(v); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("velToTone",               p0, [](auto& e, float v){ e.setVelToTone(v); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("velToBell",               p0, [](auto& e, float v){ e.setVelToBell(v); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("velToAction",             p0, [](auto& e, float v){ e.setVelToAction(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("strikePosition (Root/Node)",p0,[](auto& e, float v){ e.setStrikePosition(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("hammerHardness",          p0, [](auto& e, float v){ e.setHammerHardness(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("bloomThreshold",          p0, [](auto& e, float v){ e.setBloomThreshold(v); }, 0.0f, 1.0f));
@@ -226,9 +242,18 @@ int main()
         [](auto& e, float v){ e.setAcousticMic(0.85f, 0.7f, 0.85f, v >= 0.5f, 0.0f); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("SWITCH: reedSeed (1973->8842)", p0,
         [](auto& e, float v){ e.setReedRandomSeed(v < 0.5f ? 1973 : 8842, 2); e.setUnevenness(0.9f); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("SWITCH: inharmAlgo (0->3)", p0,
+        [](auto& e, float v){ e.setInharmAlgo(v < 0.5f ? 0 : 3); e.setChimeLevel(0.8f); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("SWITCH: pmRatio (4->1)", p0,
+        [](auto& e, float v){ e.setPmRatio(v < 0.5f ? 4 : 1); }, 0.0f, 1.0f,
+        [](auto& e){ e.setPmMix(0.85f); e.setPmIndex(0.65f); }));
+    results.push_back(testContinuousParam("SWITCH: model (0->12 Vibe)", p0,
+        [](auto& e, float v){ e.setTransducerModel(v < 0.5f ? 0 : 12); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("SWITCH: model (0->15 Glass)", p0,
+        [](auto& e, float v){ e.setTransducerModel(v < 0.5f ? 0 : 15); }, 0.0f, 1.0f));
 
     std::cout << "=================================================================================================\n";
-    std::cout << "  FLUXHARP v0.5.1 LIVE PARAMETER CHANGE CLICK / POP / ZIPPER AUDIT                               \n";
+    std::cout << "  FLUXHARP v0.6.0 LIVE PARAMETER CHANGE CLICK / POP / ZIPPER AUDIT                               \n";
     std::cout << "=================================================================================================\n";
     std::cout << std::left << std::setw(32) << "Parameter"
               << std::setw(11) << "BaseStep"

@@ -114,20 +114,22 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fluxharp-v0.5.1
-          name: "FluxHarp v0.5.1 — Zero-Pop Live Parameter Smoothing, Click-Free Mode Crossfades & Mathematical Reference"
+          tag_name: fluxharp-v0.6.0
+          name: "FluxHarp v0.6.0 — Moving-Reed Soft-Hammer Absorption, Mixable 2-Op PM Bell Layer, 6 Inharmonic Models & 52 Sorted Presets"
           fail_on_unmatched_files: false
           body: |
-            ### FluxHarp v0.5.1 — Zero-Pop Live Parameter Automation, Click-Free Circuit Switching & Mathematical Whitepaper
+            ### FluxHarp v0.6.0 — Moving-Reed Soft-Hammer Energy Absorption, Mixable 2-Op Phase-Modulation Bells, 16 Resonators & 52 Sorted Presets
             
             #### 📦 Direct Downloads:
-            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.1/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.1/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.0/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
+            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.0/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
 
-            #### 🌟 What's New in v0.5.1:
-            - **Zero-Pop Live Parameter Automation & Dragging (35/35 Audited):** Added sample-rate-invariant per-sample parameter smoothing across Master Output Trim, 3-Band TPT SVF EQ (`Bass`, `Mid Bite`, `Treble`), `Warmth` (exact TPT $g/k$ invariant slewing), `Preamp Drive`, `70s Optical Phaser`, `BBD Chorus`, `Tremolo Depth/Rate/Pan`, `Room Reverb` (with clean FDN bypass flush), `Acoustic Mic` mix/tone/air, and per-voice pickup/bell/strike parameters.
-            - **Click-Free Live Mode Switching:** Implemented true 14 ms dual-circuit crossfading when switching Preamp topologies (including `12AX7 Tube` $\leftrightarrow$ `Vintage Tape & Capstan Wow` delay buffer) and zero-discontinuity residual crossfading when switching Resonator Models or Pickup Sensors while notes are ringing.
-            - **Component-Level Mathematical Reference (`FluxHarp_Mathematics.pdf`):** Added full 9-page LaTeX/PDF whitepaper documenting every DSP component equation and TikZ signal-flow architecture.
+            #### 🌟 What's New in v0.6.0:
+            - **Energy-Conserving Moving-Reed Soft-Hammer Absorption Model:** Pressing a soft `noteOn` while a reed is already vibrating loudly no longer resets or mutes the reed suddenly — the light escaped felt hammer tip gently grazes the moving reed, absorbing ~20-35% of excess energy via phase-preserving viscoelastic Rayleigh contact dissipation while harder strikes add full forward momentum.
+            - **Mixable 2-Op Phase-Modulation (FM-Style) Tone & Bell Layer:** Blend a phase-continuous 2-operator PM tone/bell generator (`PM Mix 0..100%`, 8 ratios `1:1` to `1:14` & `1:3.5`, `PM Bite`) with ANY physical resonator, sharing live `Bell Decay`, `Sustain`, `Release`, and soft-hit absorption.
+            - **6 Inharmonicity Algorithms + 5 Quick Ratio Buttons:** Switch between `Model Beam`, `Stiff Piano Wire`, `Free Bar / Tubular`, `Bronze Gamelan Plate`, `Octave Stack (1:2:4:8)`, and `Odd Hollow (1:3:5:7:9)`, or click instant `1:2:3`, `1:3:5`, `1:2:4`, `NAT`, and `BELL` pills.
+            - **4-Way Per-Parameter Velocity Mapping Matrix:** Independently dial `VEL > LEVEL`, `VEL > TONE`, `VEL > BELL`, and `VEL > ACTION` alongside 5 master velocity curves.
+            - **16 Resonator Architectures & 52 Category-Sorted Presets:** Added `Vibraphone Bar (Motor Vane)`, `Rosewood Marimba (Deep Tube)`, `Clavinet String (D6 Tangent)`, and `Glass Harmonica (Rubbed Bowls)`, sorted all 52 presets by sound generation type (`[TINE]`, `[REED]`, `[WIRE/CLAV]`, `[FM/PM]`, `[MALLET/PLUCK]`, `[BOW/GLASS]`, `[MIC/LO-FI]`) at `0.0 dB` unity trim, fixed all JUCE Unicode text rendering, and updated the 10-page `FluxHarp_Mathematics.pdf` whitepaper.
           files: |
             release_pkgs/FluxHarp-macOS-Universal.zip
             release_pkgs/FluxHarp-Windows-x64.zip

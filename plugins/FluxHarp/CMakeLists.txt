@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(FluxHarp VERSION 0.5.1 LANGUAGES CXX C)
+project(FluxHarp VERSION 0.6.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,7 +25,7 @@ FetchContent_MakeAvailable(JUCE)
 # --- Plugin Definition ---
 juce_add_plugin(FluxHarp
     COMPANY_NAME "Kijjaz"
-    VERSION "0.5.1"
+    VERSION "0.6.0"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

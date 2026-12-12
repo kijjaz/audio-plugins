@@ -11,18 +11,32 @@ namespace FluxHarpDSP
 
 enum class TransducerModel : int
 {
-    IronFork = 0,   // 0: 1973 Stage Round Tine + Twisted Steel Tonebar
-    BellDyno,       // 1: Hardened High-Chime LA Studio Tine + Extended Sustain
-    AmberReed,      // 2: 200A Pyramid-Solder Flat Steel Reed
-    VelvetReed,     // 3: 140B Vintage Heavy-Solder Flat Reed
-    DualFlux,       // 4: Studio Billet Tine-Reed Hybrid
-    StickyPad,      // 5: Pianet Adhesive Foam/Leather Plucked Stainless Reed
-    ClavTine,       // 6: Rocker-Struck Tangential Clav-Bar (with FF pitch chirp)
-    GlassCeleste,   // 7: Mallet-Struck Harmonic Alloy Celeste Bar + Box Cavity
-    ElectricGrand,  // 8: Stiff Harmonic Steel Wire-Bar (CP-80 Style Piezo/Mag Hybrid)
-    CrystalFmFlux,  // 9: Cross-Flux Phase-Modulated Crystal Tine (DX-Physical Hybrid)
-    KalimbaTine,    // 10: Thumb-Plucked Spring-Steel Lamella + Wood Gourd & Buzz Collar
-    MagneticBow     // 11: E-Flux Electromagnetic Sustainer Coil (Infinite Singing Reed/Pad)
+    IronFork = 0,    // 0:  1973 Stage Round Tine + Twisted Steel Tonebar
+    BellDyno,        // 1:  Hardened High-Chime LA Studio Tine + Extended Sustain
+    AmberReed,       // 2:  200A Pyramid-Solder Flat Steel Reed
+    VelvetReed,      // 3:  140B Vintage Heavy-Solder Flat Reed
+    DualFlux,        // 4:  Studio Billet Tine-Reed Hybrid
+    StickyPad,       // 5:  Pianet Adhesive Foam/Leather Plucked Stainless Reed
+    ClavTine,        // 6:  Rocker-Struck Tangential Clav-Bar (with FF pitch chirp)
+    GlassCeleste,    // 7:  Mallet-Struck Harmonic Alloy Celeste Bar + Box Cavity
+    ElectricGrand,   // 8:  Stiff Harmonic Steel Wire-Bar (CP-80 Style Piezo/Mag Hybrid)
+    CrystalFmFlux,   // 9:  Cross-Flux Phase-Modulated Crystal Tine (DX-Physical Hybrid)
+    KalimbaTine,     // 10: Thumb-Plucked Spring-Steel Lamella + Wood Gourd & Buzz Collar
+    MagneticBow,     // 11: E-Flux Electromagnetic Sustainer Coil (Infinite Singing Reed/Pad)
+    VibraphoneBar,   // 12: Undercut Aluminum Arch Bar (1:4:10) + Motor-Vane Shimmer
+    RosewoodMarimba, // 13: Warm Honduras Rosewood Bar + Deep Resonator Tube
+    ClavinetString,  // 14: Rubber-Tangent Tensioned Steel String + Bridge Coil Snap
+    GlassHarmonica   // 15: High-Q Singing Rubbed Crystal Bowls (Velvety Glass Swell)
+};
+
+enum class InharmAlgorithm : int
+{
+    ModelCantilever = 0, // 0: True Resonator Model / Euler-Bernoulli Clamped Beam
+    StiffPianoWire,      // 1: Quadratic String Stiffness f_n = n * f0 * sqrt(1 + B*(n^2-1))
+    FreeBarTubular,      // 2: Free-Free Mallet / Chime Bar (1 : 2.76 : 5.40 : 8.93)
+    GamelanPlate,        // 3: Bronze Gong & Circular Plate (1 : 2.14 : 3.41 : 5.18 : 7.64)
+    OctaveStack,         // 4: Organ / Cathedral Octave & Quint Stack (1 : 2 : 4 : 8 : 12)
+    OddHollowReed        // 5: Clarinet / Square Hollow Odd Partials (1 : 3 : 5 : 7 : 9)
 };
 
 enum class PickupModel : int
@@ -45,8 +59,16 @@ struct VoiceParameters
     float coilInductance           = 0.62f; // 0.0 (Open Bright) .. 1.0 (Dark Dampened Warmth)
     float chimeLevel               = 0.50f; // 0.0 (Muted Bell) .. 1.0 (Sparkling Upper Overtone Tink)
     float bellDecay                = 0.38f; // 0.0 (10ms Woody Tock) .. 0.38 (Classic Tink) .. 1.0 (6.0s Crystal Bell)
-    float inharmonicity            = 0.50f; // 0.0 (Pure Integer Harmonics 1:2:3:4:5) .. 0.5 (Natural Model) .. 1.0 (Stretched Bell)
+    int   inharmAlgo               = 0;     // 0=Model/Beam, 1=StiffWire, 2=FreeBar, 3=GamelanPlate, 4=OctaveStack
+    float inharmonicity            = 0.50f; // 0.0 (Pure Integer Harmonics 1:2:3:4:5) .. 0.5 (Natural) .. 1.0 (Stretched)
     float strikePosition           = 0.50f; // 0.0 (Root Bridge Bite) .. 0.5 (Classic Sweet Spot) .. 1.0 (Center Node Hollow)
+    float pmMix                    = 0.00f; // 0.0 (Pure Physical) .. 1.0 (Parallel 2-Op Phase-Modulation Tone/Bell)
+    int   pmRatio                  = 4;     // 0=1:1, 1=1:2, 2=1:3, 3=1:4, 4=1:7, 5=1:11, 6=1:14, 7=1:3.5
+    float pmIndex                  = 0.48f; // 0.0 .. 1.0 (PM Bite / Modulation Depth, decays with Bell Decay)
+    float velToLevel               = 1.00f; // 0.0 (Fixed Organ Volume) .. 1.0 (Natural Concert Dynamic Range)
+    float velToTone                = 1.00f; // 0.0 .. 1.0 (Velocity -> Touch Bloom, Bark & PM Bite)
+    float velToBell                = 1.00f; // 0.0 .. 1.0 (Velocity -> Bell Chime & Upper Overtone Excitation)
+    float velToAction              = 1.00f; // 0.0 .. 1.0 (Velocity -> Key-On Wood Thud & Felt Scrape)
     float keyWoodLevel             = 0.58f; // 0.0 .. 1.0 (Wooden keystick bottoming + shared harp thud)
     float hammerHardness           = 0.42f; // 0.0 (Soft Felt) .. 1.0 (Hard 90-Duro / Bright Strike)
     float unevenness               = 0.55f; // 0.0 (Blueprint Ideal) .. 1.0 (Vintage Per-Key Seeded Variance)
@@ -89,31 +111,51 @@ public:
 
         switch (reed)
         {
-            case TransducerModel::IronFork:      return PickupModel::AlnicoCoil;
-            case TransducerModel::BellDyno:      return PickupModel::DynoFetSplit;
-            case TransducerModel::AmberReed:     return PickupModel::ElectroComb150V;
-            case TransducerModel::VelvetReed:    return PickupModel::TubeTriodeComb;
-            case TransducerModel::DualFlux:      return PickupModel::AutoMatched; // Special Dual Coil + Comb blend
-            case TransducerModel::StickyPad:     return PickupModel::ElectroComb150V;
-            case TransducerModel::ClavTine:      return PickupModel::DynoFetSplit;
-            case TransducerModel::GlassCeleste:  return PickupModel::OpticalShutter;
-            case TransducerModel::ElectricGrand: return PickupModel::PiezoBridge;
-            case TransducerModel::CrystalFmFlux: return PickupModel::DynoFetSplit;
-            case TransducerModel::KalimbaTine:   return PickupModel::PiezoBridge;
-            case TransducerModel::MagneticBow:   return PickupModel::OpticalShutter;
+            case TransducerModel::IronFork:        return PickupModel::AlnicoCoil;
+            case TransducerModel::BellDyno:        return PickupModel::DynoFetSplit;
+            case TransducerModel::AmberReed:       return PickupModel::ElectroComb150V;
+            case TransducerModel::VelvetReed:      return PickupModel::TubeTriodeComb;
+            case TransducerModel::DualFlux:        return PickupModel::AutoMatched; // Special Dual Coil + Comb blend
+            case TransducerModel::StickyPad:       return PickupModel::ElectroComb150V;
+            case TransducerModel::ClavTine:        return PickupModel::DynoFetSplit;
+            case TransducerModel::GlassCeleste:    return PickupModel::OpticalShutter;
+            case TransducerModel::ElectricGrand:   return PickupModel::PiezoBridge;
+            case TransducerModel::CrystalFmFlux:   return PickupModel::DynoFetSplit;
+            case TransducerModel::KalimbaTine:     return PickupModel::PiezoBridge;
+            case TransducerModel::MagneticBow:     return PickupModel::OpticalShutter;
+            case TransducerModel::VibraphoneBar:   return PickupModel::OpticalShutter;
+            case TransducerModel::RosewoodMarimba: return PickupModel::PiezoBridge;
+            case TransducerModel::ClavinetString:  return PickupModel::AlnicoCoil;
+            case TransducerModel::GlassHarmonica:  return PickupModel::OpticalShutter;
         }
         return PickupModel::AlnicoCoil;
     }
 
+    static float getPmModulatorRatio(int ratioIdx)
+    {
+        static constexpr float kRatios[8] = {
+            1.000f,  // 0: 1:1  Warm Organ / Synth
+            2.000f,  // 1: 1:2  Electric Tine Octave
+            3.000f,  // 2: 1:3  Woody Clarinet / Hollow Fifth
+            4.000f,  // 3: 1:4  Glassy Double-Octave Bell
+            7.003f,  // 4: 1:7  Classic DX Crystal Tine
+            11.005f, // 5: 1:11 High Chime Sparkle
+            14.008f, // 6: 1:14 Delicate Music-Box Tine
+            3.500f   // 7: 1:3.5 Metallic Tubular Gong
+        };
+        return kRatios[std::max(0, std::min(7, ratioIdx))];
+    }
+
     /**
-     * Exact physical modal partial ratios [m0..m5] shared by real-time DSP and the Harmonic/Inharmonic UI Visualizer.
-     * inharmonicity: 0.0 = Pure Integer Harmonics (1, 1, 2, 3, 5, 4), 0.5 = Natural Resonator Physics, 1.0 = Stretched Bell.
+     * Exact physical modal partial ratios [m0..m5] across 16 Resonator Models & 5 Inharmonicity Algorithms,
+     * shared identically by real-time DSP and the Harmonic/Inharmonic UI Visualizer.
      */
     static void computePartialRatios(TransducerModel model,
                                      float inharmonicity,
                                      float unevenness,
                                      const KeyPhysicalProfile& prof,
-                                     float outRatios[kNumModes])
+                                     float outRatios[kNumModes],
+                                     int inharmAlgo = 0)
     {
         float inharmSkew = 1.0f
                          + unevenness * ((prof.woodStiffnessRatio - 1.0f) * 0.16f
@@ -155,40 +197,154 @@ public:
             case TransducerModel::MagneticBow:
                 nat2 = 2.000f; nat3 = 3.002f; nat4 = 8.018f; nat5 = 5.008f;
                 break;
+            case TransducerModel::VibraphoneBar:
+                nat2 = 2.000f; nat3 = 3.998f; nat4 = 9.980f; nat5 = 6.020f;
+                break;
+            case TransducerModel::RosewoodMarimba:
+                nat2 = 2.002f; nat3 = 3.995f; nat4 = 9.220f; nat5 = 6.450f;
+                break;
+            case TransducerModel::ClavinetString:
+                nat2 = 2.001f; nat3 = 3.004f; nat4 = 5.020f; nat5 = 4.010f;
+                break;
+            case TransducerModel::GlassHarmonica:
+                nat2 = 2.000f; nat3 = 3.000f; nat4 = 5.005f; nat5 = 4.002f;
+                break;
             case TransducerModel::IronFork:
             default:
                 nat2 = 2.001f; nat3 = 6.267f; nat4 = 17.548f; nat5 = 11.35f;
                 break;
         }
 
-        nat3 *= inharmSkew;
-        nat4 *= inharmSkew;
-        nat5 *= inharmSkew;
-
         float inh = std::max(0.0f, std::min(1.0f, inharmonicity));
         float r2 = nat2, r3 = nat3, r4 = nat4, r5 = nat5;
 
-        if (inh < 0.5f)
+        if (inharmAlgo == 1)
         {
-            // Morph smoothly from Pure Integer Harmonics (1 : 2 : 3 : 4 : 5) at 0.0 -> Natural Physics at 0.5
-            float t = inh * 2.0f;
-            r2 = 2.000f + t * (nat2 - 2.000f);
-            r3 = 3.000f + t * (nat3 - 3.000f);
-            r5 = 4.000f + t * (nat5 - 4.000f);
-            r4 = 5.000f + t * (nat4 - 5.000f);
+            // 1: Stiff Piano Wire Dispersion: f_n = n * f0 * sqrt(1 + B*(n^2 - 1))
+            float B = (inh <= 0.5f)
+                ? (0.0018f * (inh * 2.0f))
+                : (0.0018f + 0.0320f * std::pow((inh - 0.5f) * 2.0f, 1.8f));
+            B *= inharmSkew;
+            r2 = 2.0f * std::sqrt(1.0f + B * 3.0f);
+            r3 = 3.0f * std::sqrt(1.0f + B * 8.0f);
+            r5 = 4.0f * std::sqrt(1.0f + B * 15.0f);
+            r4 = 5.0f * std::sqrt(1.0f + B * 24.0f);
         }
-        else if (inh > 0.5f)
+        else if (inharmAlgo == 2)
         {
-            // Morph smoothly from Natural Physics at 0.5 -> Stretched Metallic Bell / Gamelan Dispersion at 1.0
-            float t = (inh - 0.5f) * 2.0f;
-            float bell2 = nat2 * 1.034f;
-            float bell3 = std::max(nat3 * 1.32f, nat3 + 1.45f);
-            float bell5 = std::max(nat5 * 1.36f, nat5 + 2.35f);
-            float bell4 = std::max(nat4 * 1.38f, nat4 + 3.40f);
-            r2 = nat2 + t * (bell2 - nat2);
-            r3 = nat3 + t * (bell3 - nat3);
-            r5 = nat5 + t * (bell5 - nat5);
-            r4 = nat4 + t * (bell4 - nat4);
+            // 2: Free-Free Mallet / Tubular Chime Bar (1 : 2.756 : 5.404 : 8.933)
+            nat2 = 2.000f;
+            nat3 = 2.756f * inharmSkew;
+            nat5 = 5.404f * inharmSkew;
+            nat4 = 8.933f * inharmSkew;
+            if (inh < 0.5f)
+            {
+                float t = inh * 2.0f;
+                r2 = 2.0f;
+                r3 = 3.0f + t * (nat3 - 3.0f);
+                r5 = 4.0f + t * (nat5 - 4.0f);
+                r4 = 5.0f + t * (nat4 - 5.0f);
+            }
+            else
+            {
+                float t = (inh - 0.5f) * 2.0f;
+                r2 = 2.0f + t * 0.065f;
+                r3 = nat3 + t * (3.42f * inharmSkew - nat3);
+                r5 = nat5 + t * (6.88f * inharmSkew - nat5);
+                r4 = nat4 + t * (11.65f * inharmSkew - nat4);
+            }
+        }
+        else if (inharmAlgo == 3)
+        {
+            // 3: Bronze Gamelan / Circular Gong Plate (1 : 2.135 : 3.414 : 5.182 : 7.640)
+            nat2 = 2.135f;
+            nat3 = 3.414f * inharmSkew;
+            nat5 = 5.182f * inharmSkew;
+            nat4 = 7.640f * inharmSkew;
+            if (inh < 0.5f)
+            {
+                float t = inh * 2.0f;
+                r2 = 2.0f + t * (nat2 - 2.0f);
+                r3 = 3.0f + t * (nat3 - 3.0f);
+                r5 = 4.0f + t * (nat5 - 4.0f);
+                r4 = 5.0f + t * (nat4 - 5.0f);
+            }
+            else
+            {
+                float t = (inh - 0.5f) * 2.0f;
+                r2 = nat2 + t * (2.38f - nat2);
+                r3 = nat3 + t * (3.92f * inharmSkew - nat3);
+                r5 = nat5 + t * (6.15f * inharmSkew - nat5);
+                r4 = nat4 + t * (9.45f * inharmSkew - nat4);
+            }
+        }
+        else if (inharmAlgo == 4)
+        {
+            // 4: Octave & Quint Cathedral Stack (1 : 2 : 4 : 8 : 12)
+            if (inh < 0.5f)
+            {
+                float t = inh * 2.0f;
+                r2 = 2.000f;
+                r3 = 3.000f + t * (4.000f - 3.000f);
+                r5 = 4.000f + t * (8.000f - 4.000f);
+                r4 = 6.000f + t * (12.000f - 6.000f);
+            }
+            else
+            {
+                float t = (inh - 0.5f) * 2.0f;
+                r2 = 2.000f + t * 0.016f;
+                r3 = (4.000f + t * 0.048f) * inharmSkew;
+                r5 = (8.000f + t * 0.140f) * inharmSkew;
+                r4 = (12.000f + t * 0.280f) * inharmSkew;
+            }
+        }
+        else if (inharmAlgo == 5)
+        {
+            // 5: Odd Hollow Clarinet / Square Series (1 : 3 : 5 : 7 : 9)
+            if (inh < 0.5f)
+            {
+                float t = inh * 2.0f;
+                r2 = 3.000f + t * 0.003f;
+                r3 = 5.000f + t * (5.016f * inharmSkew - 5.000f);
+                r5 = 7.000f + t * (7.042f * inharmSkew - 7.000f);
+                r4 = 9.000f + t * (9.085f * inharmSkew - 9.000f);
+            }
+            else
+            {
+                float t = (inh - 0.5f) * 2.0f;
+                r2 = 3.003f + t * 0.055f;
+                r3 = (5.016f + t * 0.360f) * inharmSkew;
+                r5 = (7.042f + t * 0.820f) * inharmSkew;
+                r4 = (9.085f + t * 1.480f) * inharmSkew;
+            }
+        }
+        else
+        {
+            // 0: Natural Resonator Model / Cantilever Beam Physics
+            nat3 *= inharmSkew;
+            nat4 *= inharmSkew;
+            nat5 *= inharmSkew;
+
+            if (inh < 0.5f)
+            {
+                float t = inh * 2.0f;
+                r2 = 2.000f + t * (nat2 - 2.000f);
+                r3 = 3.000f + t * (nat3 - 3.000f);
+                r5 = 4.000f + t * (nat5 - 4.000f);
+                r4 = 5.000f + t * (nat4 - 5.000f);
+            }
+            else if (inh > 0.5f)
+            {
+                float t = (inh - 0.5f) * 2.0f;
+                float bell2 = nat2 * 1.034f;
+                float bell3 = std::max(nat3 * 1.32f, nat3 + 1.45f);
+                float bell5 = std::max(nat5 * 1.36f, nat5 + 2.35f);
+                float bell4 = std::max(nat4 * 1.38f, nat4 + 3.40f);
+                r2 = nat2 + t * (bell2 - nat2);
+                r3 = nat3 + t * (bell3 - nat3);
+                r5 = nat5 + t * (bell5 - nat5);
+                r4 = nat4 + t * (bell4 - nat4);
+            }
         }
 
         outRatios[0] = 1.0f;
@@ -226,7 +382,11 @@ public:
         piezoBodyLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 780.0f * dt_);
         chimeAirLpCoeff_  = std::exp(-2.0f * 3.14159265358979323846f * 6800.0f * dt_);
         gourdBodyLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 310.0f * dt_);
+        marimbaTubeLpCoeff_ = std::exp(-2.0f * 3.14159265358979323846f * 275.0f * dt_);
+        clavBridgeLpCoeff_  = std::exp(-2.0f * 3.14159265358979323846f * 540.0f * dt_);
         bowAttackCoeff_   = std::exp(-dt_ / 0.055f);
+        glassAttackCoeff_ = std::exp(-dt_ / 0.088f);
+        pmAttackCoeff_    = std::exp(-dt_ / 0.0013f);
 
         action_.prepare(sampleRate_);
         reset();
@@ -249,6 +409,8 @@ public:
         hammerPos_ = -0.25f;
         hammerVel_ = 0.0f;
         hammerFlightElapsed_ = 0.0f;
+        hitTargetCoreAmp_ = 0.5f;
+        strikeHardnessNorm_ = 0.5f;
         contactGrazeEnv_ = 0.0f;
         pitchChirpCents_ = 0.0f;
         targetPitchJitterCents_ = 0.0f;
@@ -257,7 +419,6 @@ public:
         strikeHardnessJitter_ = 1.0f;
         strikeChimeJitter_ = 1.0f;
         targetBloom_ = smoothBloom_ = 0.5f;
-        targetVelGain_ = smoothVelGain_ = 1.0f;
         attackCushionEnv_ = 1.0f;
 
         for (int i = 0; i < kNumModes; ++i)
@@ -278,12 +439,28 @@ public:
         tubeSagEnv_ = 0.0f;
         piezoBodyState_ = 0.0f;
         gourdBodyState_ = 0.0f;
+        marimbaTubeState_ = 0.0f;
+        clavBridgeState_  = 0.0f;
+        vibeMotorPhase_   = 0.0f;
         bowSustainEnv_  = 0.0f;
         airDipoleX1_ = airDipoleY1_ = 0.0f;
         airDipole2X1_ = airDipole2Y1_ = 0.0f;
         airCaseLp_ = 0.0f;
         tapLpState_ = 0.0f;
         chimeAirLpState_ = 0.0f;
+
+        pmCarrierPhase_ = 0.0f;
+        pmModPhase_     = 0.0f;
+        pmPrevMod_      = 0.0f;
+        pmCarrierState_ = 0.0f;
+        pmCarrierLag_   = 0.0f;
+        pmModState_     = 0.0f;
+        pmModLag_       = 0.0f;
+        pmSwitchTail_   = 0.0f;
+        lastPmOut_      = 0.0f;
+        lastPmRatio_    = 4;
+        sPmMix_         = 0.0f;
+        sPmIndex_       = 0.48f;
 
         stealTailL_ = 0.0f;
         stealTailR_ = 0.0f;
@@ -316,6 +493,10 @@ public:
             }
             coilIc1eq_ = coilIc2eq_ = warmthLpState_ = 0.0f;
             dcBlockX1_ = dcBlockY1_ = thinHpX1_ = thinHpY1_ = 0.0f;
+            marimbaTubeState_ = clavBridgeState_ = gourdBodyState_ = 0.0f;
+            pmCarrierPhase_ = pmModPhase_ = pmPrevMod_ = 0.0f;
+            pmCarrierState_ = pmCarrierLag_ = pmModState_ = pmModLag_ = 0.0f;
+            pmSwitchTail_ = lastPmOut_ = 0.0f;
             resonatorAwake_ = false;
             hammerFlightActive_ = false;
             stickyPluckActive_ = false;
@@ -360,19 +541,20 @@ public:
             bowSustainEnv_ = 0.0f;
 
         // Trigger Stage 1-3 wooden key & hammer escapement physics (preserves ongoing filter states!)
-        action_.triggerKeyDown(midiNote, rawVelocity_, params.unevenness, params.hammerHardness, isPluckedPad, profile);
+        action_.triggerKeyDown(midiNote, rawVelocity_, params.unevenness, params.hammerHardness, isPluckedPad, profile, params.velToAction);
 
         updateLiveParameters(params);
 
         if (!sameNoteRetrigger)
         {
             smoothBloom_ = targetBloom_;
-            smoothVelGain_ = computeVelocityGain(action_.getEffectiveHammerVel(), targetBloom_);
             sPickupDist_  = params.pickupDistance;
             sPickupSym_   = params.pickupSymmetry;
             sCoilInd_     = params.coilInductance;
             sChimeLevel_  = params.chimeLevel;
             sStrikePos_   = params.strikePosition;
+            sPmMix_       = params.pmMix;
+            sPmIndex_     = params.pmIndex;
             sCoilA1_      = coilA1_;
             sCoilA2_      = coilA2_;
             sCoilA3_      = coilA3_;
@@ -381,9 +563,17 @@ public:
             sWarmthLpCoeff_ = warmthLpCoeff_;
             lastModel_    = params.model;
             lastPickup_   = params.pickupModel;
+            lastPmRatio_  = params.pmRatio;
             smoothParamsInit_ = true;
             switchTail_   = 0.0f;
             lastPickupOut_ = 0.0f;
+            pmSwitchTail_ = 0.0f;
+            lastPmOut_    = 0.0f;
+            pmCarrierPhase_ = 0.0f;
+            pmModPhase_     = 0.0f;
+            pmPrevMod_      = 0.0f;
+            pmCarrierState_ = pmCarrierLag_ = 0.0f;
+            pmModState_     = pmModLag_     = 0.0f;
         }
     }
 
@@ -439,24 +629,29 @@ public:
         bool isFlatReed = (params.model == TransducerModel::AmberReed
                         || params.model == TransducerModel::VelvetReed
                         || params.model == TransducerModel::StickyPad
-                        || params.model == TransducerModel::KalimbaTine);
+                        || params.model == TransducerModel::KalimbaTine
+                        || params.model == TransducerModel::RosewoodMarimba);
 
         // 2. Live Tonebar & Cantilever Sustain Decay (Optical pickup adds +15% zero-magnetic-drag sustain!)
         float kDecay = 26.0f;
         switch (params.model)
         {
-            case TransducerModel::IronFork:      kDecay = 26.0f; break;
-            case TransducerModel::BellDyno:      kDecay = 29.0f; break;
-            case TransducerModel::AmberReed:     kDecay = 16.5f; break;
-            case TransducerModel::VelvetReed:    kDecay = 14.5f; break;
-            case TransducerModel::DualFlux:      kDecay = 24.0f; break;
-            case TransducerModel::StickyPad:     kDecay = 15.5f; break;
-            case TransducerModel::ClavTine:      kDecay = 14.0f; break;
-            case TransducerModel::GlassCeleste:  kDecay = 27.5f; break;
-            case TransducerModel::ElectricGrand: kDecay = 31.0f; break;
-            case TransducerModel::CrystalFmFlux: kDecay = 28.5f; break;
-            case TransducerModel::KalimbaTine:   kDecay = 18.0f; break;
-            case TransducerModel::MagneticBow:   kDecay = 32.0f; break;
+            case TransducerModel::IronFork:        kDecay = 26.0f; break;
+            case TransducerModel::BellDyno:        kDecay = 29.0f; break;
+            case TransducerModel::AmberReed:       kDecay = 16.5f; break;
+            case TransducerModel::VelvetReed:      kDecay = 14.5f; break;
+            case TransducerModel::DualFlux:        kDecay = 24.0f; break;
+            case TransducerModel::StickyPad:       kDecay = 15.5f; break;
+            case TransducerModel::ClavTine:        kDecay = 14.0f; break;
+            case TransducerModel::GlassCeleste:    kDecay = 27.5f; break;
+            case TransducerModel::ElectricGrand:   kDecay = 31.0f; break;
+            case TransducerModel::CrystalFmFlux:   kDecay = 28.5f; break;
+            case TransducerModel::KalimbaTine:     kDecay = 18.0f; break;
+            case TransducerModel::MagneticBow:     kDecay = 32.0f; break;
+            case TransducerModel::VibraphoneBar:   kDecay = 30.5f; break;
+            case TransducerModel::RosewoodMarimba: kDecay = 11.5f; break;
+            case TransducerModel::ClavinetString:  kDecay = 17.5f; break;
+            case TransducerModel::GlassHarmonica:  kDecay = 33.5f; break;
         }
         if (resolvedPickup == PickupModel::OpticalShutter)
             kDecay *= 1.15f; // Zero magnetic eddy-current pull
@@ -471,16 +666,19 @@ public:
 
         float hfModeDamp = 1.0f - 0.68f * params.coilInductance;
         float beatHz = profile_.tonebarBeatHz * (0.4f + 1.1f * params.unevenness);
-        if (params.model == TransducerModel::GlassCeleste || params.model == TransducerModel::CrystalFmFlux)
+        if (params.model == TransducerModel::GlassCeleste
+         || params.model == TransducerModel::CrystalFmFlux
+         || params.model == TransducerModel::VibraphoneBar
+         || params.model == TransducerModel::GlassHarmonica)
             beatHz *= 0.45f;
-        else if (params.model == TransducerModel::ElectricGrand)
-            beatHz *= 0.65f; // Natural unison piano wire chorusing
+        else if (params.model == TransducerModel::ElectricGrand || params.model == TransducerModel::ClavinetString)
+            beatHz *= 0.65f; // Natural unison piano/clav wire chorusing
 
         float reedUpperQSkew = 1.0f + params.unevenness * (profile_.reedDampingSkew - 1.0f);
 
-        // Unified Partial Eigenfrequencies (morphable from Pure Integer Harmonics -> Natural Beam -> Stretched Bell!)
+        // Unified Partial Eigenfrequencies across 16 Resonator Models & 6 Inharmonicity Algorithms
         float partialRatios[kNumModes];
-        computePartialRatios(params.model, params.inharmonicity, params.unevenness, profile_, partialRatios);
+        computePartialRatios(params.model, params.inharmonicity, params.unevenness, profile_, partialRatios, params.inharmAlgo);
 
         float modeFreqs[kNumModes];
         modeFreqs[0] = std::max(20.0f, f0_ - 0.45f * beatHz);
@@ -491,13 +689,22 @@ public:
         float upperSustainBoost = 1.0f;
         if (params.model == TransducerModel::GlassCeleste
          || params.model == TransducerModel::CrystalFmFlux
-         || params.model == TransducerModel::ElectricGrand)
+         || params.model == TransducerModel::ElectricGrand
+         || params.model == TransducerModel::GlassHarmonica)
         {
             upperSustainBoost = 1.75f;
+        }
+        else if (params.model == TransducerModel::VibraphoneBar || params.model == TransducerModel::ClavinetString)
+        {
+            upperSustainBoost = 1.55f;
         }
         else if (params.model == TransducerModel::ClavTine || params.model == TransducerModel::KalimbaTine)
         {
             upperSustainBoost = 1.45f;
+        }
+        else if (params.model == TransducerModel::RosewoodMarimba)
+        {
+            upperSustainBoost = 0.72f; // Warm hardwood absorbs high partials into a round woody knock
         }
 
         // Independent Physical Bell Decay Time (params.bellDecay: 0.0 -> 10 ms dry woody tock, 0.38 -> ~115 ms classic tink, 1.0 -> 6.0 s crystal bell)
@@ -550,15 +757,35 @@ public:
             subDecay_[m] = std::exp(-activeSubDt_ / tau);
         }
 
+        // Live PM Carrier & Modulator decay coefficients (shared with Sustain, Release & Bell Decay!)
+        float pmCarrierTau = std::max(0.015f, tauFund);
+        float pmCarrierRelTau = std::min(pmCarrierTau, std::max(0.004f, fundReleaseTau));
+        float pmModTau = std::max(0.012f, std::min(6.5f, tauBell * 1.45f));
+        float pmModRelTau = std::min(pmModTau, std::max(0.003f, fundReleaseTau * 0.55f));
+        pmCarrierDecay_       = std::exp(-dt_ / pmCarrierTau);
+        pmCarrierDamperDecay_ = std::exp(-dt_ / pmCarrierRelTau);
+        pmModDecay_           = std::exp(-dt_ / pmModTau);
+        pmModDamperDecay_     = std::exp(-dt_ / pmModRelTau);
+
         // Graded 88-key treble hammer hardness (above C4=60, real Rhodes/Wurli hammers grade toward hard 90-duro tips)
         float trebleGrade = std::max(0.0f, std::min(1.0f, (static_cast<float>(midiNote_) - 60.0f) / 48.0f));
         float gradedHammerParam = params.hammerHardness + trebleGrade * (1.0f - params.hammerHardness) * 0.65f;
 
-        // 3. Live Body Emergence (lighter treble tines/reeds bloom more easily than heavy bass tonebars)
+        // 3. Live Body Emergence driven by Velocity->Tone AND instantaneous vibrating reed energy
+        // (Guarantees an already-blooming loud reed NEVER suddenly thins out before/during a soft grazing re-strike!)
         float effVel = action_.getEffectiveHammerVel();
+        float vTone = (1.0f - params.velToTone) * 0.78f + params.velToTone * effVel;
+        float liveReedCore = resonatorAwake_
+            ? std::max(std::sqrt(modeU_[0] * modeU_[0] + modeV_[0] * modeV_[0])
+                     + 0.45f * std::sqrt(modeU_[1] * modeU_[1] + modeV_[1] * modeV_[1]),
+                       std::max(0.0f, pmCarrierState_ - pmCarrierLag_) * params.pmMix)
+            : 0.0f;
+        float bloomDriveVel = resonatorAwake_
+            ? std::max(vTone, std::min(1.0f, liveReedCore * 1.30f))
+            : vTone;
         float keyMass = (1.0f + params.unevenness * (profile_.woodMassRatio - 1.0f) * 1.5f) * (1.0f - 0.25f * trebleGrade);
         float pivot = 0.08f + 0.56f * params.bloomThreshold * keyMass;
-        float ratio = effVel / std::max(0.06f, pivot);
+        float ratio = bloomDriveVel / std::max(0.06f, pivot);
         float r4 = (ratio * ratio) * (ratio * ratio);
         float hillBloom = 0.06f + 0.94f * (r4 / (1.0f + r4));
         targetBloom_ = (1.0f - params.bloomThreshold) * 0.95f + params.bloomThreshold * hillBloom;
@@ -627,9 +854,8 @@ public:
         float targetMute = isMutedByDamper_ ? 1.0f : 0.0f;
         damperMuteBlend_ = damperSlewCoeff_ * damperMuteBlend_ + (1.0f - damperSlewCoeff_) * targetMute;
 
-        // Smooth bloom, velocity scale, per-strike pitch micro-drift & live voice knobs (zero zipper/pop!)
+        // Smooth bloom, per-strike pitch micro-drift & live voice knobs (zero zipper/pop; NO external velGain drop!)
         smoothBloom_            = paramSlewCoeff_ * smoothBloom_            + (1.0f - paramSlewCoeff_) * targetBloom_;
-        smoothVelGain_          = paramSlewCoeff_ * smoothVelGain_          + (1.0f - paramSlewCoeff_) * targetVelGain_;
         smoothPitchJitterCents_ = paramSlewCoeff_ * smoothPitchJitterCents_ + (1.0f - paramSlewCoeff_) * targetPitchJitterCents_;
 
         if (!smoothParamsInit_)
@@ -639,6 +865,8 @@ public:
             sCoilInd_    = params.coilInductance;
             sChimeLevel_ = params.chimeLevel;
             sStrikePos_  = params.strikePosition;
+            sPmMix_      = params.pmMix;
+            sPmIndex_    = params.pmIndex;
             sCoilA1_     = coilA1_;
             sCoilA2_     = coilA2_;
             sCoilA3_     = coilA3_;
@@ -647,6 +875,7 @@ public:
             sWarmthLpCoeff_ = warmthLpCoeff_;
             lastModel_   = params.model;
             lastPickup_  = params.pickupModel;
+            lastPmRatio_ = params.pmRatio;
             smoothParamsInit_ = true;
         }
         else
@@ -656,6 +885,8 @@ public:
             sCoilInd_    += (1.0f - knobSlewCoeff_) * (params.coilInductance - sCoilInd_);
             sChimeLevel_ += (1.0f - knobSlewCoeff_) * (params.chimeLevel     - sChimeLevel_);
             sStrikePos_  += (1.0f - knobSlewCoeff_) * (params.strikePosition - sStrikePos_);
+            sPmMix_      += (1.0f - knobSlewCoeff_) * (params.pmMix          - sPmMix_);
+            sPmIndex_    += (1.0f - knobSlewCoeff_) * (params.pmIndex        - sPmIndex_);
             sWarmthLpCoeff_ += (1.0f - knobSlewCoeff_) * (warmthLpCoeff_ - sWarmthLpCoeff_);
             if (std::abs(targetCoilG_ - sCoilG_) > 1e-5f || std::abs(targetCoilK_ - sCoilK_) > 1e-5f)
             {
@@ -746,21 +977,23 @@ public:
                     modeV_[m] = vNext;
                 }
 
-                // E-Flux Magnetic Bow Sustainer Coil: phase-locked continuous electromagnetic feedback while held!
-                if (params.model == TransducerModel::MagneticBow)
+                // E-Flux Magnetic Bow OR Singing Glass Harmonica: phase-locked continuous sustain while held!
+                if (params.model == TransducerModel::MagneticBow || params.model == TransducerModel::GlassHarmonica)
                 {
+                    const bool isGlass = (params.model == TransducerModel::GlassHarmonica);
+                    float attCoeff = isGlass ? glassAttackCoeff_ : bowAttackCoeff_;
                     float targetBow = isMutedByDamper_ ? 0.0f : 1.0f;
-                    bowSustainEnv_ = bowAttackCoeff_ * bowSustainEnv_ + (1.0f - bowAttackCoeff_) * targetBow;
+                    bowSustainEnv_ = attCoeff * bowSustainEnv_ + (1.0f - attCoeff) * targetBow;
                     if (bowSustainEnv_ > 0.005f)
                     {
                         float bowStrength = (0.35f + 0.65f * params.tonebarSustain) * bowSustainEnv_;
                         const float bowEqAmps[4] = {
-                            (0.32f + 0.34f * smoothBloom_) * bowStrength,
+                            (isGlass ? (0.36f + 0.32f * smoothBloom_) : (0.32f + 0.34f * smoothBloom_)) * bowStrength,
                             (0.14f + 0.22f * smoothBloom_) * bowStrength,
-                            0.14f * (1.0f - 0.5f * params.pickupSymmetry) * bowStrength,
-                            0.11f * params.chimeLevel * bowStrength
+                            (isGlass ? 0.19f : 0.14f) * (1.0f - 0.5f * params.pickupSymmetry) * bowStrength,
+                            (isGlass ? 0.17f : 0.11f) * params.chimeLevel * bowStrength
                         };
-                        const float bowDriveRate = 5.2f * dt_; // Sample-rate-invariant continuous growth rate
+                        const float bowDriveRate = (isGlass ? 4.4f : 5.2f) * dt_;
                         for (int m = 0; m < 4; ++m)
                         {
                             if (!modeEnabled_[m])
@@ -837,6 +1070,40 @@ public:
             coreDispY += thudIntoPickup;
             coreVelY  += thudIntoPickup * 0.65f;
 
+            // Model-specific acoustic resonator body / bridge couplings BEFORE pickup drive
+            if (params.model == TransducerModel::KalimbaTine)
+            {
+                // Kalimba wooden gourd Helmholtz body coupling (~310 Hz warm cavity)
+                gourdBodyState_ = (1.0f - gourdBodyLpCoeff_) * coreVelY + gourdBodyLpCoeff_ * gourdBodyState_;
+                coreVelY  += gourdBodyState_ * 0.42f;
+                coreDispY += gourdBodyState_ * 0.25f;
+            }
+            else if (params.model == TransducerModel::RosewoodMarimba)
+            {
+                // Honduras Rosewood bar + deep tuned brass resonator tube (~275 Hz warm hollow body)
+                marimbaTubeState_ = (1.0f - marimbaTubeLpCoeff_) * coreVelY + marimbaTubeLpCoeff_ * marimbaTubeState_;
+                coreVelY  += marimbaTubeState_ * 0.58f;
+                coreDispY += marimbaTubeState_ * 0.36f;
+            }
+            else if (params.model == TransducerModel::VibraphoneBar)
+            {
+                // Rotating aluminum resonator-tube motor vane shimmer (5.6 Hz acoustic pulsation)
+                vibeMotorPhase_ += 2.0f * 3.14159265358979323846f * 5.6f * dt_;
+                if (vibeMotorPhase_ > 6.283185307f)
+                    vibeMotorPhase_ -= 6.283185307f;
+                float motorVane = 1.0f + 0.14f * std::sin(vibeMotorPhase_);
+                coreVelY  *= motorVane;
+                coreDispY *= motorVane;
+            }
+            else if (params.model == TransducerModel::ClavinetString)
+            {
+                // D6 dual bridge/neck coil snap (crisp high-passed string tangent bite)
+                clavBridgeState_ = (1.0f - clavBridgeLpCoeff_) * coreVelY + clavBridgeLpCoeff_ * clavBridgeState_;
+                float bridgeCrisp = coreVelY - 0.52f * clavBridgeState_;
+                coreVelY  = bridgeCrisp * 1.18f;
+                coreDispY = (coreDispY - 0.35f * clavBridgeState_) * 1.10f;
+            }
+
             // 4. Multi-Architecture Physical Pickup Transducer Engine (incorporating seeded per-reed bark variance!)
             float barkAmount = (1.0f - sPickupDist_) * (1.0f - sPickupDist_);
             float seededReedBark = 1.0f + params.unevenness * (profile_.reedBarkVar - 1.0f);
@@ -856,14 +1123,6 @@ public:
             float currentFlux = 1.0f / (1.0f + 0.5f * (yDriven + asymBias) * (yDriven + asymBias));
 
             float trebleGrade = std::max(0.0f, std::min(1.0f, (static_cast<float>(midiNote_) - 60.0f) / 48.0f));
-
-            // Kalimba wooden gourd Helmholtz body coupling (~310 Hz warm cavity)
-            if (params.model == TransducerModel::KalimbaTine)
-            {
-                gourdBodyState_ = (1.0f - gourdBodyLpCoeff_) * coreVelY + gourdBodyLpCoeff_ * gourdBodyState_;
-                coreVelY  += gourdBodyState_ * 0.42f;
-                coreDispY += gourdBodyState_ * 0.25f;
-            }
 
             // Cross-Flux Magnetic Phase Modulation for Crystal FM-Flux Tine (band-guarded < 4.2 kHz for 96 kHz parity!)
             float crystalFmTerm = 0.0f;
@@ -1014,6 +1273,84 @@ public:
             }
             lastPickupOut_ = pickupOut;
 
+            // 5B. Parallel 2-Operator Phase-Modulation (PM) Tone & Bell Generator (mixable 0..100% with any physical model!)
+            float pmCarrierD = pmCarrierDecay_ + damperMuteBlend_ * (pmCarrierDamperDecay_ - pmCarrierDecay_);
+            float pmModD     = pmModDecay_     + damperMuteBlend_ * (pmModDamperDecay_     - pmModDecay_);
+            pmCarrierState_ *= pmCarrierD;
+            pmCarrierLag_   *= pmAttackCoeff_;
+            pmModState_     *= pmModD;
+            pmModLag_       *= pmAttackCoeff_;
+
+            // Continuous sustain support for Magnetic Bow / Glass Harmonica when PM layer is mixed in
+            if ((params.model == TransducerModel::MagneticBow || params.model == TransducerModel::GlassHarmonica)
+                && bowSustainEnv_ > 0.005f && !isMutedByDamper_)
+            {
+                float pmSustainFloor = (0.38f + 0.34f * smoothBloom_) * (0.35f + 0.65f * params.tonebarSustain) * bowSustainEnv_;
+                if (pmCarrierState_ < pmSustainFloor)
+                    pmCarrierState_ += (pmSustainFloor - pmCarrierState_) * (4.5f * dt_);
+                float pmModFloor = 0.35f * params.chimeLevel * bowSustainEnv_;
+                if (pmModState_ < pmModFloor)
+                    pmModState_ += (pmModFloor - pmModState_) * (4.5f * dt_);
+            }
+
+            float pmCarrierEnv = std::max(0.0f, pmCarrierState_ - pmCarrierLag_);
+            float pmModEnv     = std::max(0.0f, pmModState_     - pmModLag_);
+
+            float pmSig = 0.0f;
+            if (sPmMix_ > 0.0001f || std::abs(pmSwitchTail_) > 1e-6f)
+            {
+                constexpr float kTwoPi = 6.28318530717958647692f;
+                float pmRatioVal = getPmModulatorRatio(params.pmRatio);
+                float inhStretch = (params.pmRatio >= 1) ? (1.0f + 0.014f * (params.inharmonicity - 0.5f)) : 1.0f;
+                float fMod = f0_ * pmRatioVal * inhStretch;
+
+                // Fixed physical 16.2 kHz Carson bandwidth guard -> identical sideband spectrum at 44.1 kHz and 96.0 kHz!
+                float maxSafeBeta = (fMod < 15800.0f && f0_ < 15800.0f)
+                    ? std::max(0.0f, (16200.0f - f0_) / std::max(40.0f, fMod) - 0.75f)
+                    : 0.0f;
+                maxSafeBeta = std::min(7.2f, maxSafeBeta);
+
+                float betaRaw = (0.12f + 4.80f * sPmIndex_ * sPmIndex_)
+                              * (0.32f + 0.68f * smoothBloom_)
+                              * (1.0f - 0.32f * sCoilInd_);
+                float beta = std::min(maxSafeBeta, betaRaw) * pmModEnv;
+
+                float modFb = (maxSafeBeta > 0.4f) ? (0.16f * sPmIndex_ * pmPrevMod_) : 0.0f;
+                float modWave = std::sin(pmModPhase_ + modFb);
+                pmPrevMod_ = 0.5f * (pmPrevMod_ + modWave);
+
+                pmSig = std::sin(pmCarrierPhase_ + beta * modWave) * pmCarrierEnv * 0.76f;
+
+                if (params.pmRatio != lastPmRatio_)
+                {
+                    pmSwitchTail_ += (lastPmOut_ - pmSig);
+                    lastPmRatio_ = params.pmRatio;
+                }
+                if (std::abs(pmSwitchTail_) > 1e-6f)
+                {
+                    pmSig        += pmSwitchTail_;
+                    pmSwitchTail_ *= switchFadeCoeff_;
+                }
+                lastPmOut_ = pmSig;
+
+                pmCarrierPhase_ += kTwoPi * f0_ * dt_;
+                if (pmCarrierPhase_ >= kTwoPi)
+                    pmCarrierPhase_ -= kTwoPi * std::floor(pmCarrierPhase_ / kTwoPi);
+
+                pmModPhase_ += kTwoPi * fMod * dt_;
+                if (pmModPhase_ >= kTwoPi)
+                    pmModPhase_ -= kTwoPi * std::floor(pmModPhase_ / kTwoPi);
+            }
+            else
+            {
+                lastPmRatio_ = params.pmRatio;
+            }
+
+            // Constant-loudness cross-blend between Physical Pickup Transducer and 2-Op PM Tone/Bell Layer
+            float physWeight = (1.0f - sPmMix_) * (1.0f + 0.28f * sPmMix_);
+            float pmWeight   = sPmMix_ * (1.0f + 0.28f * (1.0f - sPmMix_));
+            float blendedOut = pickupOut * physWeight + pmSig * pmWeight;
+
             // 6. Faint Unamplified Acoustic Sound Radiated Directly into Room Air (for Acoustic Microphone!)
             // Small metal tines/reeds act as acoustic dipoles in air (2nd-order HPF > 560 Hz + upper chime + warm lid air)
             float rawAirSource = coreVelY * 0.42f + modeV_[2] * 0.45f + bellChimeLinear * 1.15f;
@@ -1025,14 +1362,14 @@ public:
             airDipole2Y1_ = hp2;
 
             airCaseLp_ = (1.0f - airCaseLpCoeff_) * (hp2 + coreVelY * 0.08f) + airCaseLpCoeff_ * airCaseLp_;
-            outMic.faintReed = airCaseLp_ * smoothVelGain_ * registerGainComp_ * 0.92f;
+            outMic.faintReed = airCaseLp_ * kPickupCalibGain * registerGainComp_ * 0.92f;
 
             if (telemetry != nullptr)
             {
                 telemetry->displacementY   = coreDispY;
                 telemetry->airGapX         = 0.25f + 0.55f * params.pickupDistance;
                 telemetry->magneticFlux    = currentFlux;
-                telemetry->inducedEmf      = pickupOut;
+                telemetry->inducedEmf      = blendedOut;
                 telemetry->bodyBloom       = smoothBloom_;
                 telemetry->hammerPos       = hammerFlightActive_ ? hammerPos_ : -0.35f;
                 telemetry->hammerInContact = (hammerFlightActive_ && hammerTouchedReed_);
@@ -1044,25 +1381,27 @@ public:
                         : 0.0f;
                 }
             }
+            pickupOut = blendedOut;
         }
 
         // 7. Physical Action Movements for Acoustic Microphone (felt slide + moving-reed hammer tap/scrub + wood + damper)
         tapLpState_ = (1.0f - tapLpCoeff_) * contactTapAcoustic + tapLpCoeff_ * tapLpState_;
         outMic.movements = actOut.acousticWoodAndFelt * 1.15f + tapLpState_ * 0.85f;
 
-        // 8. DI Output Mixing (clean pickup + subtle mechanically coupled wood vibration)
+        // 8. DI Output Mixing (clean pickup + subtle mechanically coupled wood vibration; NO post-resonator velGain drop!)
         float woodGain = params.keyWoodLevel * 0.45f + params.damperNoiseLevel * 0.25f;
         float mechIntoDi = actOut.acousticWoodAndFelt * (action_.isActive() ? woodGain : 0.0f);
 
-        float totalDiMono = (pickupOut * registerGainComp_ * smoothVelGain_) + mechIntoDi;
+        float totalDiMono = (pickupOut * registerGainComp_ * kPickupCalibGain) + mechIntoDi;
         lastOutL_ = totalDiMono * panGainL_;
         lastOutR_ = totalDiMono * panGainR_;
 
         outDiL += lastOutL_;
         outDiR += lastOutR_;
 
+        float liveTotalEnergy = std::max(maxModeEnergy, std::max(0.0f, pmCarrierState_ - pmCarrierLag_) * sPmMix_);
         if (resonatorAwake_ && !hammerFlightActive_ && !stickyPluckActive_
-            && !action_.isActive() && maxModeEnergy < 0.00003f)
+            && !action_.isActive() && liveTotalEnergy < 0.00003f)
         {
             active_ = false;
         }
@@ -1080,14 +1419,12 @@ public:
         float e0 = std::sqrt(modeU_[0] * modeU_[0] + modeV_[0] * modeV_[0]);
         float e1 = std::sqrt(modeU_[1] * modeU_[1] + modeV_[1] * modeV_[1]) * (0.15f + 0.85f * smoothBloom_);
         float e2 = std::sqrt(modeU_[2] * modeU_[2] + modeV_[2] * modeV_[2]) * 0.30f;
-        return (e0 + e1 + e2) * smoothVelGain_;
+        float pmAmp = std::max(0.0f, pmCarrierState_ - pmCarrierLag_) * sPmMix_;
+        return std::max(e0 + e1 + e2, pmAmp) * kPickupCalibGain;
     }
 
 private:
-    static float computeVelocityGain(float effVel, float bloom)
-    {
-        return (0.20f + 0.80f * std::pow(effVel, 0.82f)) * (0.48f + 0.52f * bloom);
-    }
+    static constexpr float kPickupCalibGain = 0.83f;
 
     float nextStrikeBi()
     {
@@ -1122,28 +1459,37 @@ private:
         float trebleLift = std::pow(std::max(0.0f, (normKey - 0.50f) / 0.50f), 1.22f);
         registerGainComp_ = 1.00f - 0.06f * normKey + 0.10f * std::sin(normKey * 3.14159265f) + 0.54f * trebleLift;
 
+        // Per-parameter Velocity Matrix mapping (0.0 = fixed mf=0.78 reference, 1.0 = full physical velocity span)
+        float vLevel = (1.0f - params.velToLevel) * 0.78f + params.velToLevel * effVel;
+        float vTone  = (1.0f - params.velToTone)  * 0.78f + params.velToTone  * effVel;
+        float vBell  = (1.0f - params.velToBell)  * 0.78f + params.velToBell  * effVel;
+
         // Only apply zero-start cushion when starting from stillness; moving reeds stay 100% continuous!
         float gradedHammer = params.hammerHardness + trebleGrade * (1.0f - params.hammerHardness) * 0.65f;
         if (!alreadyMoving)
-            attackCushionEnv_ = gradedHammer * 0.65f + 0.25f * trebleGrade;
+        {
+            if (params.model == TransducerModel::GlassHarmonica)
+                attackCushionEnv_ = 0.08f + 0.12f * trebleGrade; // Velvety rubbed-crystal onset
+            else
+                attackCushionEnv_ = gradedHammer * 0.65f + 0.25f * trebleGrade;
+        }
 
-        // Optional tangential clavichord bar pitch bend chirp on firm strikes
+        // Optional tangential clavichord bar / D6 string pitch bend chirp on firm strikes
         if (params.model == TransducerModel::ClavTine)
-            pitchChirpCents_ = 15.0f * std::pow(effVel, 1.4f);
+            pitchChirpCents_ = 15.0f * std::pow(vTone, 1.4f);
+        else if (params.model == TransducerModel::ClavinetString)
+            pitchChirpCents_ = 11.0f * std::pow(vTone, 1.35f);
 
         updateLiveParameters(params);
 
-        targetVelGain_ = computeVelocityGain(effVel, targetBloom_);
         if (!alreadyMoving)
-        {
-            smoothBloom_   = targetBloom_;
-            smoothVelGain_ = targetVelGain_;
-        }
+            smoothBloom_ = targetBloom_;
 
         bool isFlatReed = (params.model == TransducerModel::AmberReed
                         || params.model == TransducerModel::VelvetReed
                         || params.model == TransducerModel::StickyPad
-                        || params.model == TransducerModel::KalimbaTine);
+                        || params.model == TransducerModel::KalimbaTine
+                        || params.model == TransducerModel::RosewoodMarimba);
 
         // User Strike Position (0.0 = Root Bridge Bite ~0.32, 0.5 = Classic ~0.84, 1.0 = Center Node Hollow ~0.50)
         float userPos = params.strikePosition;
@@ -1156,6 +1502,11 @@ private:
                         + strikePosJitter_;
         strikePos = std::max(0.28f, std::min(0.97f, strikePos));
 
+        // Physical velocity excitation (calibrated so mf=0.78 matches 0.872 without external smoothVelGain_!)
+        float velExcite = 0.10f + 1.01f * std::pow(std::max(0.02f, vLevel), 1.18f);
+        float bellVelRatio = std::pow(std::max(0.04f, vBell) / 0.78f, 0.68f);
+        float bellExcite = velExcite * bellVelRatio * 0.87f;
+
         // Target modal compliance weights (kinetic-energy-conserving strike position balance!)
         float modeAmps[kNumModes];
         float fundNodeGain = 1.0f + 0.12f * nodeHollow - 0.24f * rootBite;
@@ -1163,32 +1514,87 @@ private:
         float oddNodeGain  = 1.0f + 0.28f * nodeHollow + 0.34f * rootBite;
         float hiRootGain   = 1.0f - 0.18f * nodeHollow + 0.48f * rootBite;
 
-        modeAmps[0] = (0.35f + 0.45f * targetBloom_) * (0.45f + 0.55f * effVel) * fundNodeGain;
-        modeAmps[1] = (0.08f + 0.34f * targetBloom_) * (0.45f + 0.55f * effVel) * fundNodeGain;
-        modeAmps[2] = (isFlatReed ? 0.28f : 0.16f) * std::pow(effVel, 1.12f) * evenNodeGain;
+        modeAmps[0] = (0.35f + 0.45f * targetBloom_) * velExcite * fundNodeGain;
+        modeAmps[1] = (0.08f + 0.34f * targetBloom_) * velExcite * fundNodeGain;
+        modeAmps[2] = (isFlatReed ? 0.28f : 0.16f) * bellExcite * evenNodeGain;
 
         float m3Base = 0.12f;
-        if (params.model == TransducerModel::BellDyno)           m3Base = 0.21f;
-        else if (params.model == TransducerModel::GlassCeleste)  m3Base = 0.22f;
-        else if (params.model == TransducerModel::ClavTine)      m3Base = 0.24f;
-        else if (params.model == TransducerModel::ElectricGrand) m3Base = 0.25f;
-        else if (params.model == TransducerModel::CrystalFmFlux) m3Base = 0.24f;
-        else if (params.model == TransducerModel::KalimbaTine)   m3Base = 0.20f;
-        else if (params.model == TransducerModel::MagneticBow)   m3Base = 0.16f;
-        else if (isFlatReed)                                     m3Base = 0.11f;
+        if (params.model == TransducerModel::BellDyno)             m3Base = 0.21f;
+        else if (params.model == TransducerModel::GlassCeleste)    m3Base = 0.22f;
+        else if (params.model == TransducerModel::ClavTine)        m3Base = 0.24f;
+        else if (params.model == TransducerModel::ElectricGrand)   m3Base = 0.25f;
+        else if (params.model == TransducerModel::CrystalFmFlux)   m3Base = 0.24f;
+        else if (params.model == TransducerModel::KalimbaTine)     m3Base = 0.20f;
+        else if (params.model == TransducerModel::MagneticBow)     m3Base = 0.16f;
+        else if (params.model == TransducerModel::VibraphoneBar)   m3Base = 0.22f;
+        else if (params.model == TransducerModel::RosewoodMarimba) m3Base = 0.19f;
+        else if (params.model == TransducerModel::ClavinetString)  m3Base = 0.26f;
+        else if (params.model == TransducerModel::GlassHarmonica)  m3Base = 0.18f;
+        else if (isFlatReed)                                       m3Base = 0.11f;
 
-        modeAmps[3] = m3Base * std::pow(effVel, 1.08f) * oddNodeGain;
-        modeAmps[4] = ((params.model == TransducerModel::BellDyno || params.model == TransducerModel::CrystalFmFlux) ? 0.095f : 0.052f)
-                    * std::pow(effVel, 1.22f) * hiRootGain;
-        modeAmps[5] = ((params.model == TransducerModel::ClavTine || params.model == TransducerModel::ElectricGrand) ? 0.092f : 0.042f)
-                    * effVel * (0.35f + 0.65f * params.unevenness) * hiRootGain;
+        modeAmps[3] = m3Base * bellExcite * oddNodeGain;
+        modeAmps[4] = ((params.model == TransducerModel::BellDyno || params.model == TransducerModel::CrystalFmFlux
+                     || params.model == TransducerModel::VibraphoneBar) ? 0.095f : 0.052f)
+                    * bellExcite * hiRootGain;
+        modeAmps[5] = ((params.model == TransducerModel::ClavTine || params.model == TransducerModel::ElectricGrand
+                     || params.model == TransducerModel::ClavinetString) ? 0.092f : 0.042f)
+                    * bellExcite * (0.35f + 0.65f * params.unevenness) * hiRootGain;
 
-        float baseRef = std::max(0.12f, modeAmps[0]);
+        // Record true desired strike core amplitude for moving-reed energy addition vs soft-hammer absorption!
+        hitTargetCoreAmp_ = modeAmps[0];
+        float curCoreAmpAtLaunch = alreadyMoving
+            ? (std::sqrt(modeU_[0] * modeU_[0] + modeV_[0] * modeV_[0])
+             + 0.45f * std::sqrt(modeU_[1] * modeU_[1] + modeV_[1] * modeV_[1]))
+            : 0.0f;
+
+        float baseRef = std::max(0.06f, modeAmps[0]);
         for (int m = 0; m < kNumModes; ++m)
         {
             float spatialArg = static_cast<float>(2 * m + 1) * (0.5f * 3.14159265358979323846f) * strikePos;
             modeStrikeSign_[m] = (std::sin(spatialArg) >= 0.0f) ? 1.0f : -1.0f;
             modeCompliance_[m] = modeAmps[m] / baseRef;
+        }
+
+        // Update parallel 2-Op PM envelopes with C^0-exact state-lag transition & soft-touch energy absorption!
+        {
+            float curPmCar = std::max(0.0f, pmCarrierState_ - pmCarrierLag_);
+            float curPmMod = std::max(0.0f, pmModState_     - pmModLag_);
+            float pmCarTarget = std::min(1.18f, velExcite * 0.90f);
+            if (params.model == TransducerModel::GlassHarmonica)
+                pmCarTarget *= 0.68f;
+            float pmModTarget = std::min(1.22f, (0.28f + 0.84f * std::pow(std::max(0.03f, vTone), 0.85f))
+                                              * (0.42f + 0.68f * std::pow(std::max(0.03f, vBell), 0.72f)));
+
+            float newPmCar = pmCarTarget;
+            float newPmMod = pmModTarget;
+            if (alreadyMoving && curPmCar > 0.01f)
+            {
+                if (pmCarTarget < curPmCar)
+                {
+                    // Soft strike on loud vibrating PM voice absorbs ~25% excess energy smoothly
+                    float sRatio = pmCarTarget / curPmCar;
+                    newPmCar = std::max(pmCarTarget, curPmCar * (0.70f + 0.20f * sRatio));
+                }
+                else
+                {
+                    // Harder strike adds energy smoothly onto existing vibration
+                    newPmCar = std::min(1.25f, std::sqrt(0.38f * curPmCar * curPmCar + pmCarTarget * pmCarTarget));
+                }
+
+                if (pmModTarget < curPmMod)
+                {
+                    float mRatio = pmModTarget / std::max(0.01f, curPmMod);
+                    newPmMod = std::max(pmModTarget, curPmMod * (0.58f + 0.26f * mRatio));
+                }
+                else
+                {
+                    newPmMod = std::min(1.28f, std::sqrt(0.32f * curPmMod * curPmMod + pmModTarget * pmModTarget));
+                }
+            }
+            pmCarrierState_ = newPmCar;
+            pmCarrierLag_   = newPmCar - curPmCar;
+            pmModState_     = newPmMod;
+            pmModLag_       = newPmMod - curPmMod;
         }
 
         // Stiff, short treble reeds/tines (f0 > 340 Hz) rebound hammers & sticky pads proportionally faster
@@ -1202,8 +1608,8 @@ private:
             stickyPluckActive_  = true;
             stickyElapsed_      = 0.0f;
             float baseDur       = (params.model == TransducerModel::KalimbaTine) ? 0.0013f : 0.0017f;
-            stickyDuration_     = (baseDur + 0.0015f * (1.0f - effVel)) / pitchContactScale_;
-            stickyTargetPull_   = baseRef * ((params.model == TransducerModel::KalimbaTine) ? 1.54f : 1.48f);
+            stickyDuration_     = (baseDur + 0.0015f * (1.0f - vLevel)) / pitchContactScale_;
+            stickyTargetPull_   = hitTargetCoreAmp_ * ((params.model == TransducerModel::KalimbaTine) ? 1.54f : 1.48f);
             return;
         }
 
@@ -1214,19 +1620,35 @@ private:
         hammerFlightElapsed_ = 0.0f;
 
         float hardness = std::max(0.03f, std::min(1.0f, gradedHammer * profile_.hammerDurometer * strikeHardnessJitter_));
+        strikeHardnessNorm_ = hardness;
         hammerExponent_   = 2.15f - 0.55f * hardness;           // Soft felt = 2.15, Hard 90-duro = 1.60
         hammerStiffness_  = 18.0f + 86.0f * hardness * hardness; // Controls physical contact duration (0.45..2.1 ms)
         hammerHysteresis_ = 0.88f - 0.42f * hardness;           // Viscoelastic Hunt-Crossley felt damping
-        hammerMass_       = 1.05f;
+
+        // Escapement dynamic inertia: a soft escaped hammer grazing a loud heavy tonebar-tine has light free-tip inertia
+        // (so it rebounds briskly after absorbing ~25-32% excess energy instead of stopping the tonebar dead!),
+        // whereas a hard jack-driven strike carries full shank momentum into the reed!
+        if (alreadyMoving && hitTargetCoreAmp_ < curCoreAmpAtLaunch)
+        {
+            float softRatio = hitTargetCoreAmp_ / std::max(0.05f, curCoreAmpAtLaunch);
+            hammerMass_ = 0.17f + 0.88f * (softRatio * softRatio);
+        }
+        else
+        {
+            hammerMass_ = 1.05f + 0.28f * std::min(1.0f, hitTargetCoreAmp_);
+        }
 
         // Current instantaneous strike-point displacement of the moving reed
         float yReedNow = currentStrikePointDisp();
 
         // Hammer approaches from just below the reed (or flies up from y = -0.003 if reed is swung high above 0!)
         hammerPos_ = std::min(-0.003f, yReedNow - 0.003f);
-        // E-Flux Magnetic Bow launches gently on key-down and blooms via its electromagnetic sustainer coil
-        float bowLaunchScale = (params.model == TransducerModel::MagneticBow) ? 0.82f : 1.0f;
-        hammerVel_ = baseRef * (1.14f + 0.08f * (1.0f - hardness)) * bowLaunchScale;
+        float bowLaunchScale = 1.0f;
+        if (params.model == TransducerModel::MagneticBow)
+            bowLaunchScale = 0.82f;
+        else if (params.model == TransducerModel::GlassHarmonica)
+            bowLaunchScale = 0.48f; // Gentle rubbed-glass excitation before continuous friction swell
+        hammerVel_ = std::max(0.07f, hitTargetCoreAmp_) * (1.14f + 0.08f * (1.0f - hardness)) * bowLaunchScale;
     }
 
     float currentStrikePointDisp() const
@@ -1297,13 +1719,25 @@ private:
                 fc = hammerStiffness_ * std::pow(delta, hammerExponent_) * hyst;
                 fc = std::min(fc, 14.0f); // Safety force clamp
 
-                // Acoustic hammer-on-metal tap + moving-reed grazing scrub (stronger when reed was already moving!)
+                // Evaluate instantaneous core vibration amplitude vs strike target energy
+                float curCoreAmp = std::sqrt(modeU_[0] * modeU_[0] + modeV_[0] * modeV_[0])
+                                 + 0.45f * std::sqrt(modeU_[1] * modeU_[1] + modeV_[1] * modeV_[1]);
+                float excess = (curCoreAmp > hitTargetCoreAmp_)
+                    ? ((curCoreAmp - hitTargetCoreAmp_) / std::max(0.05f, curCoreAmp))
+                    : 0.0f;
+
+                // Acoustic hammer-on-metal tap + moving-reed grazing scrub (audible felt brush even on soft absorption!)
                 float movingReedScrub = 1.0f + 1.8f * std::abs(vReed);
                 acousticImpactSum += fc * movingReedScrub * 0.045f;
 
-                // Couple contact force smoothly into cantilever modal velocities (NEVER jumping modeU_!)
-                float impulse = fc * step;
-                float feltContactDamp = std::min(0.15f, delta * 1.6f * step);
+                // Phase-preserving viscoelastic felt energy absorption when slow hammer grazes a louder vibrating reed,
+                // paired with full forward impulse addition when hammer carries more energy than current vibration!
+                float contactShape = std::min(1.0f, delta * 20.0f + 0.25f * fc);
+                float softFeltFactor = 1.15f - 0.35f * strikeHardnessNorm_;
+                float fundAbsorb  = std::min(0.12f, 0.15f * excess * softFeltFactor * contactShape * step);
+                float upperAbsorb = std::min(0.22f, (delta * 1.6f + 0.38f * excess * softFeltFactor * contactShape) * step);
+                float impulseScale = 1.0f - 0.62f * excess;
+                float impulse = fc * step * impulseScale;
 
                 for (int m = 0; m < kNumModes; ++m)
                 {
@@ -1312,14 +1746,21 @@ private:
 
                     if (m >= 3)
                     {
-                        // Felt tip touching vibrating metal naturally damps pre-existing ultrasonic overtone ring
-                        modeV_[m] *= (1.0f - feltContactDamp);
-                        // High-frequency modes couple predominantly near peak hammer compression (narrower effective contact core)
+                        // Felt tip touching vibrating metal naturally absorbs high overtone ring first
+                        float uDamp = 1.0f - upperAbsorb;
+                        modeU_[m] *= uDamp;
+                        modeV_[m] *= uDamp;
                         float coreSharpness = (fc > 0.35f) ? 1.85f : 0.45f;
                         modeV_[m] -= modeCompliance_[m] * modeStrikeSign_[m] * impulse * coreSharpness;
                     }
                     else
                     {
+                        if (fundAbsorb > 0.0f)
+                        {
+                            float fDamp = 1.0f - fundAbsorb;
+                            modeU_[m] *= fDamp;
+                            modeV_[m] *= fDamp;
+                        }
                         modeV_[m] -= modeCompliance_[m] * modeStrikeSign_[m] * impulse;
                     }
 
@@ -1341,7 +1782,7 @@ private:
                 break;
             }
 
-            if (hammerFlightElapsed_ >= (0.0052f / pitchContactScale_ + 0.0005f))
+            if (hammerFlightElapsed_ >= std::max(0.0062f, 0.0068f / pitchContactScale_))
             {
                 hammerFlightActive_ = false;
                 break;
@@ -1383,14 +1824,30 @@ private:
             float adhesionEnv = std::sin(3.14159265358979323846f * phase);
             float pullRate = (2.35f / safeDur) * activeSubDt_;
 
+            float curCoreAmp = std::sqrt(modeU_[0] * modeU_[0] + modeV_[0] * modeV_[0])
+                             + 0.45f * std::sqrt(modeU_[1] * modeU_[1] + modeV_[1] * modeV_[1]);
+            float excess = (curCoreAmp > hitTargetCoreAmp_)
+                ? ((curCoreAmp - hitTargetCoreAmp_) / std::max(0.05f, curCoreAmp))
+                : 0.0f;
+
             for (int m = 0; m < kNumModes; ++m)
             {
                 if (!modeEnabled_[m])
                     continue;
-                // Foam pad gently damps prior velocity while pulling reed into tension
-                float padDamp = (m >= 2) ? (1.0f - 0.85f * pullRate) : (1.0f - 0.35f * pullRate);
-                modeV_[m] = modeV_[m] * padDamp
-                          - modeCompliance_[m] * modeStrikeSign_[m] * stickyTargetPull_ * adhesionEnv * pullRate * 0.68f;
+                if (excess > 0.0f)
+                {
+                    // Soft pad grazing a loudly vibrating reed absorbs ~25-35% of excess vibration without muting it!
+                    float absorb = ((m >= 2) ? 0.30f : 0.14f) * excess * pullRate;
+                    modeU_[m] *= (1.0f - absorb);
+                    modeV_[m] *= (1.0f - absorb);
+                    modeV_[m] -= modeCompliance_[m] * modeStrikeSign_[m] * stickyTargetPull_ * adhesionEnv * pullRate * 0.30f;
+                }
+                else
+                {
+                    float padDamp = (m >= 2) ? (1.0f - 0.85f * pullRate) : (1.0f - 0.35f * pullRate);
+                    modeV_[m] = modeV_[m] * padDamp
+                              - modeCompliance_[m] * modeStrikeSign_[m] * stickyTargetPull_ * adhesionEnv * pullRate * 0.68f;
+                }
             }
 
             // Faint sticky silicone/leather peel sound right near release (phase 0.7..1.0)
@@ -1452,6 +1909,8 @@ private:
     float hammerExponent_      = 1.85f;
     float hammerHysteresis_    = 0.65f;
     float hammerFlightElapsed_ = 0.0f;
+    float hitTargetCoreAmp_    = 0.5f;
+    float strikeHardnessNorm_  = 0.5f;
     float contactGrazeEnv_     = 0.0f;
 
     // Pianet Sticky-Pad pluck state
@@ -1474,8 +1933,6 @@ private:
 
     float targetBloom_ = 0.5f;
     float smoothBloom_ = 0.5f;
-    float targetVelGain_ = 1.0f;
-    float smoothVelGain_ = 1.0f;
     float registerGainComp_ = 1.0f;
 
     float paramSlewCoeff_  = 0.99f;
@@ -1489,10 +1946,28 @@ private:
     float lastPickupOut_ = 0.0f;
     bool  smoothParamsInit_ = false;
     float sPickupDist_ = 0.55f, sPickupSym_ = 0.35f, sCoilInd_ = 0.62f, sChimeLevel_ = 0.50f, sStrikePos_ = 0.50f;
+    float sPmMix_ = 0.0f, sPmIndex_ = 0.48f;
     float targetCoilG_ = 0.2f, targetCoilK_ = 1.2f, sCoilG_ = 0.2f, sCoilK_ = 1.2f, sWarmthLpCoeff_ = 0.5f;
     float sCoilA1_ = 0.0f, sCoilA2_ = 0.0f, sCoilA3_ = 0.0f;
     TransducerModel lastModel_ = TransducerModel::IronFork;
     PickupModel     lastPickup_ = PickupModel::AutoMatched;
+    int             lastPmRatio_ = 4;
+
+    // Parallel 2-Operator Phase-Modulation (PM) Tone & Bell state
+    float pmCarrierPhase_       = 0.0f;
+    float pmModPhase_           = 0.0f;
+    float pmPrevMod_            = 0.0f;
+    float pmCarrierState_       = 0.0f;
+    float pmCarrierLag_         = 0.0f;
+    float pmModState_           = 0.0f;
+    float pmModLag_             = 0.0f;
+    float pmCarrierDecay_       = 0.9995f;
+    float pmCarrierDamperDecay_ = 0.995f;
+    float pmModDecay_           = 0.999f;
+    float pmModDamperDecay_     = 0.992f;
+    float pmAttackCoeff_        = 0.97f;
+    float pmSwitchTail_         = 0.0f;
+    float lastPmOut_            = 0.0f;
 
     float pan_ = 0.0f;
     float panGainL_ = 0.7071f;
@@ -1524,14 +1999,20 @@ private:
     float attackCushionEnv_ = 1.0f;
     float sharedHarpBump_ = 0.0f;
 
-    // 140B Tube Triode sag, Piezo bridge, Kalimba gourd cavity & E-Flux Magnetic Bow sustainer
+    // 140B Tube Triode sag, Piezo bridge, Kalimba gourd, Marimba tube, Vibe motor, Clav bridge & Bow/Glass sustainer
     float tubeSagAttack_ = 0.99f, tubeSagRelease_ = 0.999f;
     float tubeSagEnv_ = 0.0f;
     float piezoBodyLpCoeff_ = 0.9f;
     float piezoBodyState_ = 0.0f;
     float gourdBodyLpCoeff_ = 0.95f;
     float gourdBodyState_ = 0.0f;
+    float marimbaTubeLpCoeff_ = 0.95f;
+    float marimbaTubeState_ = 0.0f;
+    float clavBridgeLpCoeff_ = 0.92f;
+    float clavBridgeState_ = 0.0f;
+    float vibeMotorPhase_ = 0.0f;
     float bowAttackCoeff_ = 0.999f;
+    float glassAttackCoeff_ = 0.9995f;
     float bowSustainEnv_ = 0.0f;
 
     // Acoustic dipole radiation & hammer-tap filters for External Microphone

@@ -1,21 +1,25 @@
-# FluxHarp (v0.5.1)
+# FluxHarp (v0.6.0)
 
-**Moving-Reed, Harmonic Wire, FM-Flux & Bell Physical Synthesizer with Live Harmonic/Inharmonic Analyzer (VST3, AU, Standalone)**
+**16-Model Physical Moving-Reed, Wire, Mallet, Glass & Phase-Modulation Bell Synthesizer with Live Harmonic/Inharmonic/PM Analyzer (VST3, AU, Standalone)**
 
 ---
 
 ## 📦 Direct 1-Click Downloads (GitHub Releases — No Login Required)
 
-* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.1/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
-* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.5.1/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
-* 📄 **[Mathematical Reference (`FluxHarp_Mathematics.pdf`)](docs/FluxHarp_Mathematics.pdf)** *(9-page LaTeX/PDF derivation of every DSP component)*
+* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.0/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
+* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.0/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 📄 **[Mathematical Reference (`FluxHarp_Mathematics.pdf`)](docs/FluxHarp_Mathematics.pdf)** *(10-page LaTeX/PDF derivation of every DSP component)*
 * ⚙️ **[View GitHub Actions CI Build Runs](https://github.com/kijjaz/audio-plugins/actions/workflows/fluxharp.yml)**
 
 ---
 
-## 🌟 What's New in v0.5.1
+## 🌟 What's New in v0.6.0
 
-* **Zero-Pop Live Parameter Automation & Click-Free Circuit Switching:** Audited all 35 parameters during sustained chords — added sample-rate-invariant per-sample smoothing across EQ, Warmth SVF ($g/k$ invariant), Preamp Drive, Phaser, Chorus, Tremolo, Room Reverb (with clean bypass flush), Acoustic Mic, Master Trim, and per-voice pickup controls, plus a 14 ms dual-circuit crossfade for Preamp switching and residual crossfades for Resonator/Pickup switches.
+* **Energy-Conserving Moving-Reed Soft-Hammer Absorption vs. Hard-Hit Addition:** Pressing a low-velocity `noteOn` on an already-vibrating loud reed no longer makes it go quiet suddenly. Escapement dynamic hammer inertia + phase-preserving viscoelastic Rayleigh felt contact smoothly absorb ~20-35% of excess vibration energy (`~1.6-2.6 dB`) while preserving reed momentum, whereas harder strikes add `+13-16 dB` of energy cleanly.
+* **Mixable 2-Op Phase-Modulation (`FM-Style`) Tone & Bell Layer:** Blend a parallel 2-operator Phase-Modulation synthesizer (`PM Mix 0..100%`, 8 modulator ratios `1:1`, `1:2`, `1:3`, `1:4`, `1:7`, `1:11`, `1:14`, `1:3.5`, and `PM Bite`) continuously with ANY physical reed, tine, wire, mallet, or glass resonator, with live blue Bessel sideband visualization and `16.2 kHz` Carson bandwidth guarding (`<= 0.14 dB` 44.1/96 kHz parity).
+* **6 Inharmonicity Dispersion Algorithms + 5 Quick Ratio Pill Buttons:** Choose between `Model Beam`, `Stiff Piano Wire`, `Free Bar / Tubular`, `Bronze Gamelan Plate`, `Octave Stack (1:2:4:8)`, and `Odd Hollow (1:3:5:7:9)`, or click 1-touch ratio shortcuts (`1:2:3`, `1:3:5`, `1:2:4`, `NAT`, `BELL`).
+* **4-Way Per-Parameter Velocity Mapping Matrix:** Independently shape `VEL > LEVEL`, `VEL > TONE`, `VEL > BELL`, and `VEL > ACTION` alongside 5 master velocity curves.
+* **16 Resonator Models & 52 Sound-Type-Sorted Presets (`0.0 dB` Unity Trim):** Added `Vibraphone Bar (5.6 Hz Motor Vane)`, `Honduras Rosewood Marimba (Deep Tube)`, `D6 Clavinet String (Bridge Snap)`, and `Franklin Singing Glass Harmonica`, organized 52 presets by sound generation architecture (`[TINE]`, `[REED]`, `[WIRE/CLAV]`, `[FM/PM]`, `[MALLET/PLUCK]`, `[BOW/GLASS]`, `[MIC/LO-FI]`), eliminated all non-ASCII Unicode UI mojibake (100% pure ASCII + vector icons), and audited `45/45` parameters for zero live-automation pops.
 * **Interactive `Harmonics • Overtones • Inharmonics` Visualizer:** Real-time & predictive center spectrum analyzer plotting `1f` Fundamental (Gold), `2f–5f` Nonlinear Pickup/Amp Integer Harmonics (Cyan), and Physical Resonator Upper Modes (Violet diamonds) against an integer harmonic grid (`1f..16f`) with `Bell Decay` $T_{60}$ ribbons, Warmth/EQ spectral filter overlay, and hover-linked partial highlighting whenever you hover over any control.
 * **Dedicated `Bell Decay` (`10 ms – 6.0 s`), `Inharmonicity`, and `Strike Position`:** Control upper overtone/bell ring time independently from `10 ms` dry woody knocks to `6.0 s` shimmering crystal/vibraphone tails; continuously morph partial ratios from pure integer harmonics (`1:2:3:4:5`) through cantilever physics to stretched gamelan bells; and slide hammer strike position from sharp Root bite to hollow Center-Node odd harmonics.
 * **12 Physical Resonator Models + 70s Optical Phaser + Vintage Tape & Wow (36 Presets):** Added `Electric Grand (CP Wire-Bar)`, `Crystal FM-Flux (DX Tine)`, `Kalimba Lamella (Gourd & Buzz)`, and `Magnetic Bow (E-Flux Infinite Sustainer)` alongside the 8 vintage tine/reed/celeste models, plus a 4-stage TPT `70s Optical Phaser`, `Vintage Tape & Capstan Wow` preamp circuit, and **36 factory presets** calibrated strictly at `0.0 dB` unity trim.
