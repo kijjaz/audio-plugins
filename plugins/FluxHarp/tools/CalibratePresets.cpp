@@ -61,12 +61,14 @@ static void applyFullPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpA
     engine.setVelToBell(p.velToBell);
     engine.setVelToAction(p.velToAction);
     engine.setPedalNoiseLevel(p.pedalNoiseLevel);
+    engine.setA4TuningHz(440.0f);
+    engine.setOutputSoftClip(false); // Test 100% transparent floating-point output (no tanh limiter)!
 }
 
 int main()
 {
     std::cout << "=================================================================\n";
-    std::cout << "  FLUXHARP v0.6.1 PRESET LOUDNESS, UNITY-TRIM & BLOOM AUDIT      \n";
+    std::cout << "  FLUXHARP v0.6.2 PRESET LOUDNESS, CLUSTER HEADROOM & BLOOM AUDIT\n";
     std::cout << "=================================================================\n";
 
     FluxHarpDSP::FluxHarpEngine engine;
@@ -80,13 +82,14 @@ int main()
     std::vector<float> bufR(kNumSamples, 0.0f);
 
     std::cout << std::left << std::setw(46) << "Preset Name"
-              << std::setw(8)  << "Trim"
-              << std::setw(11) << "Peak(dB)"
-              << std::setw(11) << "MidRMS"
-              << std::setw(11) << "HiC7_RMS"
+              << std::setw(7)  << "Trim"
+              << std::setw(10) << "Peak(dB)"
+              << std::setw(11) << "Clust10FF"
+              << std::setw(10) << "MidRMS"
+              << std::setw(10) << "HiC7_RMS"
               << std::setw(11) << "Bloom"
               << "Status\n";
-    std::cout << std::string(106, '-') << "\n";
+    std::cout << std::string(113, '-') << "\n";
 
     bool allPassed = true;
 
@@ -132,21 +135,39 @@ int main()
         double sumSq = 0.0;
         for (int i = 0; i < kNumSamples; ++i)
         {
-            float val = 0.5f * (std::abs(bufL[i]) + std::abs(bufR[i]));
+            float val = std::max(std::abs(bufL[i]), std::abs(bufR[i]));
             if (val > maxPeak)
                 maxPeak = val;
-            sumSq += static_cast<double>(val * val);
+            float avg = 0.5f * (std::abs(bufL[i]) + std::abs(bufR[i]));
+            sumSq += static_cast<double>(avg * avg);
         }
 
         float peakDb = (maxPeak > 0.00001f) ? 20.0f * std::log10(maxPeak) : -100.0f;
         float rmsDb  = 20.0f * std::log10(static_cast<float>(std::sqrt(sumSq / kNumSamples)) + 1e-9f);
 
-        bool trimValid  = (std::abs(p.masterTrimDb - 0.0f) < 0.001f);
-        bool levelValid = (peakDb <= -2.5f && rmsDb > -30.0f && rmsDb < -12.0f);
-        bool hiValid    = (hiRmsDb > -31.0f); // High C7/E7 must NEVER vanish!
-        bool bloomValid = (p.velToTone < 0.50f) || (bloomMF > bloomPP + 0.20f);
+        // 4. Strong Two-Handed 10-Note ff Cluster Chord (Transparent Linear Output, outputSoftClip = OFF!)
+        // Must NEVER exceed 0.0 dBFS (< 1.0f linear on BOTH L and R channels) during normal 0.0 dB trim playing!
+        applyFullPreset(engine, p);
+        constexpr int kClusterSamples = 44100; // 1.0 s covers full attack transient + body bloom + resonator swell
+        std::vector<float> clL(kClusterSamples, 0.0f), clR(kClusterSamples, 0.0f);
+        const int clusterNotes[10]  = { 36, 43, 48, 55, 60, 62, 64, 65, 67, 72 };
+        const float clusterVels[10] = { 0.99f, 0.97f, 1.00f, 0.98f, 1.00f, 0.96f, 0.99f, 0.97f, 1.00f, 0.98f };
+        for (int cn = 0; cn < 10; ++cn)
+            engine.noteOn(clusterNotes[cn], clusterVels[cn]);
+        engine.processBlock(clL.data(), clR.data(), kClusterSamples);
+        float maxClusterPeak = 0.0f;
+        for (int i = 0; i < kClusterSamples; ++i)
+            maxClusterPeak = std::max(maxClusterPeak, std::max(std::abs(clL[static_cast<size_t>(i)]),
+                                                               std::abs(clR[static_cast<size_t>(i)])));
+        float clusterPeakDb = (maxClusterPeak > 0.00001f) ? 20.0f * std::log10(maxClusterPeak) : -100.0f;
 
-        bool pass = trimValid && levelValid && hiValid && bloomValid;
+        bool trimValid    = (std::abs(p.masterTrimDb - 0.0f) < 0.001f);
+        bool levelValid   = (peakDb <= -2.5f && rmsDb > -30.0f && rmsDb < -12.0f);
+        bool clusterValid = (maxClusterPeak < 0.995f); // Strictly < 0.0 dBFS with NO tanh limiting!
+        bool hiValid      = (hiRmsDb > -31.0f);
+        bool bloomValid   = (p.velToTone < 0.50f) || (bloomMF > bloomPP + 0.20f);
+
+        bool pass = trimValid && levelValid && clusterValid && hiValid && bloomValid;
         if (!pass)
             allPassed = false;
 
@@ -154,10 +175,11 @@ int main()
         bloomStr << static_cast<int>(bloomPP * 100.0f) << "%->" << static_cast<int>(bloomMF * 100.0f) << "%";
 
         std::cout << std::left << std::setw(46) << p.name
-                  << std::setw(8)  << std::fixed << std::setprecision(1) << p.masterTrimDb
-                  << std::setw(11) << peakDb
-                  << std::setw(11) << rmsDb
-                  << std::setw(11) << hiRmsDb
+                  << std::setw(7)  << std::fixed << std::setprecision(1) << p.masterTrimDb
+                  << std::setw(10) << peakDb
+                  << std::setw(11) << clusterPeakDb
+                  << std::setw(10) << rmsDb
+                  << std::setw(10) << hiRmsDb
                   << std::setw(11) << bloomStr.str()
                   << (pass ? "[PASS]" : "[FAIL]") << "\n";
     }
@@ -536,6 +558,34 @@ int main()
     checkParam("18. Bell Treble (2.8kHz)",  [](auto& e){ e.setToneControls(0.0f, -1.0f, 0.0f); }, [](auto& e){ e.setToneControls(0.0f, 1.0f, 0.0f); });
     checkParam("19. Analog BBD Chorus",     [](auto& e){ e.setChorusMix(0.0f); },        [](auto& e){ e.setChorusMix(1.0f); });
     checkParam("20. Studio Spring / Room",  [](auto& e){ e.setRoomMix(0.0f); },          [](auto& e){ e.setRoomMix(1.0f); });
+    checkParam("21. A4 Reference Tuning",   [](auto& e){ e.setA4TuningHz(415.0f); },     [](auto& e){ e.setA4TuningHz(466.0f); });
+
+    // Verify Transparent > 0 dBFS DAW Floating-Point Output (CLIP: OFF) vs Soft Ceiling (CLIP: SOFT)
+    {
+        auto measureBoostedPeak = [&](bool softClipOn) -> float {
+            applyFullPreset(engine, presets[21]); // Preset 22: CP-80 Electric Grand
+            engine.setOutputSoftClip(softClipOn);
+            engine.setMasterTrimDb(12.0f); // +12 dB user DAW boost
+            std::vector<float> l(8820, 0.0f), r(8820, 0.0f);
+            engine.noteOn(48, 0.95f);
+            engine.noteOn(55, 0.95f);
+            engine.noteOn(64, 0.95f);
+            engine.noteOn(72, 0.95f);
+            engine.processBlock(l.data(), r.data(), 8820);
+            float pk = 0.0f;
+            for (int i = 0; i < 8820; ++i)
+                pk = std::max(pk, std::max(std::abs(l[static_cast<size_t>(i)]), std::abs(r[static_cast<size_t>(i)])));
+            return pk;
+        };
+        float pkLinear = measureBoostedPeak(false);
+        float pkSoft   = measureBoostedPeak(true);
+        bool floatPass = (pkLinear > 1.25f && pkSoft <= 0.951f);
+        if (!floatPass) allPassed = false;
+        std::cout << "Output Ceiling @ +12 dB Trim: CLIP:OFF Peak=" << std::setprecision(3) << pkLinear
+                  << " (+" << std::setprecision(1) << (20.0f * std::log10(pkLinear))
+                  << " dBFS Unclipped Float) vs CLIP:SOFT Peak=" << std::setprecision(3) << pkSoft
+                  << " -> " << (floatPass ? "[PASS: True Linear Float & Optional Soft Limit]" : "[FAIL]") << "\n";
+    }
 
     std::cout << "\n=================================================================\n";
     std::cout << "  v0.6.1 PEDAL NOISE & ACOUSTIC INSTRUMENT REALISM AUDIT         \n";

@@ -79,6 +79,8 @@ public:
         paramSmoothCoeff_ = std::exp(-dt_ / 0.0065f);
         trimSmoothCoeff_  = std::exp(-dt_ / 0.0100f);
         modeFadeCoeff_    = std::exp(-dt_ / 0.0050f);
+        polyAtkCoeff_     = std::exp(-dt_ / 0.00012f);
+        polyRelCoeff_     = std::exp(-dt_ / 0.1400f);
 
         updateToneFilters(bassBoost_, midEq_, bellTreble_);
         reset();
@@ -148,12 +150,15 @@ public:
             preampStateL_[m] = preampStateR_[m] = 0.0f;
         prevPreampModel_ = preampModel_;
         preampXfade_ = 1.0f;
+        smoothPolyLoad_ = 0.0f;
         snapSmoothersOnNextBlock_ = true;
 
         for (auto& a : keyActivity_)
             a = 0.0f;
         for (auto& m : lastModeAmps_)
             m.store(0.0f, std::memory_order_relaxed);
+        lastOutPeakL_.store(0.0f, std::memory_order_relaxed);
+        lastOutPeakR_.store(0.0f, std::memory_order_relaxed);
     }
 
     // --- Parameter Setters ---
@@ -206,6 +211,10 @@ public:
     void setBloomThreshold(float val)   { voiceParams_.bloomThreshold   = std::max(0.0f, std::min(1.0f, val)); }
     void setDamperNoiseLevel(float val) { voiceParams_.damperNoiseLevel = std::max(0.0f, std::min(1.0f, val)); }
     void setPedalNoiseLevel(float val)  { voiceParams_.pedalNoiseLevel  = std::max(0.0f, std::min(1.0f, val)); }
+    void setA4TuningHz(float hz)        { voiceParams_.a4TuningHz       = std::max(415.0f, std::min(466.0f, hz)); }
+    float getA4TuningHz() const         { return voiceParams_.a4TuningHz; }
+    void setOutputSoftClip(bool enable) { outputSoftClip_ = enable; }
+    bool isOutputSoftClip() const       { return outputSoftClip_; }
 
     void setReedRandomSeed(int userSeed, int styleIdx = 0)
     {
@@ -379,6 +388,7 @@ public:
             sRoomMix_       = roomMix_;
             sStereoWidth_   = stereoWidth_;
             sMasterTrim_    = masterTrimLinear_;
+            sOutputClip_    = outputSoftClip_ ? 1.0f : 0.0f;
             activePreampModel_ = preampModel_;
             prevPreampModel_   = preampModel_;
             preampXfade_ = 1.0f;
@@ -389,6 +399,8 @@ public:
         // Incandescent optocoupler filament thermal time constant (~8.5 ms lag)
         float lampAlpha = 1.0f - std::exp(-dt_ / 0.0085f);
         const float oneMinusSmooth = 1.0f - paramSmoothCoeff_;
+        float blockPeakL = 0.0f;
+        float blockPeakR = 0.0f;
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -406,6 +418,7 @@ public:
             sRoomMix_      += oneMinusSmooth * (roomMix_          - sRoomMix_);
             sStereoWidth_  += oneMinusSmooth * (stereoWidth_      - sStereoWidth_);
             sMasterTrim_   += (1.0f - trimSmoothCoeff_) * (masterTrimLinear_ - sMasterTrim_);
+            sOutputClip_   += oneMinusSmooth * ((outputSoftClip_ ? 1.0f : 0.0f) - sOutputClip_);
 
             if (std::abs(bassBoost_ - sBassBoost_) > 1e-4f
              || std::abs(midEq_ - sMidEq_) > 1e-4f
@@ -453,12 +466,14 @@ public:
 
             float harpRailAccel = sharedHarp_.getLastHarpRailAccel();
             int   lastStruckKey = sharedHarp_.getLastStruckNote();
+            float rawPolyLoad   = 0.0f;
 
             for (int vIdx = 0; vIdx < kMaxVoices; ++vIdx)
             {
                 auto& v = voices_[static_cast<size_t>(vIdx)];
                 if (!v.isActive())
                     continue;
+                rawPolyLoad += v.getPolyphonicBusLoad();
 
                 if (std::abs(harpRailAccel) > 1e-6f)
                     v.injectSharedHarpThud(lastStruckKey, harpRailAccel, voiceParams_.damperNoiseLevel);
@@ -553,6 +568,25 @@ public:
                 }
             }
 
+            // Passive 88-Key Harp Bus Impedance Loading: 1..4 notes = 1.000x (100% untouched!),
+            // while massive 8..16-note ff cluster chords scale linearly (0% THD!) to stay < 0 dBFS without tanh limiting!
+            if (rawPolyLoad > smoothPolyLoad_)
+                smoothPolyLoad_ = polyAtkCoeff_ * smoothPolyLoad_ + (1.0f - polyAtkCoeff_) * rawPolyLoad;
+            else
+                smoothPolyLoad_ = polyRelCoeff_ * smoothPolyLoad_ + (1.0f - polyRelCoeff_) * rawPolyLoad;
+
+            const float excessPolyLoad = std::max(0.0f, smoothPolyLoad_ - 3.60f);
+            const float polyBusGain    = (excessPolyLoad > 0.0f)
+                ? (1.0f / std::sqrt(1.0f + 0.88f * excessPolyLoad))
+                : 1.0f;
+
+            sumDiL       *= polyBusGain;
+            sumDiR       *= polyBusGain;
+            micDirectL   *= polyBusGain;
+            micDirectR   *= polyBusGain;
+            micCrossLtoR *= polyBusGain;
+            micCrossRtoL *= polyBusGain;
+
             // =========================================================================
             // PATH A: INTERNAL ELECTRIC PIANO DI -> PREAMP CIRCUIT -> EQ -> VIBRATO -> CHORUS
             // =========================================================================
@@ -600,8 +634,8 @@ public:
                     float cabR = preampStateR_[2] - cabHpX1R_ + suitcaseCabHpCoeff_ * cabHpY1R_;
                     cabHpX1R_ = preampStateR_[2];
                     cabHpY1R_ = cabR;
-                    outPL = cabL * makeup * 1.08f;
-                    outPR = cabR * makeup * 1.08f;
+                    outPL = cabL * makeup * 0.95f;
+                    outPR = cabR * makeup * 0.95f;
                 }
                 else if (model == 3)
                 {
@@ -867,23 +901,37 @@ public:
                 }
             }
 
-            // 5. Mid-Side Stereo Harp Width (0.0 = Mono, 1.0 = Natural Stereo, 1.5 = Wide Stage) & Smoothed Master Trim
+            // 5. Mid-Side Stereo Harp Width & Smoothed Master Trim (Transparent DAW Float by default, optional Soft Limit)
             float mid  = 0.5f * (mixL + mixR);
             float side = 0.5f * (mixL - mixR) * sStereoWidth_;
             float finalL = (mid + side) * sMasterTrim_ * 0.85f;
             float finalR = (mid - side) * sMasterTrim_ * 0.85f;
 
-            if (std::abs(finalL) > 0.95f)
-                finalL = 0.95f * std::tanh(finalL / 0.95f);
-            if (std::abs(finalR) > 0.95f)
-                finalR = 0.95f * std::tanh(finalR / 0.95f);
+            if (sOutputClip_ > 0.0001f)
+            {
+                float limL = (std::abs(finalL) > 0.95f) ? (0.95f * std::tanh(finalL / 0.95f)) : finalL;
+                float limR = (std::abs(finalR) > 0.95f) ? (0.95f * std::tanh(finalR / 0.95f)) : finalR;
+                finalL += sOutputClip_ * (limL - finalL);
+                finalR += sOutputClip_ * (limR - finalR);
+            }
 
             outL[i] = finalL;
             outR[i] = finalR;
+
+            if (std::abs(finalL) > blockPeakL)
+                blockPeakL = std::abs(finalL);
+            if (std::abs(finalR) > blockPeakR)
+                blockPeakR = std::abs(finalR);
         }
+
+        lastOutPeakL_.store(blockPeakL, std::memory_order_relaxed);
+        lastOutPeakR_.store(blockPeakR, std::memory_order_relaxed);
     }
 
     // --- UI Telemetry Accessors ---
+    bool  isSustainPedalDown() const   { return sustainPedalDown_; }
+    float getOutputPeakL() const       { return lastOutPeakL_.load(std::memory_order_relaxed); }
+    float getOutputPeakR() const       { return lastOutPeakR_.load(std::memory_order_relaxed); }
     int   getLastMidiNote() const      { return lastMidiNote_.load(std::memory_order_relaxed); }
     float getLastVelocity() const      { return lastVelocity_.load(std::memory_order_relaxed); }
     float getLastDisplacementY() const { return lastDisplacementY_.load(std::memory_order_relaxed); }
@@ -1121,17 +1169,21 @@ private:
 
     float roomMix_     = 0.18f;
     float masterTrimLinear_ = 1.0f; // 0.0 dB unity default
+    bool  outputSoftClip_   = false; // Default false = 100% transparent linear floating-point DAW output!
 
     // Per-sample smoothed bus parameters & click-free mode crossfade state
     float paramSmoothCoeff_ = 0.9965f;
     float trimSmoothCoeff_  = 0.9977f;
     float modeFadeCoeff_    = 0.9955f;
+    float polyAtkCoeff_     = 0.977f;
+    float polyRelCoeff_     = 0.9998f;
+    float smoothPolyLoad_   = 0.0f;
     bool  snapSmoothersOnNextBlock_ = true;
     float sMicLevel_ = 0.0f, sMicMovements_ = 0.55f, sMicAir_ = 0.60f, sMicTone_ = 0.0f;
     float sPreampDrive_ = 0.15f, sPhaserMix_ = 0.0f;
     float sBassBoost_ = 0.15f, sMidEq_ = 0.0f, sBellTreble_ = -0.05f;
     float sVibRateHz_ = 3.8f, sVibDepth_ = 0.22f, sVibStereo_ = 0.90f;
-    float sChorusMix_ = 0.0f, sRoomMix_ = 0.18f, sStereoWidth_ = 1.0f, sMasterTrim_ = 1.0f;
+    float sChorusMix_ = 0.0f, sRoomMix_ = 0.18f, sStereoWidth_ = 1.0f, sMasterTrim_ = 1.0f, sOutputClip_ = 0.0f;
     int   activePreampModel_ = 0;
     int   prevPreampModel_ = 0;
     float preampXfade_ = 1.0f;
@@ -1162,6 +1214,8 @@ private:
     std::atomic<float> lastHammerPos_{ -0.35f };
     std::atomic<bool>  lastHammerContact_{ false };
     std::atomic<float> lastBarkDrive_{ 0.35f };
+    std::atomic<float> lastOutPeakL_{ 0.0f };
+    std::atomic<float> lastOutPeakR_{ 0.0f };
     std::array<std::atomic<float>, CantileverVoice::kNumModes> lastModeAmps_{};
 
     std::array<float, 128> keyActivity_{};

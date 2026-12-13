@@ -372,6 +372,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout FluxHarpAudioProcessor::crea
             return (v >= 0.0f ? "+" : "") + juce::String(v, 1) + " dB";
         })));
 
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "a4Tuning", "A4 Reference Tuning",
+        juce::NormalisableRange<float>(415.0f, 466.0f, 0.1f), 440.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+            return juce::String(v, 1) + " Hz";
+        })));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "outputClip", "Output Soft Ceiling", false));
+
     return { params.begin(), params.end() };
 }
 
@@ -430,6 +440,8 @@ void FluxHarpAudioProcessor::updateEngineParameters()
     engine_.setRoomMix(*apvts_.getRawParameterValue("roomMix"));
     engine_.setStereoWidth(*apvts_.getRawParameterValue("stereoWidth"));
     engine_.setMasterTrimDb(*apvts_.getRawParameterValue("masterTrim"));
+    engine_.setA4TuningHz(*apvts_.getRawParameterValue("a4Tuning"));
+    engine_.setOutputSoftClip(*apvts_.getRawParameterValue("outputClip") > 0.5f);
 }
 
 void FluxHarpAudioProcessor::loadPreset(int index)

@@ -114,22 +114,21 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fluxharp-v0.6.1
-          name: "FluxHarp v0.6.1 — Authentic Instrument Physics Upgrade, Sustain Pedal Noise Knob & 52 Re-Voiced Presets"
+          tag_name: fluxharp-v0.6.2
+          name: "FluxHarp v0.6.2 — Vintage Walnut & Rusted-Iron Workshop UI, Model-Accurate Anatomy, 2-Line Signal Manual & Preset Filter Tabs"
           fail_on_unmatched_files: false
           body: |
-            ### FluxHarp v0.6.1 — Authentic Acoustic & Electromechanical Instrument Physics, Sustain Pedal Noise Control & 52 Re-Voiced Presets
+            ### FluxHarp v0.6.2 — Vintage Walnut, Tarnished-Brass & Rusted-Iron Workshop UI, Interactive Anatomy Diagrams & Signal Guide
             
             #### 📦 Direct Downloads:
-            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.1/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.1/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.2/FluxHarp-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
+            - **[FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.2/FluxHarp-Windows-x64.zip)** — VST3 64-bit for Windows.
 
-            #### 🌟 What's New in v0.6.1:
-            - **Dedicated Sustain Pedal Noise Knob (`PEDAL`, `0..100%`):** Independently control sustain-pedal push-rod oak-rail thump and 88-damper felt bar whoosh right in `3. ACTION, PEDAL & SEED` (`0%` = completely silent on both DI and Acoustic Mic).
-            - **16-Harmonic Dispersive String & Hohner D6 Dual-Pickup Comb Core:** `Clavinet String` and `Electric Grand (CP-80)` now synthesize dispersive stiff-string harmonics `1f..18f` with continuous D6 `C-D` Out-of-Phase Nasal Funk, Pure Bridge `D`, and Full `C+D` Dual-Coil pickup phasing + note-off yarn *"chk"* damper snap.
-            - **Pitch-Tracked `f0` Quarter-Wave Resonator Tubes & Clean Acoustic Mallet Radiation:** `Rosewood Marimba`, `Vibraphone Bar` (with `5.6 Hz` butterfly motor fan depth controlled by `PICKUP GAP` from Jazz Club shimmer to Still-Fan Concert Vibe), and `Mustel Celesta` now use pitched mallet-head exciters (`0%` piano keybed wood thud), key-tracked `f0` resonator tubes/boxes, and clean acoustic radiation.
-            - **Authentic Wurlitzer 200A/140B Inverse-Slot Comb, Zero-Impact Glass Harmonica & Dual-Branch DX7 PM:** Added narrow slot-wall capacitance pinch + lead-solder upper-mode damping for vocal Wurlitzer reed bark, pure zero-strike friction swells for `Franklin Glass Harmonica`, and a parallel `1:1 Body + C:M Tine` Dual-Branch DX7 Phase-Modulation architecture.
-            - **52 Re-Voiced Category-Sorted Presets (`0.0 dB` Unity Trim):** Re-voiced all 52 presets across `[TINE]`, `[REED]`, `[CLAV & WIRE]`, `[MALLET & PLUCK]`, `[FM / DX EP]`, `[GLASS & BOW]`, and `[FANTASY / MIC / REF]` for unmistakable real-instrument identity alongside expressive creative hybrids.
+            #### 🌟 What's New in v0.6.2:
+            - **"Workshop Walnut, Patina Iron & Oxidized Copper" Hardware Aesthetic:** Oiled walnut side-cheeks, tarnished-brass seams, weathered rusted-iron faceplate, fluted Bakelite + spun-copper rotary knobs, section-matched hardware accents, and true 12-o'clock bipolar EQ/Tilt arcs (zero digital neon clutter).
+            - **Two-Line "Signal Manual" Inspector Strip:** Full-width 2-line hardware readout with colored stage badges, live formatted parameter value pills, and clear Left/Center/Right musical guidance with zero text truncation.
+            - **Model-Accurate Interactive Physical Anatomy Diagrams & Dynamic Labels:** Left cross-section panel now draws the true physical mechanism of each instrument family (Tine + Tonebar, Pyramid-Soldered Reed in 150V Slot, Clavinet D6 Dual-Pickup `C/D` String + Yarn Damper, Arch Bar + `f0` Resonator Tube + Spinning `5.6 Hz` Butterfly Fan Disk, and Rotating Rubbed Crystal Bowls) with hover-linked callouts and automatic context-aware knob labels (`MOTOR FANS`, `D6 PHASE C/D`, `TANGENT`, `MALLET PUFF`, `YARN CHK`, `BOW DRIVE`).
+            - **8 Preset Category Filter Tabs, `A4` Reference Tuning (`415-466 Hz`), Transparent Output Ceiling (`CLIP: OFF / SOFT`), On-Screen `[PEDAL: UP / HOLD]` & `[? GUIDE]` Overlay:** Tune concert `A4` continuously from `415.0 Hz` (Baroque) through `432.0 Hz` and `440.0 Hz` up to `466.0 Hz` (12-TET); keep master output 100% linear 32-bit floating-point (`CLIP: OFF` default, calibrated so even 10-note `ff` cluster chords stay `< 0 dBFS` across all 52 presets!) or toggle `CLIP: SOFT`; filter presets in 1 click; and open `[? GUIDE]` for visual Path A / Path B routing & 6 quick recipes.
           files: |
             release_pkgs/FluxHarp-macOS-Universal.zip
             release_pkgs/FluxHarp-Windows-x64.zip

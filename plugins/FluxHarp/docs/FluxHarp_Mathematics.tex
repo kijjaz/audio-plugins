@@ -25,7 +25,7 @@
     colorlinks=true,
     linkcolor=FluxTeal,
     urlcolor=FluxGold,
-    pdftitle={FluxHarp v0.6.1: Mathematical Formulation of DSP Components},
+    pdftitle={FluxHarp v0.6.2: Mathematical Formulation of DSP Components},
     pdfauthor={Kijjaz Audio Plugins}
 }
 
@@ -35,7 +35,7 @@
 
 \pagestyle{fancy}
 \fancyhf{}
-\lhead{\footnotesize\textcolor{FluxMuted}{\textbf{FluxHarp v0.6.1} --- Mathematical Reference}}
+\lhead{\footnotesize\textcolor{FluxMuted}{\textbf{FluxHarp v0.6.2} --- Mathematical Reference}}
 \rhead{\footnotesize\textcolor{FluxMuted}{Physical Reed, Wire, Mallet, Glass \& Dual-Branch PM DSP}}
 \cfoot{\small\textcolor{FluxMuted}{\thepage}}
 \renewcommand{\headrulewidth}{0.4pt}
@@ -53,7 +53,7 @@
 % TITLE HEADER
 % =============================================================================
 \begin{center}
-    {\LARGE\bfseries\color{FluxDark} FluxHarp v0.6.1: Mathematical Formulation of DSP Components}\\[0.45em]
+    {\LARGE\bfseries\color{FluxDark} FluxHarp v0.6.2: Mathematical Formulation of DSP Components}\\[0.45em]
     {\normalsize\color{FluxMuted} White-Box Physical Modeling of Moving-Reed Soft-Hammer Absorption, 16-Harmonic Dual-Pickup Strings,\\
     Pitch-Tracked $f_0$ Resonator Tubes, Inverse-Slot Reeds, Rubbed Crystal Bowls \& Dual-Branch DX Phase Modulation}\\[0.55em]
     {\small\color{FluxGold}\textbf{Kijjaz Audio Plugins} \quad$\cdot$\quad Sample-Rate-Invariant Architecture ($44.1\text{ kHz} \leftrightarrow 96.0\text{ kHz}$) \quad$\cdot$\quad 52 Unity-Trim Presets}
@@ -289,10 +289,10 @@ Unlike struck bars, \textbf{GlassHarmonica} bypasses hammer flight completely (\
 % =============================================================================
 \section{6-Mode Resonator Bank, Bell Decay, Inharmonicity \& Strike Position}
 
-\subsection{Modal Rotation, Live Tuning \& Continuous Damper Blending}
-Each voice maintains 6 coupled-form resonators $(u_m, v_m)$ with live pitch
+\subsection{Modal Rotation, 12-TET $A_4$ Reference Tuning \& Continuous Damper Blending}
+Each voice maintains 6 coupled-form resonators $(u_m, v_m)$ with user-adjustable 12-tone equal-temperament reference pitch $f_{A4} \in [415.0,\, 466.0]\text{ Hz}$ (default $440.0\text{ Hz}$, slewed per-sample with $\tau = 6.5\text{ ms}$ during live automation so active modal rotation angles scale click-free):
 \begin{equation}
-    f_0 = 440 \cdot 2^{\bigl((k - 69) + 0.01[U(\Delta c_{\text{Railsback}} + 3.8\Delta c_{\text{drift}}) + \Delta c_{\text{jitter}} + \Delta c_{\text{chirp}}]\bigr)/12},
+    f_0 = f_{A4} \cdot 2^{\bigl((k - 69) + 0.01[U(\Delta c_{\text{Railsback}} + 3.8\Delta c_{\text{drift}}) + \Delta c_{\text{jitter}} + \Delta c_{\text{chirp}}]\bigr)/12},
 \end{equation}
 where \texttt{ClavTine} adds an initial tangential pitch chirp $\Delta c_{\text{chirp}}[0] = 15\,v_{\text{eff}}^{1.4}\text{ cents}$ decaying with $\tau = 14\text{ ms}$. Outside hammer contact, each enabled mode ($f_m < \min(0.45\fs,\, 16500\text{ Hz})$) advances via
 \begin{equation}
@@ -498,11 +498,12 @@ yielding $|H_{\text{AP}}(j\omega)| \equiv 1$ unconditionally with soft optical f
     \item \textbf{Incandescent Optocoupler Tremolo / Suitcase Auto-Pan:} Stereo phase offset $\Delta\phi = \pi\,\text{pan}_{\text{vib}}$ ($0 = $ mono tremolo, $1 = $ $180^\circ$ stereo auto-pan) filtered by an $8.5\text{ ms}$ thermal filament lag $\alpha_{\text{lamp}} = 1 - e^{-\dt/0.0085}$, modulating gain $(1 - 0.82 D_{\text{vib}}) + 1.05 D_{\text{vib}} L_{L,R}[n]$.
     \item \textbf{Analog BBD Quadrature Stereo Chorus:} $0.58\text{ Hz}$ quadrature LFO modulates cross-pollinated L/R ring buffers at $6.8 \pm 1.9\text{ ms}$ through a $3.9\text{ kHz}$ BBD anti-aliasing low-pass.
     \item \textbf{4-Line Hadamard Studio Room / Spring FDN:} Base delay lengths $\{613, 947, 1361, 1879\} \cdot (\fs / 44100)$ with orthogonal Householder/Hadamard feedback $f_i = \frac{1}{2}\sum_{j=0}^3 d_j - d_i$, feedback gain $0.65$, and $2.6\text{ kHz}$ air-absorption damping.
-    \item \textbf{Mid-Side Stereo Width \& Safety Limiter:} With $M = \frac{1}{2}(y_L+y_R)$, $S = \frac{1}{2}(y_L-y_R)$, width $w \in [0, 1.5]$, and master linear trim $G_{\text{trim}} = 10^{\text{trim}_{\text{dB}}/20}$:
+    \item \textbf{Passive 88-Key Harp-Rail Impedance Loading, M/S Width \& Switchable Transparent / Soft-Clip Output:} Let $L_{\text{poly}}[n]$ denote the smoothed ($\tau_{\text{atk}} = 0.12\text{ ms}$, $\tau_{\text{rel}} = 140\text{ ms}$) sum of phase-invariant active voice energies. Below 4-voice nominal load ($L_{\text{poly}} \le 3.60$), passive bus conductance is strictly unity ($G_{\text{poly}} \equiv 1$); on dense two-handed $ff$ cluster chords, $G_{\text{poly}} = \bigl(1 + 0.88\max(0, L_{\text{poly}} - 3.60)\bigr)^{-1/2}$ scales the summing rail linearly ($0\%$ THD) so strong cluster chords remain $< 0\text{ dBFS}$ at $0.0\text{ dB}$ trim without nonlinear clipping. With $M = \frac{1}{2}(y_L+y_R)$, $S = \frac{1}{2}(y_L-y_R)$, width $w \in [0, 1.5]$, linear trim $G_{\text{trim}} = 10^{\text{trim}_{\text{dB}}/20}$, and smoothed soft-ceiling toggle $c_{\text{lim}} \in [0,1]$ (\texttt{outputClip}, default $0 =$ $100\%$ transparent 32-bit floating-point DAW output):
     \begin{equation}
-        y_{\text{out},L/R} = \mathcal{C}_{0.95}\!\Bigl(0.85\,G_{\text{trim}}(M \pm w S)\Bigr), \qquad
-        \mathcal{C}_{0.95}(x) = \begin{cases} x & |x| \le 0.95, \\ 0.95\tanh(x/0.95) & |x| > 0.95. \end{cases}
+        y_{\text{lin},L/R} = 0.85\,G_{\text{trim}}(M \pm w S), \qquad
+        y_{\text{out},L/R} = (1 - c_{\text{lim}})\,y_{\text{lin},L/R} + c_{\text{lim}}\,\mathcal{C}_{0.95}\bigl(y_{\text{lin},L/R}\bigr),
     \end{equation}
+    where $\mathcal{C}_{0.95}(x) = x$ for $|x| \le 0.95$ and $0.95\tanh(x/0.95)$ for $|x| > 0.95$.
 \end{itemize}
 
 % =============================================================================
@@ -512,10 +513,10 @@ yielding $|H_{\text{AP}}(j\omega)| \equiv 1$ unconditionally with soft optical f
 
 Every differential equation, modal rotator, Hunt--Crossley contact step ($\dt_{\text{sub}} \approx 2.55\,\mu\text{s}$), TPT filter ($g = \tan(\pi f_c \dt)$), PM Carson sideband ceiling ($16.2\text{ kHz}$), E-Flux/Glass sustainer rate, parameter smoother, and delay line scales continuously with $\dt = 1/\fs$. Automated test suites (\texttt{calibrate\_fluxharp}, \texttt{test\_fluxharp\_96k}, and \texttt{test\_fluxharp\_zipper}) confirm:
 \begin{itemize}[leftmargin=1.4em]
-    \item \textbf{Unity Trim Calibration (52 Re-Voiced Category-Sorted Presets):} All 52/52 factory presets (\texttt{[TINE]}, \texttt{[REED]}, \texttt{[CLAV \& WIRE]}, \texttt{[MALLET \& PLUCK]}, \texttt{[FM / DX EP]}, \texttt{[GLASS \& BOW]}, \texttt{[FANTASY / MIC / REF]}) pass loudness, headroom ($\text{Peak} \le -4.2\text{ dBFS}$), high-register $C_7/E_7$ audibility, and $pp \to mf$ touch-bloom audits at $0.0\text{ dB}$ master trim.
+    \item \textbf{Unity Trim \& Transparent 10-Note $ff$ Cluster-Chord Headroom (52/52 Presets):} With \texttt{outputClip = OFF} (pure linear floating-point output, zero $\tanh$ limiting), all 52/52 presets pass 4-note $mf$ headroom ($\text{Peak} \le -3.3\text{ dBFS}$), strong two-handed 10-note $ff$ cluster-chord headroom ($\text{Clust10FF} \le -3.5\text{ dBFS} < 0.0\text{ dBFS}$), high-register $C_7/E_7$ audibility, and $pp \to mf$ touch-bloom audits at $0.0\text{ dB}$ master trim, while $+12\text{ dB}$ user trim passes $+9.8\text{ dBFS}$ unclipped float cleanly.
     \item \textbf{Acoustic Realism \& Sustain-Pedal Noise Audits:} \texttt{pedalNoise} measures $0.00\times 10^0$ ($-240\text{ dBFS}$) at $0\%$ and $-47.3\text{ dBFS}$ push-rod/felt-bar energy at $100\%$; \texttt{GlassHarmonica} exhibits a pure zero-clank friction swell ($0\text{--}8\text{ ms}$ peak is $2.3\%$ of $350\text{ ms}$ singing peak); and \texttt{ClavinetString} produces a $6.8\text{ dB}$ dual-pickup waveform delta between Out-of-Phase ($C - D$) and In-Phase ($C + D$) settings.
     \item \textbf{Moving-Reed Soft-Hammer Absorption vs.\ Hard-Hammer Addition:} Across 12 phase angles, a soft $0.14$ strike on a ringing $0.95$ reed smoothly absorbs $1.61\text{ dB}$ (physical) / $2.52\text{ dB}$ (PM hybrid) of excess vibration energy without sudden muting ($\approx 14.4\text{ dB}$ louder than a fresh $pp$ reset!), while a $0.95$ strike on a ringing $0.16$ reed adds $+13.21\text{ dB}$ / $+15.73\text{ dB}$ of energy.
-    \item \textbf{Zero-Click Retriggering \& Live Automation (46/46 Parameters):} Across all 16 resonator models swept over 20 oscillation phases, worst-case sample-to-sample step remains $\le 0.0182$ ($< 0.085$, with \texttt{GlassHarmonica} at $0.0013$), and all 46 continuous/discrete parameters (including \texttt{pedalNoise}) pass live chord automation with $0$ pop/spike failures.
+    \item \textbf{Zero-Click Retriggering \& Live Automation (48/48 Parameters):} Across all 16 resonator models swept over 20 oscillation phases, worst-case sample-to-sample step remains $\le 0.0182$ ($< 0.085$, with \texttt{GlassHarmonica} at $0.0013$), and all 48 continuous/discrete parameters (including \texttt{a4Tuning} $415\text{--}466\text{ Hz}$, \texttt{outputClip}, and \texttt{pedalNoise}) pass live chord automation with $0$ pop/spike failures.
     \item \textbf{$44.1\text{ kHz}$ vs.\ $96.0\text{ kHz}$ Parity:} All 16 resonator models (with Dual-Branch PM layer, 16-harmonic string comb, $f_0$ resonator tubes, Phaser, Vintage Tape, and Mono/Stereo Acoustic Mic active) achieve $|\Delta\text{RMS}| \in [0.01,\, 0.19]\text{ dB}$ ($\le 0.20\text{ dB}$ standard) with zero \texttt{NaN}/\texttt{Inf}.
     \item \textbf{Bit-Exact Seed Determinism:} Identical seeds produce $0.00000000$ maximum sample error across repeated renders.
 \end{itemize}

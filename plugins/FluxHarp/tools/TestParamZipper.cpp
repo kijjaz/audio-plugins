@@ -48,6 +48,8 @@ static void applyPreset(FluxHarpDSP::FluxHarpEngine& engine, const FluxHarpAudio
     engine.setVelToBell(p.velToBell);
     engine.setVelToAction(p.velToAction);
     engine.setPedalNoiseLevel(p.pedalNoiseLevel);
+    engine.setA4TuningHz(440.0f);
+    engine.setOutputSoftClip(false);
 }
 
 struct ParamTestResult
@@ -232,6 +234,7 @@ int main()
     results.push_back(testContinuousParam("roomMix (Hadamard FDN)",  p0, [](auto& e, float v){ e.setRoomMix(v); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("stereoWidth (0..150%)",   p0, [](auto& e, float v){ e.setStereoWidth(v); }, 0.0f, 1.5f));
     results.push_back(testContinuousParam("masterTrim (-12..+12dB)", p0, [](auto& e, float v){ e.setMasterTrimDb(v); }, -12.0f, 12.0f));
+    results.push_back(testContinuousParam("a4Tuning (415..466Hz)",   p0, [](auto& e, float v){ e.setA4TuningHz(v); }, 415.0f, 466.0f));
 
     // Discrete mode & selector switches while notes are actively ringing!
     results.push_back(testContinuousParam("SWITCH: model (0->9 FM)", p0,
@@ -253,9 +256,11 @@ int main()
         [](auto& e, float v){ e.setTransducerModel(v < 0.5f ? 0 : 12); }, 0.0f, 1.0f));
     results.push_back(testContinuousParam("SWITCH: model (0->15 Glass)", p0,
         [](auto& e, float v){ e.setTransducerModel(v < 0.5f ? 0 : 15); }, 0.0f, 1.0f));
+    results.push_back(testContinuousParam("SWITCH: outputClip (Off<->On)", p0,
+        [](auto& e, float v){ e.setOutputSoftClip(v >= 0.5f); }, 0.0f, 1.0f));
 
     std::cout << "=================================================================================================\n";
-    std::cout << "  FLUXHARP v0.6.1 LIVE PARAMETER CHANGE CLICK / POP / ZIPPER AUDIT                               \n";
+    std::cout << "  FLUXHARP v0.6.2 LIVE PARAMETER CHANGE CLICK / POP / ZIPPER AUDIT                               \n";
     std::cout << "=================================================================================================\n";
     std::cout << std::left << std::setw(32) << "Parameter"
               << std::setw(11) << "BaseStep"

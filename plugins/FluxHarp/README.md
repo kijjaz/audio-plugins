@@ -1,19 +1,27 @@
-# FluxHarp (v0.6.1)
+# FluxHarp (v0.6.2)
 
-**16-Model Physical Moving-Reed, Wire, Mallet, Glass & Dual-Branch Phase-Modulation Synthesizer with Live Harmonic/Inharmonic/PM Analyzer (VST3, AU, Standalone)**
+**16-Model Physical Moving-Reed, Dual-Pickup String, Resonator-Tube Mallet, Glass & Dual-Branch Phase-Modulation Synthesizer with Interactive Anatomy, Harmonic Analyzer & Signal Guide (VST3, AU, Standalone)**
 
 ---
 
 ## 📦 Direct 1-Click Downloads (GitHub Releases — No Login Required)
 
-* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.1/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
-* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.1/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 🍎 **[Download FluxHarp-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.2/FluxHarp-macOS-Universal.zip)** *(Universal Binary: Apple Silicon `arm64` & Intel `x86_64` — VST3, AU, Standalone App)*
+* 🪟 **[Download FluxHarp-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/fluxharp-v0.6.2/FluxHarp-Windows-x64.zip)** *(Windows 64-bit VST3)*
 * 📄 **[Mathematical Reference (`FluxHarp_Mathematics.pdf`)](docs/FluxHarp_Mathematics.pdf)** *(LaTeX/PDF derivation of every DSP component)*
 * ⚙️ **[View GitHub Actions CI Build Runs](https://github.com/kijjaz/audio-plugins/actions/workflows/fluxharp.yml)**
 
 ---
 
-## 🌟 What's New in v0.6.1
+## 🌟 What's New in v0.6.2
+
+* **"Workshop Walnut, Patina Iron & Oxidized Copper" Vintage Hardware UI:** Oiled dark-walnut side cheeks, tarnished-brass seams, weathered rusted-iron faceplate, fluted Bakelite + spun-copper rotary knobs, material-grounded section accents (Bell-Brass, Iron-Oxide Rust, Oiled Walnut, Verdigris Condenser Patina, `12AX7` Tube Ember, Weathered Copper, Blued-Steel VFD), and true 12-o'clock bipolar EQ/Tilt arcs.
+* **Two-Line "Signal Manual" Inspector Strip (Zero Truncation):** Full-width 2-line hardware readout displaying a colored stage badge, live formatted parameter value pill, and explicit Left/Center/Right musical direction cues.
+* **Model-Accurate Interactive Anatomy Cross-Sections & Dynamic Labels:** Left visualizer panel draws the real physical mechanism for each instrument family (Cantilever Tine + Tonebar, Pyramid-Soldered Reed in `150V` Comb Slot, Dual-Pickup `C/D` Clavinet String + Yarn Damper, Undercut Arch Bar + `f0` Resonator Tube + Spinning `5.6 Hz` Butterfly Fan Disk, and Rotating Rubbed Crystal Bowls) with hover callouts and context-aware dynamic knob labels (`MOTOR FANS`, `D6 PHASE C/D`, `TANGENT`, `MALLET PUFF`, `YARN CHK`, `BOW DRIVE`).
+* **12-TET `A4` Reference Tuning (`415.0 – 466.0 Hz`) & Switchable Transparent Floating-Point Output (`CLIP: OFF / SOFT`):** Tune `A4` continuously from `415.0 Hz` (Baroque) and `432.0 Hz` through `440.0 Hz` (`[440]` 1-click reset) to `442–466 Hz` (preserved while browsing presets!). Master output defaults to **`CLIP: OFF` (100% transparent linear 32-bit floating-point DAW output, zero `tanh` limiting)**—backed by linear passive harp-rail impedance headroom calibration so even strong two-handed 10-note `ff` cluster chords stay `< 0.0 dBFS` across all 52 presets—with an optional **`CLIP: SOFT`** analog `0.95 tanh` safety ceiling.
+* **Category Filter Pills, On-Screen `[PEDAL: UP / HOLD]`, Smart Dimming & `[? GUIDE]` Overlay:** Jump across all 52 presets via 8 category filter tabs (`ALL`, `TINE`, `REED`, `CLAV`, `MALLET`, `FM/DX`, `GLASS`, `MIC`), toggle sustain on-screen to audition moving-reed soft-hammer absorption with a mouse, see inactive sub-layers dim automatically, monitor live stereo output headroom, and open `[? GUIDE]` for a visual Path A / Path B routing diagram & 6 instant sound recipes.
+
+## 🌟 Highlights from v0.6.1
 
 * **Dedicated Sustain Pedal Noise Knob (`PEDAL`, `0..100%`):** Independently adjust sustain-pedal push-rod oak-rail thump and 88-damper felt bar whoosh right in `3. ACTION, PEDAL & SEED` (`0%` = completely silent on both DI and Acoustic Mic).
 * **16-Harmonic Dispersive String & Hohner D6 Dual-Pickup Comb Core:** `Clavinet String` and `Electric Grand (CP-80)` now synthesize dispersive stiff-string harmonics `1f..18f` with continuous Hohner D6 `C-D` Out-of-Phase Nasal Funk, Pure Bridge `D` Bite, and Full `C+D` Dual-Coil pickup phasing, plus rubber-tangent snap and note-off yarn *"chk"* string damping.

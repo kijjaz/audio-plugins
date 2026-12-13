@@ -78,6 +78,7 @@ struct VoiceParameters
     float bloomThreshold           = 0.52f; // 0.0 (Always Full) .. 1.0 (Strong Thin-to-Full Sweet Spot)
     float damperNoiseLevel         = 0.52f; // 0.0 .. 1.0 (Sympathetic Harp Coupling & Note-Off Damper)
     float pedalNoiseLevel          = 0.38f; // 0.0 .. 1.0 (Sustain-Pedal Push-Rod Thump & 88-Felt Damper Brush)
+    float a4TuningHz               = 440.0f; // 415.0 .. 466.0 Hz (12-TET Equal Temperament A4 Reference)
 };
 
 class CantileverVoice
@@ -582,8 +583,10 @@ public:
             bowSustainEnv_ = 0.0f;
 
         // Trigger model-appropriate physical exciter mechanics (EP Hammer, Clav Tangent, Mallet, Pluck, or Pure Friction Swell!)
+        if (!sameNoteRetrigger)
+            sA4TuningHz_ = std::max(415.0f, std::min(466.0f, params.a4TuningHz));
         action_.triggerKeyDown(midiNote, rawVelocity_, params.unevenness, params.hammerHardness,
-                               isPluckedPad, profile, params.velToAction, resolveExciterFamily(params.model));
+                               isPluckedPad, profile, params.velToAction, resolveExciterFamily(params.model), sA4TuningHz_);
 
         updateLiveParameters(params);
 
@@ -665,11 +668,11 @@ public:
         cachedParams_ = params;
         PickupModel resolvedPickup = resolvePickupModel(params.model, params.pickupModel);
 
-        // 1. Live Tuning & Seeded Unevenness + Per-Strike Micro-Drift + Tangential Clav-Bar Pitch Chirp
+        // 1. Live Tuning (12-TET A4 Reference) & Seeded Unevenness + Per-Strike Micro-Drift + Tangential Clav-Bar Pitch Chirp
         float totalCents = params.unevenness * (profile_.railsbackCents + profile_.vintageDetuneCents * 3.8f)
                          + smoothPitchJitterCents_
                          + pitchChirpCents_;
-        f0_ = 440.0f * std::pow(2.0f, (static_cast<float>(midiNote_ - 69) + totalCents * 0.01f) / 12.0f);
+        f0_ = sA4TuningHz_ * std::pow(2.0f, (static_cast<float>(midiNote_ - 69) + totalCents * 0.01f) / 12.0f);
 
         bool isFlatReed = (params.model == TransducerModel::AmberReed
                         || params.model == TransducerModel::VelvetReed
@@ -969,6 +972,7 @@ public:
             sStrikePos_  = params.strikePosition;
             sPmMix_      = params.pmMix;
             sPmIndex_    = params.pmIndex;
+            sA4TuningHz_ = std::max(415.0f, std::min(466.0f, params.a4TuningHz));
             sCoilA1_     = coilA1_;
             sCoilA2_     = coilA2_;
             sCoilA3_     = coilA3_;
@@ -1000,22 +1004,39 @@ public:
             }
         }
 
-        // Decay tangential clav pitch chirp smoothly if active
-        if (std::abs(pitchChirpCents_) > 0.02f)
+        // Smoothly glide A4 reference tuning & decay tangential clav pitch chirp if active
+        const float targetA4 = std::max(415.0f, std::min(466.0f, params.a4TuningHz));
+        const bool a4Moving  = (std::abs(targetA4 - sA4TuningHz_) > 0.002f);
+        if (a4Moving || std::abs(pitchChirpCents_) > 0.02f)
         {
-            pitchChirpCents_ *= std::exp(-dt_ / 0.014f);
+            if (a4Moving)
+                sA4TuningHz_ += (1.0f - knobSlewCoeff_) * (targetA4 - sA4TuningHz_);
+            if (std::abs(pitchChirpCents_) > 0.02f)
+                pitchChirpCents_ *= std::exp(-dt_ / 0.014f);
+
             float totalCents = params.unevenness * (profile_.railsbackCents + profile_.vintageDetuneCents * 3.8f)
                              + smoothPitchJitterCents_
                              + pitchChirpCents_;
-            float fChirp = 440.0f * std::pow(2.0f, (static_cast<float>(midiNote_ - 69) + totalCents * 0.01f) / 12.0f);
-            float ratio = fChirp / std::max(20.0f, f0_);
-            f0_ = fChirp;
-            for (int m = 0; m < 3; ++m)
+            float fNew = sA4TuningHz_ * std::pow(2.0f, (static_cast<float>(midiNote_ - 69) + totalCents * 0.01f) / 12.0f);
+            float ratio = fNew / std::max(20.0f, f0_);
+            f0_ = fNew;
+            int modeLimit = a4Moving ? kNumModes : 3;
+            for (int m = 0; m < modeLimit; ++m)
             {
                 if (!modeEnabled_[m]) continue;
                 float curW = std::atan2(modeSin_[m], modeCos_[m]) * ratio;
                 modeCos_[m] = std::cos(curW);
                 modeSin_[m] = std::sin(curW);
+            }
+            if (a4Moving && isStringModel_)
+            {
+                for (int k = 0; k < kNumUpperStr; ++k)
+                {
+                    if (!strEnabled_[k]) continue;
+                    float curW = std::atan2(strSin_[k], strCos_[k]) * ratio;
+                    strCos_[k] = std::cos(curW);
+                    strSin_[k] = std::sin(curW);
+                }
             }
         }
 
@@ -1676,6 +1697,16 @@ public:
         return std::max(e0 + e1 + e2, pmAmp) * kPickupCalibGain;
     }
 
+    float getPolyphonicBusLoad() const
+    {
+        if (!active_)
+            return 0.0f;
+        float liveAmp = getCurrentAmplitude();
+        if (!isMutedByDamper_ && (!resonatorAwake_ || hammerFlightActive_ || stickyPluckActive_))
+            return std::max(liveAmp, 0.35f + 0.65f * rawVelocity_);
+        return liveAmp;
+    }
+
 private:
     static constexpr float kPickupCalibGain = 0.83f;
 
@@ -2274,7 +2305,7 @@ private:
     float lastPickupOut_ = 0.0f;
     bool  smoothParamsInit_ = false;
     float sPickupDist_ = 0.55f, sPickupSym_ = 0.35f, sCoilInd_ = 0.62f, sChimeLevel_ = 0.50f, sStrikePos_ = 0.50f;
-    float sPmMix_ = 0.0f, sPmIndex_ = 0.48f;
+    float sPmMix_ = 0.0f, sPmIndex_ = 0.48f, sA4TuningHz_ = 440.0f;
     float targetCoilG_ = 0.2f, targetCoilK_ = 1.2f, sCoilG_ = 0.2f, sCoilK_ = 1.2f, sWarmthLpCoeff_ = 0.5f;
     float sCoilA1_ = 0.0f, sCoilA2_ = 0.0f, sCoilA3_ = 0.0f;
     TransducerModel lastModel_ = TransducerModel::IronFork;

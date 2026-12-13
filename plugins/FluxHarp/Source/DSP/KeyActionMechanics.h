@@ -79,7 +79,8 @@ public:
                         bool isPluckedPad,
                         const KeyPhysicalProfile& profile,
                         float velToActionDepth = 1.0f,
-                        ExciterFamily family = ExciterFamily::EpFeltHammer)
+                        ExciterFamily family = ExciterFamily::EpFeltHammer,
+                        float a4TuningHz = 440.0f)
     {
         const bool wasActive = active_;
         active_ = true;
@@ -121,7 +122,8 @@ public:
 
         float keyNorm = static_cast<float>(std::max(21, std::min(108, midiNote)) - 21) / 87.0f;
         float keyLengthFactor = 1.0f + 0.22f * (keyNorm - 0.5f);
-        float f0Approx = 440.0f * std::pow(2.0f, static_cast<float>(midiNote - 69) / 12.0f);
+        float clampedA4 = std::max(415.0f, std::min(466.0f, a4TuningHz));
+        float f0Approx = clampedA4 * std::pow(2.0f, static_cast<float>(midiNote - 69) / 12.0f);
 
         if (family == ExciterFamily::ContinuousFrictionBow)
         {
