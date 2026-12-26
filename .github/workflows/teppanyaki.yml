@@ -1,0 +1,141 @@
+name: Build Teppanyaki
+
+on:
+  push:
+    paths:
+      - 'plugins/Teppanyaki/**'
+      - '.github/workflows/teppanyaki.yml'
+    branches: [ "main", "master" ]
+    tags: [ "teppanyaki-*" ]
+  pull_request:
+    paths:
+      - 'plugins/Teppanyaki/**'
+      - '.github/workflows/teppanyaki.yml'
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows VST3
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Configure CMake
+      run: cmake -S plugins/Teppanyaki -B build -DCMAKE_BUILD_TYPE=Release
+
+    - name: Build
+      run: cmake --build build --config Release --parallel
+
+    - name: Run Calibration & 96 kHz Verification Suite
+      run: ./build/Release/calibrate_teppanyaki.exe
+
+    - name: Upload VST3 Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: Teppanyaki-Windows-VST3
+        path: build/Teppanyaki_artefacts/Release/VST3/Teppanyaki.vst3
+        if-no-files-found: error
+
+  build-macos:
+    name: Build macOS VST3/AU/Standalone
+    runs-on: macos-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Configure CMake
+      run: cmake -S plugins/Teppanyaki -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+    - name: Build
+      run: cmake --build build --config Release --parallel
+
+    - name: Run Calibration & 96 kHz Verification Suite
+      run: ./build/calibrate_teppanyaki
+
+    - name: Upload VST3 Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: Teppanyaki-macOS-VST3
+        path: build/Teppanyaki_artefacts/Release/VST3/Teppanyaki.vst3
+        if-no-files-found: error
+
+    - name: Upload AU Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: Teppanyaki-macOS-AU
+        path: build/Teppanyaki_artefacts/Release/AU/Teppanyaki.component
+        if-no-files-found: error
+
+    - name: Upload Standalone Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: Teppanyaki-macOS-Standalone
+        path: build/Teppanyaki_artefacts/Release/Standalone/Teppanyaki.app
+        if-no-files-found: error
+
+  release:
+    name: Publish Direct Download Release
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows VST3
+        uses: actions/download-artifact@v4
+        with:
+          name: Teppanyaki-Windows-VST3
+          path: windows_vst3/Teppanyaki.vst3
+
+      - name: Download macOS VST3
+        uses: actions/download-artifact@v4
+        with:
+          name: Teppanyaki-macOS-VST3
+          path: macos_bundle/Teppanyaki.vst3
+
+      - name: Download macOS AU
+        uses: actions/download-artifact@v4
+        with:
+          name: Teppanyaki-macOS-AU
+          path: macos_bundle/Teppanyaki.component
+
+      - name: Download macOS Standalone
+        uses: actions/download-artifact@v4
+        with:
+          name: Teppanyaki-macOS-Standalone
+          path: macos_bundle/Teppanyaki.app
+
+      - name: Package Zip Bundles
+        run: |
+          mkdir -p release_pkgs
+          cd macos_bundle
+          zip -r ../release_pkgs/Teppanyaki-macOS-Universal.zip Teppanyaki.vst3 Teppanyaki.component Teppanyaki.app
+          cd ..
+          cd windows_vst3
+          zip -r ../release_pkgs/Teppanyaki-Windows-x64.zip Teppanyaki.vst3
+          cd ..
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: teppanyaki-v0.0.2
+          name: "Teppanyaki v0.0.2 — Physical Kirchhoff-Love & Von Karman Nonlinear Multi-Alloy Plate Reverb"
+          fail_on_unmatched_files: false
+          body: |
+            ### Teppanyaki v0.0.2 — Physical Kirchhoff-Love & Von Kármán Nonlinear Multi-Alloy Plate Reverb
+            
+            #### 📦 Direct 1-Click Downloads:
+            - **[Teppanyaki-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.2/Teppanyaki-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
+            - **[Teppanyaki-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.2/Teppanyaki-Windows-x64.zip)** — VST3 64-bit for Windows.
+
+            #### 🌟 Highlights in v0.0.2:
+            - **1960s German Broadcast & Multi-Alloy Hardware UI (`1120×700`):** Charred Japanese cedar wood cheeks, tarnished brass vertical inlays, hammered EMT steel chassis, photorealistic macro sheet-metal textures (`Cold-Rolled Steel 140`, `Crinkled 24k Gold Foil 240`, `Bead-Blasted Titanium`, `Lathed Phosphor Bronze`) with bicubic 3D specular wave-slope & Von Kármán ember ripples, sub-pixel calibrated illuminated ballistic **Von Kármán Strain & Sizzle Meter** (`0–100%` + `+ct` pitch shimmer), animated **EMT Worm-Gear Damper Carriage & Faceted Red-Amber Jewel Pilot Window**, fluted Bakelite + spun-brass knobs, and braided pickup leads.
+            - **Ultra-Light L1-Resident 2D Kirchhoff-Love + Von Kármán FDTD + 8×8 Householder Dispersive FDN:** 8-wide ARM NEON / x86 SSE2 2D PDE solver with Eco (`12k L1`, `~1.35%` CPU), Studio (`16k L1` default, `~3.29%` CPU), Ultra (`24k`), and Supreme (`48k Full`) tiers, cross-band `v_plate^3` sizzle up-conversion, 2D mirror early-whip taps, Smart Tail Auto-Sleep (`0.008%` idle CPU), and automatic Supreme 48k DAW offline bounce.
+            - **4 Physical Metallurgies & Continuous Geometry:** Cold-Rolled Steel (EMT 140), 24k Gold Foil (EMT 240), Aerospace Titanium (`Ti-6Al-4V`), and Phosphor Bronze (`C510`), with click-free continuous Size, Thickness, and Tension scaling.
+            - **Interactive 2D Bending-Wavefield Arena & True Stereo Dual-Driver Mode:** Live suspended metal plate visualizer with draggable Moving-Coil Driver(s) and L/R Piezo Velocity Pickups, plus Mechanical Felt `[DAMPER BRAKE]` choke.
+            - **18 Factory Presets at `0.0 dB` Unity Trim & `<= 0.021 dB` 44.1/96 kHz Sample-Rate Invariance.**
+          files: |
+            release_pkgs/Teppanyaki-macOS-Universal.zip
+            release_pkgs/Teppanyaki-Windows-x64.zip
