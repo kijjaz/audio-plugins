@@ -17,10 +17,10 @@ on:
 jobs:
   build-macos:
     name: Build macOS VST3/AU/Standalone & Verify
-    runs-on: macos-14
+    runs-on: macos-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Configure CMake
       run: cmake -S plugins/FriedTofuMultiband -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
@@ -41,21 +41,21 @@ jobs:
         codesign --force --deep -s - "build/FriedTofuMultiband_artefacts/Release/Standalone/Fried Tofu Multiband.app" || true
 
     - name: Upload macOS VST3 Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: FriedTofuMultiband-macOS-VST3
         path: build/FriedTofuMultiband_artefacts/Release/VST3/Fried Tofu Multiband.vst3
         if-no-files-found: error
 
     - name: Upload macOS AU Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: FriedTofuMultiband-macOS-AU
         path: build/FriedTofuMultiband_artefacts/Release/AU/Fried Tofu Multiband.component
         if-no-files-found: error
 
     - name: Upload macOS Standalone Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: FriedTofuMultiband-macOS-Standalone
         path: build/FriedTofuMultiband_artefacts/Release/Standalone/Fried Tofu Multiband.app
@@ -66,7 +66,7 @@ jobs:
     runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Configure CMake
       run: cmake -S plugins/FriedTofuMultiband -B build -DCMAKE_BUILD_TYPE=Release
@@ -78,7 +78,7 @@ jobs:
       run: ./build/Release/calibrate_fried_tofu_multiband.exe
 
     - name: Upload Windows VST3 Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: FriedTofuMultiband-Windows-VST3
         path: build/FriedTofuMultiband_artefacts/Release/VST3/Fried Tofu Multiband.vst3
@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Install JUCE Linux Dependencies
       run: |
@@ -121,7 +121,7 @@ jobs:
       run: ./build/calibrate_fried_tofu_multiband
 
     - name: Upload Linux VST3 Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: FriedTofuMultiband-Linux-VST3
         path: build/FriedTofuMultiband_artefacts/Release/VST3/Fried Tofu Multiband.vst3
@@ -136,31 +136,31 @@ jobs:
       contents: write
     steps:
       - name: Download Windows VST3
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: FriedTofuMultiband-Windows-VST3
           path: windows_vst3/Fried Tofu Multiband.vst3
 
       - name: Download macOS VST3
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: FriedTofuMultiband-macOS-VST3
           path: macos_bundle/Fried Tofu Multiband.vst3
 
       - name: Download macOS AU
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: FriedTofuMultiband-macOS-AU
           path: macos_bundle/Fried Tofu Multiband.component
 
       - name: Download macOS Standalone
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: FriedTofuMultiband-macOS-Standalone
           path: macos_bundle/Fried Tofu Multiband.app
 
       - name: Download Linux VST3
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: FriedTofuMultiband-Linux-VST3
           path: linux_vst3/Fried Tofu Multiband.vst3
@@ -179,7 +179,7 @@ jobs:
           cd ..
 
       - name: Create or Update GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: friedtofu-multiband-v1.1.0
           name: "Fried Tofu Multiband v1.1.0 — SR-Scaled Linear-Phase 3-Band Reactive WDF"
