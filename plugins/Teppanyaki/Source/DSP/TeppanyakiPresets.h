@@ -141,10 +141,10 @@ inline const std::vector<FactoryPreset>& getFactoryPresets()
         {
             TeppanyakiParameters p;
             p.alloy = 0; p.trueStereo = true; p.preampModel = 1;
-            p.sizeScale = 1.35f; p.thicknessScale = 0.58f; p.tensionScale = 0.45f;
-            p.decayTime = 5.20f; p.bassMult = 1.40f; p.highDamp = 0.35f;
+            p.sizeScale = 1.35f; p.thicknessScale = 0.58f; p.tensionScale = 0.48f;
+            p.decayTime = 5.20f; p.bassMult = 1.30f; p.highDamp = 0.35f;
             p.sizzleDrive = 2.35f; p.airShimmer = 0.82f;
-            p.lowCutHz = 65.0f; p.toneTiltDb = 0.8f; p.highCutHz = 18200.0f; p.bloom = 0.15f;
+            p.lowCutHz = 65.0f; p.toneTiltDb = 1.0f; p.highCutHz = 18200.0f; p.bloom = 0.15f;
             p.driverX = 0.46f; p.driverY = 0.48f;
             p.preDelayMs = 6.0f; p.stereoWidth = 1.25f; p.mix = 0.45f;
             add("10. Von Karman Thunder Sheet", PresetCategory::SizzleNL, p);
