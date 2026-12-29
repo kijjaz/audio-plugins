@@ -4,10 +4,9 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
 #include "UI/LookAndFeel.h"
+#include "UI/MultibandCrossoverView.h"
 #include "UI/ScopeComponent.h"
 #include "UI/TransferCurveComponent.h"
-
-class MultibandCrossoverView;
 
 class FriedTofuMBAudioProcessorEditor : public juce::AudioProcessorEditor,
                                         private juce::Timer
@@ -18,6 +17,7 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void mouseDown(const juce::MouseEvent& e) override;
 
     int getSelectedBand() const noexcept { return selectedBand; }
     void setSelectedBand(int band);
@@ -25,70 +25,64 @@ public:
 private:
     void timerCallback() override;
     void updateBandControls();
+    void applyZoom(int zoomPct);
 
     FriedTofuMBAudioProcessor& audioProcessor;
     FriedTofuUI::FriedTofuLookAndFeel customLookAndFeel;
+    juce::Component content;
+
+    static constexpr int kBaseWidth = 940;
+    static constexpr int kBaseHeight = 680;
+    int selectedBand { 1 };
+    bool clipLatched { false };
+    juce::Rectangle<int> meterBounds;
+
+    // Header Bar
+    juce::TextButton prevPresetBtn { "<" };
+    juce::ComboBox   presetCombo;
+    juce::TextButton nextPresetBtn { ">" };
+    juce::TextButton slotABtn { "A" };
+    juce::TextButton slotBBtn { "B" };
+    juce::TextButton copyABBtn { "A>B" };
+    juce::ToggleButton hqBtn { "HQ 8x" };
+    juce::ToggleButton bypassBtn { "BYP" };
+    juce::ComboBox   zoomCombo;
 
     // Visualizers
+    FriedTofuUI::MultibandCrossoverView crossoverView;
     FriedTofuUI::ScopeComponent scopeComponent;
     FriedTofuUI::TransferCurveComponent transferCurveComponent;
 
-    // Selected active band (0 = Low, 1 = Mid, 2 = High)
-    int selectedBand { 1 };
-
-    // Master Controls
-    juce::Slider masterDriveSlider;
-    juce::Slider masterTrimSlider;
-    juce::Slider masterMixSlider;
-    juce::Label masterDriveLabel;
-    juce::Label masterTrimLabel;
-    juce::Label masterMixLabel;
-
-    // Crossover sliders
-    juce::Slider crossoverLowSlider;
-    juce::Slider crossoverHighSlider;
-    juce::Label crossoverLowLabel;
-    juce::Label crossoverHighLabel;
-
-    // Band selector buttons
+    // Band Selector Bar
     juce::TextButton bandSelectButtons[3];
 
-    // Band Controls for Selected Band
-    juce::Slider bandDriveSlider;
-    juce::Slider bandNetworkZSlider;
-    juce::Slider bandGainSlider;
-    juce::Label bandDriveLabel;
-    juce::Label bandNetworkZLabel;
-    juce::Label bandGainLabel;
-
-    juce::ComboBox diodeACombo;
-    juce::ComboBox diodeBCombo;
-    juce::Label diodeALabel;
-    juce::Label diodeBLabel;
-
+    // Active Band Controls
+    juce::Slider bandDriveSlider, bandNetworkZSlider, bandCapSlider, bandWidthSlider, bandGainSlider;
+    juce::Label  bandDriveLabel, bandNetworkZLabel, bandCapLabel, bandWidthLabel, bandGainLabel;
+    juce::ComboBox diodeACombo, diodeBCombo;
+    juce::Label diodeALabel, diodeBLabel;
     juce::ToggleButton muteToggle { "MUTE" };
     juce::ToggleButton soloToggle { "SOLO" };
     juce::ToggleButton bypassToggle { "BYPASS" };
 
-    // Header labels
-    juce::Label titleLabel;
-    juce::Label subtitleLabel;
+    // Master Bottom Bar
+    juce::Slider xoverLowSlider, xoverHighSlider, masterDriveSlider, masterMixSlider, masterTrimSlider;
+    juce::Label  xoverLowLabel, xoverHighLabel, masterDriveLabel, masterMixLabel, masterTrimLabel;
+    juce::ComboBox oversampleCombo;
+    juce::Label oversampleLabel;
+    juce::ToggleButton autoGainBtn { "AUTO GAIN" };
 
-    // Attachments
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> masterDriveAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> masterTrimAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> masterMixAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> xoverLowAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> xoverHighAttach;
+    using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using ComboAtt  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    using BtnAtt    = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bandDriveAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bandNetworkZAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bandGainAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> diodeAAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> diodeBAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> soloAttach;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttach;
+    std::unique_ptr<SliderAtt> masterDriveAtt, masterTrimAtt, masterMixAtt, xoverLowAtt, xoverHighAtt;
+    std::unique_ptr<ComboAtt> osAtt;
+    std::unique_ptr<BtnAtt> autoGainAtt, hqAtt, softBypassAtt;
+
+    std::unique_ptr<SliderAtt> bandDriveAtt, bandZAtt, bandCapAtt, bandWidthAtt, bandGainAtt;
+    std::unique_ptr<ComboAtt> diodeAAtt, diodeBAtt;
+    std::unique_ptr<BtnAtt> muteAtt, soloAtt, bypassAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FriedTofuMBAudioProcessorEditor)
 };

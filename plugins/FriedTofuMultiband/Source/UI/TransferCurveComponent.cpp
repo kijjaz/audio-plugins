@@ -54,14 +54,11 @@ void TransferCurveComponent::updateCurveData()
     int diodeB = audioProcessor.getBandDiodeB(currentBand);
     double z   = static_cast<double>(audioProcessor.getBandNetworkZ(currentBand));
 
-    auto paramsA = FriedTofuDSP::AvailableDiodes[std::clamp(diodeA, 0, FriedTofuDSP::NumDiodeTypes - 1)];
-    auto paramsB = FriedTofuDSP::AvailableDiodes[std::clamp(diodeB, 0, FriedTofuDSP::NumDiodeTypes - 1)];
-
     double warm = 0.0;
     for (int i = 0; i < NumPoints; ++i)
     {
         double vin = static_cast<double>(vInPoints[static_cast<size_t>(i)]);
-        double vout = FriedTofuDSP::WDFDiodeClipper::solveStatic(vin, z, paramsA.Is, paramsA.N, paramsB.Is, paramsB.N, warm);
+        double vout = FriedTofuDSP::WDFDiodeClipper::solveStatic(vin, z, diodeA, diodeB, warm);
         vOutPoints[static_cast<size_t>(i)] = static_cast<float>(vout);
         warm = vout;
     }

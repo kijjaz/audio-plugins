@@ -4,130 +4,190 @@
 FriedTofuMBAudioProcessorEditor::FriedTofuMBAudioProcessorEditor(FriedTofuMBAudioProcessor& p)
     : AudioProcessorEditor(&p),
       audioProcessor(p),
+      crossoverView(p, [this] { return selectedBand; }, [this](int b) { setSelectedBand(b); }),
       scopeComponent(p),
       transferCurveComponent(p, *this)
 {
     setLookAndFeel(&customLookAndFeel);
+    content.setLookAndFeel(&customLookAndFeel);
+    addAndMakeVisible(content);
 
-    // Setup Visualizers
-    addAndMakeVisible(scopeComponent);
-    addAndMakeVisible(transferCurveComponent);
+    content.addAndMakeVisible(crossoverView);
+    content.addAndMakeVisible(scopeComponent);
+    content.addAndMakeVisible(transferCurveComponent);
 
-    // Helper lambda for configuring sliders
-    auto setupRotary = [this](juce::Slider& slider, juce::Label& label, const juce::String& text, const juce::String& suffix)
+    auto& apvts = audioProcessor.getAPVTS();
+
+    auto setupKnob = [this](juce::Slider& s, juce::Label& l, const char* title, const char* suffix)
     {
-        slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-        slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 18);
-        slider.setTextValueSuffix(suffix);
-        slider.setColour(juce::Slider::textBoxTextColourId, FriedTofuUI::FriedTofuLookAndFeel::textLight);
-        slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-        addAndMakeVisible(slider);
+        s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 68, 17);
+        s.setTextValueSuffix(suffix);
+        s.setColour(juce::Slider::textBoxTextColourId, FriedTofuUI::FriedTofuLookAndFeel::textLight);
+        s.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colour(0xff101416));
+        s.setColour(juce::Slider::textBoxOutlineColourId, FriedTofuUI::FriedTofuLookAndFeel::lineBorder);
+        content.addAndMakeVisible(s);
 
-        label.setText(text, juce::dontSendNotification);
-        label.setFont(juce::Font(10.5f, juce::Font::bold));
-        label.setJustificationType(juce::Justification::centred);
-        label.setColour(juce::Label::textColourId, FriedTofuUI::FriedTofuLookAndFeel::textMuted);
-        addAndMakeVisible(label);
+        l.setText(title, juce::dontSendNotification);
+        l.setFont(juce::Font(9.5f, juce::Font::bold));
+        l.setJustificationType(juce::Justification::centred);
+        l.setColour(juce::Label::textColourId, FriedTofuUI::FriedTofuLookAndFeel::textMuted);
+        content.addAndMakeVisible(l);
     };
 
-    // Master Controls
-    setupRotary(masterDriveSlider, masterDriveLabel, "MASTER DRIVE", " dB");
-    setupRotary(masterTrimSlider,  masterTrimLabel,  "MASTER TRIM",  " dB");
-    setupRotary(masterMixSlider,   masterMixLabel,   "MASTER MIX",   " %");
+    // Active Band Knobs
+    setupKnob(bandDriveSlider,    bandDriveLabel,    "BAND DRIVE", " dB");
+    setupKnob(bandNetworkZSlider, bandNetworkZLabel, "NET Z",      " Ohms");
+    setupKnob(bandCapSlider,      bandCapLabel,      "SNUB CAP",   " pF");
+    setupKnob(bandWidthSlider,    bandWidthLabel,    "WIDTH",      " %");
+    setupKnob(bandGainSlider,     bandGainLabel,     "LEVEL",      " dB");
 
-    // Crossover sliders
-    setupRotary(crossoverLowSlider,  crossoverLowLabel,  "XOVER LOW",  " Hz");
-    setupRotary(crossoverHighSlider, crossoverHighLabel, "XOVER HIGH", " Hz");
+    // Master & Crossover Knobs
+    setupKnob(xoverLowSlider,    xoverLowLabel,    "XOVER LOW",   " Hz");
+    setupKnob(xoverHighSlider,   xoverHighLabel,   "XOVER HIGH",  " Hz");
+    setupKnob(masterDriveSlider, masterDriveLabel, "MST DRIVE",   " dB");
+    setupKnob(masterMixSlider,   masterMixLabel,   "MST MIX",     " %");
+    setupKnob(masterTrimSlider,  masterTrimLabel,  "MST TRIM",    " dB");
 
-    // Band selector buttons
-    const juce::String bandTitles[3] = { "LOW BAND", "MID BAND", "HIGH BAND" };
+    // Band Select Buttons
+    const char* bTitles[3] = { "LOW BAND", "MID BAND", "HIGH BAND" };
     for (int b = 0; b < 3; ++b)
     {
-        bandSelectButtons[b].setButtonText(bandTitles[b]);
-        bandSelectButtons[b].setColour(juce::TextButton::buttonColourId, juce::Colour(0xff21262d));
-        bandSelectButtons[b].setColour(juce::TextButton::textColourOffId, FriedTofuUI::FriedTofuLookAndFeel::textLight);
+        bandSelectButtons[b].setButtonText(bTitles[b]);
         bandSelectButtons[b].onClick = [this, b] { setSelectedBand(b); };
-        addAndMakeVisible(bandSelectButtons[b]);
+        content.addAndMakeVisible(bandSelectButtons[b]);
     }
 
-    // Band Active Controls
-    setupRotary(bandDriveSlider,    bandDriveLabel,    "BAND DRIVE", " dB");
-    setupRotary(bandNetworkZSlider, bandNetworkZLabel, "NETWORK Z",  juce::String(juce::CharPointer_UTF8(" \xce\xa9")));
-    setupRotary(bandGainSlider,     bandGainLabel,     "BAND LEVEL", " dB");
-
-    // Diode Combos
+    // Diodes & Toggles
     for (int i = 0; i < FriedTofuDSP::NumDiodeTypes; ++i)
     {
         diodeACombo.addItem(FriedTofuDSP::AvailableDiodes[i].name, i + 1);
         diodeBCombo.addItem(FriedTofuDSP::AvailableDiodes[i].name, i + 1);
     }
-    addAndMakeVisible(diodeACombo);
-    addAndMakeVisible(diodeBCombo);
-
+    content.addAndMakeVisible(diodeACombo);
+    content.addAndMakeVisible(diodeBCombo);
     diodeALabel.setText("PATH A (+)", juce::dontSendNotification);
-    diodeALabel.setFont(juce::Font(10.5f, juce::Font::bold));
+    diodeALabel.setFont(juce::Font(9.5f, juce::Font::bold));
     diodeALabel.setColour(juce::Label::textColourId, FriedTofuUI::FriedTofuLookAndFeel::copperGold);
-    addAndMakeVisible(diodeALabel);
-
+    content.addAndMakeVisible(diodeALabel);
     diodeBLabel.setText("PATH B (-)", juce::dontSendNotification);
-    diodeBLabel.setFont(juce::Font(10.5f, juce::Font::bold));
+    diodeBLabel.setFont(juce::Font(9.5f, juce::Font::bold));
     diodeBLabel.setColour(juce::Label::textColourId, FriedTofuUI::FriedTofuLookAndFeel::copperGold);
-    addAndMakeVisible(diodeBLabel);
+    content.addAndMakeVisible(diodeBLabel);
 
-    // Toggles
-    addAndMakeVisible(muteToggle);
-    addAndMakeVisible(soloToggle);
-    addAndMakeVisible(bypassToggle);
+    content.addAndMakeVisible(muteToggle);
+    content.addAndMakeVisible(soloToggle);
+    content.addAndMakeVisible(bypassToggle);
 
-    // Header
-    titleLabel.setText("FRIED TOFU MULTIBAND", juce::dontSendNotification);
-    titleLabel.setFont(juce::Font(16.0f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, FriedTofuUI::FriedTofuLookAndFeel::copperGold);
-    addAndMakeVisible(titleLabel);
+    oversampleCombo.addItemList({ "1x (Raw)", "2x", "4x (Clean)", "8x (Studio)" }, 1);
+    content.addAndMakeVisible(oversampleCombo);
+    oversampleLabel.setText("OVERSAMPLE", juce::dontSendNotification);
+    oversampleLabel.setFont(juce::Font(9.5f, juce::Font::bold));
+    oversampleLabel.setJustificationType(juce::Justification::centred);
+    oversampleLabel.setColour(juce::Label::textColourId, FriedTofuUI::FriedTofuLookAndFeel::textMuted);
+    content.addAndMakeVisible(oversampleLabel);
+    content.addAndMakeVisible(autoGainBtn);
 
-    subtitleLabel.setText("LINEAR-PHASE WDF DIODE CLIPPING & SATURATION", juce::dontSendNotification);
-    subtitleLabel.setFont(juce::Font(10.0f, juce::Font::bold));
-    subtitleLabel.setColour(juce::Label::textColourId, FriedTofuUI::FriedTofuLookAndFeel::textMuted);
-    addAndMakeVisible(subtitleLabel);
+    // Header Bar
+    const auto& presets = FriedTofuDSP::getMBFactoryPresets();
+    for (size_t i = 0; i < presets.size(); ++i)
+        presetCombo.addItem(presets[i].name, static_cast<int>(i + 1));
+    presetCombo.setSelectedId(audioProcessor.getCurrentProgram() + 1, juce::dontSendNotification);
+    presetCombo.onChange = [this] {
+        const int idx = presetCombo.getSelectedId() - 1;
+        if (idx >= 0) audioProcessor.setCurrentProgram(idx);
+    };
+    prevPresetBtn.onClick = [this] {
+        const int n = audioProcessor.getNumPrograms();
+        const int idx = (audioProcessor.getCurrentProgram() - 1 + n) % n;
+        audioProcessor.setCurrentProgram(idx);
+        presetCombo.setSelectedId(idx + 1, juce::dontSendNotification);
+    };
+    nextPresetBtn.onClick = [this] {
+        const int n = audioProcessor.getNumPrograms();
+        const int idx = (audioProcessor.getCurrentProgram() + 1) % n;
+        audioProcessor.setCurrentProgram(idx);
+        presetCombo.setSelectedId(idx + 1, juce::dontSendNotification);
+    };
+    content.addAndMakeVisible(prevPresetBtn);
+    content.addAndMakeVisible(presetCombo);
+    content.addAndMakeVisible(nextPresetBtn);
 
-    // Attach master controls
-    auto& apvts = audioProcessor.getAPVTS();
-    masterDriveAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "masterDrive", masterDriveSlider);
-    masterTrimAttach  = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "masterTrim", masterTrimSlider);
-    masterMixAttach   = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "masterMix", masterMixSlider);
-    xoverLowAttach    = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "crossoverLow", crossoverLowSlider);
-    xoverHighAttach   = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "crossoverHigh", crossoverHighSlider);
+    slotABtn.setToggleState(audioProcessor.getActiveSlot() == 0, juce::dontSendNotification);
+    slotBBtn.setToggleState(audioProcessor.getActiveSlot() == 1, juce::dontSendNotification);
+    slotABtn.onClick = [this] { audioProcessor.switchSlot(0); slotABtn.setToggleState(true, juce::dontSendNotification); slotBBtn.setToggleState(false, juce::dontSendNotification); };
+    slotBBtn.onClick = [this] { audioProcessor.switchSlot(1); slotABtn.setToggleState(false, juce::dontSendNotification); slotBBtn.setToggleState(true, juce::dontSendNotification); };
+    copyABBtn.onClick = [this] { audioProcessor.copyActiveToOtherSlot(); copyABBtn.setButtonText(audioProcessor.getActiveSlot() == 0 ? "A>B" : "B>A"); };
+    content.addAndMakeVisible(slotABtn);
+    content.addAndMakeVisible(slotBBtn);
+    content.addAndMakeVisible(copyABBtn);
+    content.addAndMakeVisible(hqBtn);
+    content.addAndMakeVisible(bypassBtn);
 
-    // Connect default selected band (Mid)
+    zoomCombo.addItem("80%", 80); zoomCombo.addItem("90%", 90); zoomCombo.addItem("100%", 100);
+    zoomCombo.addItem("115%", 115); zoomCombo.addItem("130%", 130); zoomCombo.addItem("140%", 140);
+    zoomCombo.setSelectedId(audioProcessor.getUiZoomPercent(), juce::dontSendNotification);
+    zoomCombo.onChange = [this] { if (zoomCombo.getSelectedId() >= 80) applyZoom(zoomCombo.getSelectedId()); };
+    content.addAndMakeVisible(zoomCombo);
+
+    // Master Attachments
+    masterDriveAtt = std::make_unique<SliderAtt>(apvts, "masterDrive", masterDriveSlider);
+    masterTrimAtt  = std::make_unique<SliderAtt>(apvts, "masterTrim",  masterTrimSlider);
+    masterMixAtt   = std::make_unique<SliderAtt>(apvts, "masterMix",   masterMixSlider);
+    xoverLowAtt    = std::make_unique<SliderAtt>(apvts, "crossoverLow",  xoverLowSlider);
+    xoverHighAtt   = std::make_unique<SliderAtt>(apvts, "crossoverHigh", xoverHighSlider);
+    osAtt          = std::make_unique<ComboAtt>(apvts, "oversample",   oversampleCombo);
+    autoGainAtt    = std::make_unique<BtnAtt>(apvts, "autoGain",       autoGainBtn);
+    hqAtt          = std::make_unique<BtnAtt>(apvts, "hqOffline",      hqBtn);
+    softBypassAtt  = std::make_unique<BtnAtt>(apvts, "softBypass",     bypassBtn);
+
     setSelectedBand(1);
 
-    setSize(880, 600);
+    setResizable(true, true);
+    getConstrainer()->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
+    setResizeLimits(juce::roundToInt(kBaseWidth * 0.80f), juce::roundToInt(kBaseHeight * 0.80f),
+                    juce::roundToInt(kBaseWidth * 1.40f), juce::roundToInt(kBaseHeight * 1.40f));
+    content.setBounds(0, 0, kBaseWidth, kBaseHeight);
+    applyZoom(audioProcessor.getUiZoomPercent());
     startTimerHz(30);
 }
 
 FriedTofuMBAudioProcessorEditor::~FriedTofuMBAudioProcessorEditor()
 {
     stopTimer();
+    content.setLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
+}
+
+void FriedTofuMBAudioProcessorEditor::applyZoom(int z)
+{
+    z = juce::jlimit(80, 140, z);
+    audioProcessor.setUiZoomPercent(z);
+    setSize(juce::roundToInt(kBaseWidth * z / 100.0f), juce::roundToInt(kBaseHeight * z / 100.0f));
+}
+
+void FriedTofuMBAudioProcessorEditor::mouseDown(const juce::MouseEvent& e)
+{
+    const float scale = static_cast<float>(getWidth()) / static_cast<float>(kBaseWidth);
+    const juce::Point<int> pt(juce::roundToInt(e.x / scale), juce::roundToInt(e.y / scale));
+    if (meterBounds.contains(pt))
+    {
+        clipLatched = false;
+        repaint();
+    }
 }
 
 void FriedTofuMBAudioProcessorEditor::setSelectedBand(int band)
 {
     selectedBand = std::clamp(band, 0, 2);
     updateBandControls();
-
     for (int b = 0; b < 3; ++b)
     {
-        if (b == selectedBand)
-        {
-            bandSelectButtons[b].setColour(juce::TextButton::buttonColourId, FriedTofuUI::FriedTofuLookAndFeel::copperGold.withAlpha(0.35f));
-            bandSelectButtons[b].setColour(juce::TextButton::textColourOffId, FriedTofuUI::FriedTofuLookAndFeel::copperGold);
-        }
-        else
-        {
-            bandSelectButtons[b].setColour(juce::TextButton::buttonColourId, juce::Colour(0xff21262d));
-            bandSelectButtons[b].setColour(juce::TextButton::textColourOffId, FriedTofuUI::FriedTofuLookAndFeel::textLight);
-        }
+        const bool sel = (b == selectedBand);
+        bandSelectButtons[b].setColour(juce::TextButton::buttonColourId,
+            sel ? FriedTofuUI::FriedTofuLookAndFeel::copperGold.withAlpha(0.32f) : juce::Colour(0xff21262d));
+        bandSelectButtons[b].setColour(juce::TextButton::textColourOffId,
+            sel ? FriedTofuUI::FriedTofuLookAndFeel::copperGold : FriedTofuUI::FriedTofuLookAndFeel::textLight);
     }
     repaint();
 }
@@ -138,133 +198,171 @@ void FriedTofuMBAudioProcessorEditor::updateBandControls()
     const juce::String prefixes[3] = { "low_", "mid_", "high_" };
     const juce::String p = prefixes[selectedBand];
 
-    // Detach first
-    bandDriveAttach.reset();
-    bandNetworkZAttach.reset();
-    bandGainAttach.reset();
-    diodeAAttach.reset();
-    diodeBAttach.reset();
-    muteAttach.reset();
-    soloAttach.reset();
-    bypassAttach.reset();
+    bandDriveAtt.reset(); bandZAtt.reset(); bandCapAtt.reset(); bandWidthAtt.reset(); bandGainAtt.reset();
+    diodeAAtt.reset(); diodeBAtt.reset(); muteAtt.reset(); soloAtt.reset(); bypassAtt.reset();
 
-    // Reattach to current band parameters
-    bandDriveAttach    = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, p + "drive", bandDriveSlider);
-    bandNetworkZAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, p + "networkZ", bandNetworkZSlider);
-    bandGainAttach     = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, p + "gain", bandGainSlider);
-    diodeAAttach       = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, p + "diodeA", diodeACombo);
-    diodeBAttach       = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, p + "diodeB", diodeBCombo);
-    muteAttach         = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, p + "mute", muteToggle);
-    soloAttach         = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, p + "solo", soloToggle);
-    bypassAttach       = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, p + "bypass", bypassToggle);
+    bandDriveAtt = std::make_unique<SliderAtt>(apvts, p + "drive",    bandDriveSlider);
+    bandZAtt     = std::make_unique<SliderAtt>(apvts, p + "networkZ", bandNetworkZSlider);
+    bandCapAtt   = std::make_unique<SliderAtt>(apvts, p + "capPf",    bandCapSlider);
+    bandWidthAtt = std::make_unique<SliderAtt>(apvts, p + "width",    bandWidthSlider);
+    bandGainAtt  = std::make_unique<SliderAtt>(apvts, p + "gain",     bandGainSlider);
+    diodeAAtt    = std::make_unique<ComboAtt>(apvts,  p + "diodeA",   diodeACombo);
+    diodeBAtt    = std::make_unique<ComboAtt>(apvts,  p + "diodeB",   diodeBCombo);
+    muteAtt      = std::make_unique<BtnAtt>(apvts,    p + "mute",     muteToggle);
+    soloAtt      = std::make_unique<BtnAtt>(apvts,    p + "solo",     soloToggle);
+    bypassAtt    = std::make_unique<BtnAtt>(apvts,    p + "bypass",   bypassToggle);
 }
 
 void FriedTofuMBAudioProcessorEditor::timerCallback()
 {
+    const int cur = audioProcessor.getCurrentProgram();
+    if (presetCombo.getSelectedId() != cur + 1)
+        presetCombo.setSelectedId(cur + 1, juce::dontSendNotification);
+    crossoverView.repaint();
+    repaint();
 }
 
 void FriedTofuMBAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    // Background Dark Matte Carbon
+    const float scale = static_cast<float>(getWidth()) / static_cast<float>(kBaseWidth);
+    juce::Graphics::ScopedSaveState state(g);
+    g.addTransform(juce::AffineTransform::scale(scale));
+
     g.fillAll(FriedTofuUI::FriedTofuLookAndFeel::bgDark);
 
-    // Visualizer container panels
-    auto bounds = getLocalBounds().reduced(16);
-    auto visArea = bounds.removeFromTop(200);
-
-    // Frame for visualizers
+    // Header
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::panelBg);
+    g.fillRect(0, 0, kBaseWidth, 58);
     g.setColour(FriedTofuUI::FriedTofuLookAndFeel::lineBorder);
-    g.drawRoundedRectangle(visArea.toFloat(), 6.0f, 1.0f);
+    g.drawHorizontalLine(58, 0.0f, static_cast<float>(kBaseWidth));
 
-    // Band Section Frame
-    auto bandArea = bounds.removeFromTop(210);
-    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::lineBorder);
-    g.drawRoundedRectangle(bandArea.toFloat(), 6.0f, 1.0f);
-
-    // Band Section Title
+    g.setFont(juce::Font(17.5f, juce::Font::bold));
     g.setColour(FriedTofuUI::FriedTofuLookAndFeel::copperGold);
-    g.setFont(juce::Font(11.0f, juce::Font::bold));
-    const juce::String bandTitles[3] = { "LOW BAND DIODE MATRIX", "MID BAND DIODE MATRIX", "HIGH BAND DIODE MATRIX" };
-    g.drawText(bandTitles[selectedBand], bandArea.reduced(8, 4), juce::Justification::topLeft, false);
+    g.drawText("FRIED TOFU MULTIBAND", 18, 9, 250, 22, juce::Justification::left);
+
+    const auto& eng = audioProcessor.getEngine();
+    const juce::String sub = "v1.1 | LIN-PHASE 3B | " + juce::String(eng.getActiveOversampleFactor())
+                           + "x OS (" + juce::String(eng.getLatencySamples()) + " smp PDC)";
+    g.setFont(juce::Font(9.5f, juce::Font::bold));
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::textMuted);
+    g.drawText(sub, 18, 32, 275, 16, juce::Justification::left);
+
+    // Meter Bridge
+    const auto mb = meterBounds.toFloat();
+    g.setColour(juce::Colour(0xff0b0e10));
+    g.fillRoundedRectangle(mb, 4.0f);
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::lineBorder);
+    g.drawRoundedRectangle(mb, 4.0f, 1.0f);
+
+    const float inMax  = eng.getLiveInPeak();
+    const float outMax = eng.getLiveOutPeak();
+    if (outMax >= 0.999f) clipLatched = true;
+
+    auto drawBar = [&](float y, const char* lbl, float norm, juce::Colour col)
+    {
+        g.setColour(FriedTofuUI::FriedTofuLookAndFeel::textMuted);
+        g.setFont(juce::Font(8.0f, juce::Font::bold));
+        g.drawText(lbl, juce::roundToInt(mb.getX() + 4.0f), juce::roundToInt(y - 1.0f), 22, 9, juce::Justification::left);
+        const juce::Rectangle<float> tr(mb.getX() + 26.0f, y + 1.0f, mb.getWidth() - 54.0f, 6.5f);
+        g.setColour(juce::Colours::white.withAlpha(0.08f));
+        g.fillRoundedRectangle(tr, 2.0f);
+        g.setColour(col);
+        g.fillRoundedRectangle(tr.getX(), tr.getY(), tr.getWidth() * juce::jlimit(0.0f, 1.0f, norm), tr.getHeight(), 2.0f);
+    };
+    drawBar(mb.getY() + 9.0f,  "IN",  juce::jmap(juce::Decibels::gainToDecibels(std::max(1e-4f, inMax)),  -42.0f, 3.0f, 0.0f, 1.0f), FriedTofuUI::FriedTofuLookAndFeel::copperGold);
+    drawBar(mb.getY() + 23.0f, "OUT", juce::jmap(juce::Decibels::gainToDecibels(std::max(1e-4f, outMax)), -42.0f, 3.0f, 0.0f, 1.0f), FriedTofuUI::FriedTofuLookAndFeel::phosphorGreen);
+
+    const juce::Rectangle<float> clipR(mb.getRight() - 25.0f, mb.getY() + 9.0f, 21.0f, 22.0f);
+    g.setColour(clipLatched ? juce::Colour(0xffcc2222) : juce::Colour(0xff231616));
+    g.fillRoundedRectangle(clipR, 2.5f);
+    g.setColour(clipLatched ? juce::Colours::white : FriedTofuUI::FriedTofuLookAndFeel::textMuted.withAlpha(0.45f));
+    g.setFont(juce::Font(7.0f, juce::Font::bold));
+    g.drawText("CLP", clipR, juce::Justification::centred);
+
+    // Band Matrix Card
+    const juce::Rectangle<float> bandCard(18.0f, 368.0f, static_cast<float>(kBaseWidth - 36), 148.0f);
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::panelBg);
+    g.fillRoundedRectangle(bandCard, 6.0f);
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::lineBorder);
+    g.drawRoundedRectangle(bandCard, 6.0f, 1.0f);
+
+    const char* bandTitles[3] = { "LOW BAND REACTIVE WDF MATRIX", "MID BAND REACTIVE WDF MATRIX", "HIGH BAND REACTIVE WDF MATRIX" };
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::copperGold);
+    g.setFont(juce::Font(10.0f, juce::Font::bold));
+    g.drawText(bandTitles[selectedBand], 28, 374, 300, 14, juce::Justification::left);
+
+    // Master Bar Card
+    const juce::Rectangle<float> mstCard(18.0f, 526.0f, static_cast<float>(kBaseWidth - 36), 138.0f);
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::panelBg);
+    g.fillRoundedRectangle(mstCard, 6.0f);
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::lineBorder);
+    g.drawRoundedRectangle(mstCard, 6.0f, 1.0f);
+
+    g.setColour(FriedTofuUI::FriedTofuLookAndFeel::textMuted);
+    g.setFont(juce::Font(9.5f, juce::Font::bold));
+    g.drawText("CROSSOVER & MASTER SECTION", 28, 532, 260, 14, juce::Justification::left);
 }
 
 void FriedTofuMBAudioProcessorEditor::resized()
 {
-    auto bounds = getLocalBounds().reduced(16);
+    const float scale = static_cast<float>(getWidth()) / static_cast<float>(kBaseWidth);
+    content.setTransform(juce::AffineTransform::scale(scale));
+    content.setBounds(0, 0, kBaseWidth, kBaseHeight);
 
-    // Header
-    auto headerArea = bounds.removeFromTop(36);
-    titleLabel.setBounds(headerArea.removeFromLeft(300));
-    subtitleLabel.setBounds(headerArea);
+    prevPresetBtn.setBounds(298, 15, 22, 28);
+    presetCombo.setBounds(323, 15, 224, 28);
+    nextPresetBtn.setBounds(550, 15, 22, 28);
+    slotABtn.setBounds(580, 15, 24, 28);
+    slotBBtn.setBounds(606, 15, 24, 28);
+    copyABBtn.setBounds(632, 15, 34, 28);
+    hqBtn.setBounds(672, 15, 58, 28);
+    bypassBtn.setBounds(734, 15, 44, 28);
+    zoomCombo.setBounds(782, 15, 56, 28);
+    meterBounds = { 844, 9, 82, 40 };
 
-    bounds.removeFromTop(6);
+    // Top Interactive Crossover View (Y: 68, H: 122)
+    crossoverView.setBounds(18, 68, kBaseWidth - 36, 122);
 
-    // Visualizers (Top)
-    auto visArea = bounds.removeFromTop(180);
-    auto leftVis = visArea.removeFromLeft(visArea.getWidth() / 2).reduced(4);
-    auto rightVis = visArea.reduced(4);
+    // Scope & Band Transfer Curve (Y: 198, H: 128)
+    const int visW = (kBaseWidth - 48) / 2;
+    scopeComponent.setBounds(18, 198, visW, 128);
+    transferCurveComponent.setBounds(18 + visW + 12, 198, visW, 128);
 
-    scopeComponent.setBounds(leftVis);
-    transferCurveComponent.setBounds(rightVis);
+    // Band Select Buttons (Y: 334, H: 26)
+    const int btnW = (kBaseWidth - 52) / 3;
+    for (int b = 0; b < 3; ++b)
+        bandSelectButtons[b].setBounds(18 + b * (btnW + 8), 334, btnW, 26);
 
-    bounds.removeFromTop(12);
+    // Active Band Knobs (Y: 400)
+    juce::Slider* bks[5] = { &bandDriveSlider, &bandNetworkZSlider, &bandCapSlider, &bandWidthSlider, &bandGainSlider };
+    juce::Label*  bls[5] = { &bandDriveLabel,  &bandNetworkZLabel,  &bandCapLabel,  &bandWidthLabel,  &bandGainLabel };
+    for (int i = 0; i < 5; ++i)
+    {
+        const int x = 28 + i * 98;
+        bls[i]->setBounds(x, 396, 86, 14);
+        bks[i]->setBounds(x, 412, 86, 92);
+    }
 
-    // Band Select Buttons Bar
-    auto bandBtnArea = bounds.removeFromTop(32);
-    int btnW = bandBtnArea.getWidth() / 3;
-    bandSelectButtons[0].setBounds(bandBtnArea.removeFromLeft(btnW).reduced(4, 2));
-    bandSelectButtons[1].setBounds(bandBtnArea.removeFromLeft(btnW).reduced(4, 2));
-    bandSelectButtons[2].setBounds(bandBtnArea.reduced(4, 2));
+    diodeALabel.setBounds(534, 396, 175, 14);
+    diodeACombo.setBounds(534, 412, 180, 26);
+    diodeBLabel.setBounds(534, 448, 175, 14);
+    diodeBCombo.setBounds(534, 464, 180, 26);
 
-    bounds.removeFromTop(8);
+    muteToggle.setBounds(736, 404, 170, 26);
+    soloToggle.setBounds(736, 436, 170, 26);
+    bypassToggle.setBounds(736, 468, 170, 26);
 
-    // Band Controls Area
-    auto bandArea = bounds.removeFromTop(140);
-    int knobW = 85;
-    int knobH = 100;
+    // Master & Crossover Bar (Y: 554)
+    juce::Slider* mks[5] = { &xoverLowSlider, &xoverHighSlider, &masterDriveSlider, &masterMixSlider, &masterTrimSlider };
+    juce::Label*  mls[5] = { &xoverLowLabel,  &xoverHighLabel,  &masterDriveLabel,  &masterMixLabel,  &masterTrimLabel };
+    for (int i = 0; i < 5; ++i)
+    {
+        const int x = 28 + i * 116 + (i >= 2 ? 22 : 0);
+        mls[i]->setBounds(x, 554, 94, 14);
+        mks[i]->setBounds(x, 570, 94, 88);
+    }
 
-    auto bandKnobArea = bandArea.removeFromLeft(knobW * 3 + 20);
-    bandDriveSlider.setBounds(bandKnobArea.removeFromLeft(knobW).withSizeKeepingCentre(knobW, knobH));
-    bandDriveLabel.setBounds(bandDriveSlider.getX(), bandDriveSlider.getY() - 16, knobW, 16);
-
-    bandNetworkZSlider.setBounds(bandKnobArea.removeFromLeft(knobW).withSizeKeepingCentre(knobW, knobH));
-    bandNetworkZLabel.setBounds(bandNetworkZSlider.getX(), bandNetworkZSlider.getY() - 16, knobW, 16);
-
-    bandGainSlider.setBounds(bandKnobArea.removeFromLeft(knobW).withSizeKeepingCentre(knobW, knobH));
-    bandGainLabel.setBounds(bandGainSlider.getX(), bandGainSlider.getY() - 16, knobW, 16);
-
-    // Diodes and Toggles
-    auto diodeArea = bandArea.removeFromLeft(240).reduced(10, 10);
-    diodeALabel.setBounds(diodeArea.removeFromTop(16));
-    diodeACombo.setBounds(diodeArea.removeFromTop(26));
-    diodeArea.removeFromTop(10);
-    diodeBLabel.setBounds(diodeArea.removeFromTop(16));
-    diodeBCombo.setBounds(diodeArea.removeFromTop(26));
-
-    auto toggleArea = bandArea.reduced(10, 10);
-    muteToggle.setBounds(toggleArea.removeFromTop(28));
-    soloToggle.setBounds(toggleArea.removeFromTop(28));
-    bypassToggle.setBounds(toggleArea.removeFromTop(28));
-
-    bounds.removeFromTop(10);
-
-    // Master & Crossover Bottom Bar
-    auto bottomArea = bounds;
-    int bKnobW = 90;
-    crossoverLowSlider.setBounds(bottomArea.removeFromLeft(bKnobW).withSizeKeepingCentre(bKnobW, knobH));
-    crossoverLowLabel.setBounds(crossoverLowSlider.getX(), crossoverLowSlider.getY() - 16, bKnobW, 16);
-
-    crossoverHighSlider.setBounds(bottomArea.removeFromLeft(bKnobW).withSizeKeepingCentre(bKnobW, knobH));
-    crossoverHighLabel.setBounds(crossoverHighSlider.getX(), crossoverHighSlider.getY() - 16, bKnobW, 16);
-
-    bottomArea.removeFromLeft(40); // Spacer
-
-    masterDriveSlider.setBounds(bottomArea.removeFromLeft(bKnobW).withSizeKeepingCentre(bKnobW, knobH));
-    masterDriveLabel.setBounds(masterDriveSlider.getX(), masterDriveSlider.getY() - 16, bKnobW, 16);
-
-    masterTrimSlider.setBounds(bottomArea.removeFromLeft(bKnobW).withSizeKeepingCentre(bKnobW, knobH));
-    masterTrimLabel.setBounds(masterTrimSlider.getX(), masterTrimSlider.getY() - 16, bKnobW, 16);
-
-    masterMixSlider.setBounds(bottomArea.removeFromLeft(bKnobW).withSizeKeepingCentre(bKnobW, knobH));
-    masterMixLabel.setBounds(masterMixSlider.getX(), masterMixSlider.getY() - 16, bKnobW, 16);
+    oversampleLabel.setBounds(680, 562, 190, 14);
+    oversampleCombo.setBounds(680, 578, 210, 26);
+    autoGainBtn.setBounds(680, 616, 210, 26);
 }

@@ -1,8 +1,9 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include <juce_dsp/juce_dsp.h>
-#include "DSP/WDFDiodeClipper.h"
+#include "DSP/FriedTofuEngine.h"
+#include "DSP/FriedTofuPresets.h"
+#include <array>
 
 class FriedTofuAudioProcessor : public juce::AudioProcessor
 {
@@ -12,16 +13,13 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
-
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
-
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override;
 
     const juce::String getName() const override;
-
     bool acceptsMidi() const override;
     bool producesMidi() const override;
     bool isMidiEffect() const override;
@@ -36,48 +34,58 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // APVTS
     juce::AudioProcessorValueTreeState& getAPVTS() { return apvts; }
-    
-    // Oscilloscope FIFO interface for UI
-    static constexpr int ScopeBufferSize = 1024;
-    void getScopeSamples(float* destBuffer, int numSamples);
+    FriedTofuDSP::FriedTofuEngine& getEngine() { return engine; }
 
-    // Diode models info
-    int getDiodeIndexA() const;
-    int getDiodeIndexB() const;
-    float getNetworkZOhms() const;
-    float getDriveLinear() const;
+    void loadPreset(int index);
+
+    // A/B compare & persisted UI zoom
+    int getActiveSlot() const noexcept { return activeSlot; }
+    void switchSlot(int slot);
+    void copyActiveToOtherSlot();
+    int getUiZoomPercent() const noexcept { return uiZoomPercent; }
+    void setUiZoomPercent(int z) noexcept { uiZoomPercent = juce::jlimit(80, 140, z); }
+
+    // Dual-trace oscilloscope FIFO (wet & dry)
+    static constexpr int ScopeBufferSize = 1024;
+    void getScopeSamples(float* wetDst, float* dryDst, int numSamples);
+
+    int getDiodeIndexA() const noexcept;
+    int getDiodeIndexB() const noexcept;
+    float getNetworkZOhms() const noexcept;
+    float getDriveLinear() const noexcept;
 
 private:
     juce::AudioProcessorValueTreeState apvts;
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    FriedTofuDSP::FriedTofuParams readParamsFromApvts() const noexcept;
 
-    // DSP components per stereo channel
-    FriedTofuDSP::WDFDiodeClipper diodeClippers[2];
-    
-    // 4x Oversampling engine
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampler4x;
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampler2x;
+    FriedTofuDSP::FriedTofuEngine engine;
 
-    // Post-clipping Tone filter (1-pole or 2nd order LPF)
-    juce::dsp::IIR::Filter<float> toneFilters[2];
+    int currentProgram = 0;
+    int activeSlot = 0;
+    juce::ValueTree slotStates[2];
+    int uiZoomPercent = 100;
+    int lastReportedLatency = -1;
 
-    // Lock-free scope buffer
     juce::AbstractFifo scopeFifo { ScopeBufferSize };
-    std::array<float, ScopeBufferSize> scopeBuffer {};
+    std::array<float, ScopeBufferSize> wetScopeBuf {};
+    std::array<float, ScopeBufferSize> dryScopeBuf {};
 
-    // Cached parameter atomic values
-    std::atomic<float>* driveParam       { nullptr };
-    std::atomic<float>* networkZParam    { nullptr };
-    std::atomic<float>* diodeAParam      { nullptr };
-    std::atomic<float>* diodeBParam      { nullptr };
-    std::atomic<float>* toneParam        { nullptr };
-    std::atomic<float>* mixParam         { nullptr };
-    std::atomic<float>* trimParam        { nullptr };
-    std::atomic<float>* oversampleParam  { nullptr };
-
-    double currentSampleRate { 44100.0 };
+    std::atomic<float>* pDrive = nullptr;
+    std::atomic<float>* pNetworkZ = nullptr;
+    std::atomic<float>* pDiodeA = nullptr;
+    std::atomic<float>* pDiodeB = nullptr;
+    std::atomic<float>* pTone = nullptr;
+    std::atomic<float>* pMix = nullptr;
+    std::atomic<float>* pTrim = nullptr;
+    std::atomic<float>* pOversample = nullptr;
+    std::atomic<float>* pCapPf = nullptr;
+    std::atomic<float>* pTightHz = nullptr;
+    std::atomic<float>* pRouting = nullptr;
+    std::atomic<float>* pAutoGain = nullptr;
+    std::atomic<float>* pHqOffline = nullptr;
+    std::atomic<float>* pSoftBypass = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FriedTofuAudioProcessor)
 };

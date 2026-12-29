@@ -15,21 +15,21 @@ on:
   workflow_dispatch:
 
 jobs:
-  # ==========================================
-  # 1. macOS (Universal arm64 + x86_64)
-  # ==========================================
   build-macos:
-    name: Build macOS VST3/AU
+    name: Build macOS VST3/AU/Standalone & Verify
     runs-on: macos-14
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Configure CMake
       run: cmake -S plugins/FriedTofuMultiband -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-      
+
     - name: Build
       run: cmake --build build --config Release --parallel 4
+
+    - name: Run Crossover Null, Calibration & 96 kHz Suite
+      run: ./build/calibrate_fried_tofu_multiband
 
     - name: Strip Detritus & Ad-Hoc Sign
       run: |
@@ -37,7 +37,9 @@ jobs:
         codesign --force --deep -s - "build/FriedTofuMultiband_artefacts/Release/VST3/Fried Tofu Multiband.vst3" || true
         xattr -cr "build/FriedTofuMultiband_artefacts/Release/AU/Fried Tofu Multiband.component" || true
         codesign --force --deep -s - "build/FriedTofuMultiband_artefacts/Release/AU/Fried Tofu Multiband.component" || true
-      
+        xattr -cr "build/FriedTofuMultiband_artefacts/Release/Standalone/Fried Tofu Multiband.app" || true
+        codesign --force --deep -s - "build/FriedTofuMultiband_artefacts/Release/Standalone/Fried Tofu Multiband.app" || true
+
     - name: Upload macOS VST3 Artifact
       uses: actions/upload-artifact@v4
       with:
@@ -52,22 +54,29 @@ jobs:
         path: build/FriedTofuMultiband_artefacts/Release/AU/Fried Tofu Multiband.component
         if-no-files-found: error
 
-  # ==========================================
-  # 2. Windows (x64)
-  # ==========================================
+    - name: Upload macOS Standalone Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: FriedTofuMultiband-macOS-Standalone
+        path: build/FriedTofuMultiband_artefacts/Release/Standalone/Fried Tofu Multiband.app
+        if-no-files-found: error
+
   build-windows:
-    name: Build Windows VST3
+    name: Build Windows VST3 & Verify
     runs-on: windows-latest
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Configure CMake
       run: cmake -S plugins/FriedTofuMultiband -B build -DCMAKE_BUILD_TYPE=Release
-      
+
     - name: Build
       run: cmake --build build --config Release --parallel 4
-      
+
+    - name: Run Crossover Null, Calibration & 96 kHz Suite
+      run: ./build/Release/calibrate_fried_tofu_multiband.exe
+
     - name: Upload Windows VST3 Artifact
       uses: actions/upload-artifact@v4
       with:
@@ -75,13 +84,10 @@ jobs:
         path: build/FriedTofuMultiband_artefacts/Release/VST3/Fried Tofu Multiband.vst3
         if-no-files-found: error
 
-  # ==========================================
-  # 3. Linux (x86_64)
-  # ==========================================
   build-linux:
-    name: Build Linux VST3
+    name: Build Linux VST3 & Verify
     runs-on: ubuntu-22.04
-    
+
     steps:
     - uses: actions/checkout@v4
 
@@ -107,10 +113,13 @@ jobs:
 
     - name: Configure CMake
       run: cmake -S plugins/FriedTofuMultiband -B build -DCMAKE_BUILD_TYPE=Release
-      
+
     - name: Build
       run: cmake --build build --config Release --parallel 4
-      
+
+    - name: Run Crossover Null, Calibration & 96 kHz Suite
+      run: ./build/calibrate_fried_tofu_multiband
+
     - name: Upload Linux VST3 Artifact
       uses: actions/upload-artifact@v4
       with:
@@ -144,6 +153,12 @@ jobs:
           name: FriedTofuMultiband-macOS-AU
           path: macos_bundle/Fried Tofu Multiband.component
 
+      - name: Download macOS Standalone
+        uses: actions/download-artifact@v4
+        with:
+          name: FriedTofuMultiband-macOS-Standalone
+          path: macos_bundle/Fried Tofu Multiband.app
+
       - name: Download Linux VST3
         uses: actions/download-artifact@v4
         with:
@@ -153,15 +168,12 @@ jobs:
       - name: Package Zip Bundles
         run: |
           mkdir -p release_pkgs
-          # Zip macOS Universal Bundle
           cd macos_bundle
-          zip -r ../release_pkgs/FriedTofuMultiband-macOS-Universal.zip "Fried Tofu Multiband.vst3" "Fried Tofu Multiband.component"
+          zip -r ../release_pkgs/FriedTofuMultiband-macOS-Universal.zip "Fried Tofu Multiband.vst3" "Fried Tofu Multiband.component" "Fried Tofu Multiband.app"
           cd ..
-          # Zip Windows VST3 Bundle
           cd windows_vst3
           zip -r ../release_pkgs/FriedTofuMultiband-Windows-x64.zip "Fried Tofu Multiband.vst3"
           cd ..
-          # Zip Linux VST3 Bundle
           cd linux_vst3
           zip -r ../release_pkgs/FriedTofuMultiband-Linux-x64.zip "Fried Tofu Multiband.vst3"
           cd ..
@@ -169,22 +181,22 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: friedtofu-multiband-v1.0.0
-          name: "Fried Tofu Multiband v1.0.0 — 3-Band Linear-Phase WDF Diode Clipper"
+          tag_name: friedtofu-multiband-v1.1.0
+          name: "Fried Tofu Multiband v1.1.0 — SR-Scaled Linear-Phase 3-Band Reactive WDF"
           body: |
-            ### Fried Tofu Multiband v1.0.0 — 3-Band Linear-Phase WDF Diode Saturation & Clipper
-            
-            #### 📦 Direct Downloads:
-            - **[FriedTofuMultiband-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.0.0/FriedTofuMultiband-macOS-Universal.zip)** — VST3 and AU (Component) for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[FriedTofuMultiband-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.0.0/FriedTofuMultiband-Windows-x64.zip)** — VST3 64-bit for Windows.
-            - **[FriedTofuMultiband-Linux-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.0.0/FriedTofuMultiband-Linux-x64.zip)** — VST3 64-bit for Linux.
-            
-            #### 🌟 Highlights:
-            - Mathematically perfect nulling (~ -300 dB) complementary linear-phase FIR crossover network.
-            - Independent WDF diode solver per band (Low, Mid, High) with 4 diode topologies.
-            - Per-band Drive, Diode selector, and solo/mute/trim controls.
+            ### Fried Tofu Multiband v1.1.0 — 3-Band Linear-Phase Reactive WDF Diode Clipper
+
+            #### 📦 Direct 1-Click Downloads:
+            - **[FriedTofuMultiband-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.1.0/FriedTofuMultiband-macOS-Universal.zip)** — VST3, AU (Component), and Standalone App for macOS (Universal arm64 & x86_64).
+            - **[FriedTofuMultiband-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.1.0/FriedTofuMultiband-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FriedTofuMultiband-Linux-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.1.0/FriedTofuMultiband-Linux-x64.zip)** — VST3 64-bit for Linux.
+
+            #### 🌟 Highlights in v1.1.0:
+            - Sample-rate-scaled zero-allocation linear-phase FIR 3-band crossover (`255/277/553` taps @ `44.1/48/96 kHz`, **`-150.51 dB`** complementary null residual across all rates).
+            - Per-band **oversampled reactive WDF** ($R_s + C_j + C_p$, `1x/2x/4x/8x` + `HQ 8x` auto offline bounce) and per-band Mid-Side **Stereo Width** (`0%–200%`).
+            - Interactive draggable crossover display with live per-band level/clip-GR bars, `[M]/[S]/[BYP]` badges, resizable `80%–140%` UI, `A/B` compare, and always-ticking PDC-aligned dry/wet mix.
+            - **16 Factory Presets at `0.0 dB` master trim** (`<= 0.02 dB` 44.1/96 kHz invariance verified in CI).
           files: |
             release_pkgs/FriedTofuMultiband-macOS-Universal.zip
             release_pkgs/FriedTofuMultiband-Windows-x64.zip
             release_pkgs/FriedTofuMultiband-Linux-x64.zip
-

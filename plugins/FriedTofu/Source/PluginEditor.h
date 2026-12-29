@@ -6,7 +6,7 @@
 #include "UI/ScopeComponent.h"
 #include "UI/TransferCurveComponent.h"
 
-class FriedTofuAudioProcessorEditor : public juce::AudioProcessorEditor
+class FriedTofuAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit FriedTofuAudioProcessorEditor(FriedTofuAudioProcessor&);
@@ -14,55 +14,57 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void mouseDown(const juce::MouseEvent& e) override;
 
 private:
+    void timerCallback() override;
+    void applyZoom(int zoomPct);
+
     FriedTofuAudioProcessor& audioProcessor;
     FriedTofuUI::FriedTofuLookAndFeel customLookAndFeel;
+    juce::Component content;
 
-    // Visualizers
+    static constexpr int kBaseWidth = 880;
+    static constexpr int kBaseHeight = 580;
+    bool clipLatched = false;
+    juce::Rectangle<int> meterBounds;
+
     FriedTofuUI::ScopeComponent scopeComponent;
     FriedTofuUI::TransferCurveComponent transferCurveComponent;
 
-    // Sliders & Labels
-    juce::Slider driveSlider;
-    juce::Label driveLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> driveAttach;
+    // Header Bar
+    juce::TextButton prevPresetBtn { "<" };
+    juce::ComboBox   presetCombo;
+    juce::TextButton nextPresetBtn { ">" };
+    juce::TextButton slotABtn { "A" };
+    juce::TextButton slotBBtn { "B" };
+    juce::TextButton copyABBtn { "A>B" };
+    juce::ToggleButton hqBtn { "HQ 8x" };
+    juce::ToggleButton bypassBtn { "BYP" };
+    juce::ComboBox   zoomCombo;
 
-    juce::Slider networkZSlider;
-    juce::Label networkZLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> networkZAttach;
+    // Quick Character Pills
+    juce::TextButton pillGlue { "Glue SYM" };
+    juce::TextButton pillMojo { "Mojo SYM" };
+    juce::TextButton pillAsym { "Si+Ge ASYM" };
+    juce::TextButton pillLed  { "LED Stack" };
 
-    juce::ComboBox diodeACombo;
-    juce::Label diodeALabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> diodeAAttach;
+    // Rotary Controls (7 knobs)
+    juce::Slider driveSlider, networkZSlider, capSlider, tightSlider, toneSlider, mixSlider, trimSlider;
+    juce::Label  driveLabel, networkZLabel, capLabel, tightLabel, toneLabel, mixLabel, trimLabel;
 
-    juce::ComboBox diodeBCombo;
-    juce::Label diodeBLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> diodeBAttach;
+    // Selectors
+    juce::ComboBox diodeACombo, diodeBCombo, oversampleCombo, routingCombo;
+    juce::Label diodeALabel, diodeBLabel, oversampleLabel, routingLabel;
+    juce::ToggleButton autoGainBtn { "AUTO GAIN" };
 
-    juce::Slider toneSlider;
-    juce::Label toneLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> toneAttach;
+    using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using ComboAtt  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    using BtnAtt    = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
-    juce::Slider mixSlider;
-    juce::Label mixLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> mixAttach;
-
-    juce::Slider trimSlider;
-    juce::Label trimLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> trimAttach;
-
-    juce::ComboBox oversampleCombo;
-    juce::Label oversampleLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> oversampleAttach;
-
-    // Quick Presets
-    juce::TextButton presetGlueSym { "Glue - SYM" };
-    juce::TextButton presetMojoSym { "Mojo - SYM" };
-    juce::TextButton presetAsym    { "Glue/Mojo - ASYM" };
-    juce::TextButton presetGerm    { "Germanium Fuzz" };
-
-    void applyPreset(int diodeA, int diodeB, float drive, float networkZ);
+    std::unique_ptr<SliderAtt> driveAtt, zAtt, capAtt, tightAtt, toneAtt, mixAtt, trimAtt;
+    std::unique_ptr<ComboAtt> diodeAAtt, diodeBAtt, osAtt, routingAtt;
+    std::unique_ptr<BtnAtt> autoGainAtt, hqAtt, bypassAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FriedTofuAudioProcessorEditor)
 };

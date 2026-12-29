@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VacuumTapeSim VERSION 0.0.1 LANGUAGES CXX C)
+project(VacuumTapeSim VERSION 1.1.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,15 +14,11 @@ else()
     set(FORMATS VST3 Standalone)
 endif()
 
-# Locate local JUCE
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FriedTofuMultiband/JUCE")
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FriedTofuMultiband/JUCE" JUCE)
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../JUCE")
+# Locate local JUCE or FetchContent JUCE 8.0.4
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../JUCE")
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../JUCE" JUCE)
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FrankenStitch/JUCE")
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FrankenStitch/JUCE" JUCE)
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FriedTofu/JUCE")
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FriedTofu/JUCE" JUCE)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/JUCE" JUCE)
 else()
     include(FetchContent)
     FetchContent_Declare(
@@ -36,6 +32,7 @@ endif()
 
 juce_add_plugin(VacuumTapeSim
     COMPANY_NAME "Kijjaz"
+    VERSION "1.1.0"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -47,7 +44,7 @@ juce_add_plugin(VacuumTapeSim
     VST3_AUTO_MANIFEST FALSE
     FORMATS ${FORMATS}
     PRODUCT_NAME "VacuumTapeSim"
-    DESCRIPTION "Virtual Analog Tape & Vacuum Tube Simulator"
+    DESCRIPTION "Physical Jiles-Atherton Magnetic Tape & B+ Sag Tube Console"
 )
 
 target_sources(VacuumTapeSim
@@ -56,7 +53,10 @@ target_sources(VacuumTapeSim
         Source/PluginProcessor.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
+        Source/DSP/VacuumTapeParams.h
+        Source/DSP/VacuumTapePresets.h
         Source/DSP/TapeDSP.h
+        Source/UI/AnalysisPanelComponent.h
         Source/UI/CarbonGoldLookAndFeel.h
         Source/UI/CarbonGoldLookAndFeel.cpp
 )
@@ -67,7 +67,8 @@ target_include_directories(VacuumTapeSim
 )
 
 target_compile_definitions(VacuumTapeSim
-    PRIVATE
+    PUBLIC
+        _USE_MATH_DEFINES
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
@@ -82,5 +83,13 @@ target_link_libraries(VacuumTapeSim
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+# --- Automated Loudness Calibration & 96 kHz Sample-Rate Invariance Suite ---
+add_executable(calibrate_vacuum_tape_sim
+    tools/CalibrateVacuumTapeSim.cpp
+)
+target_include_directories(calibrate_vacuum_tape_sim PRIVATE Source)
+target_compile_definitions(calibrate_vacuum_tape_sim PRIVATE _USE_MATH_DEFINES)

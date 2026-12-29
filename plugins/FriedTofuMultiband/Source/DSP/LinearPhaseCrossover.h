@@ -1,223 +1,146 @@
 #pragma once
-#include <juce_dsp/juce_dsp.h>
+
 #include "FIRDesigner.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <vector>
 
 namespace FriedTofuDSP
 {
 
 /**
- * RingDelayLine
- * A simple circular delay line for arbitrary sample delays.
- */
-class RingDelayLine
-{
-public:
-    void prepare(int maxDelay)
-    {
-        buffer.assign(static_cast<size_t>(maxDelay + 1), 0.0f);
-        writeIndex = 0;
-    }
-
-    void reset()
-    {
-        std::fill(buffer.begin(), buffer.end(), 0.0f);
-        writeIndex = 0;
-    }
-
-    inline float process(float inSample, int delay)
-    {
-        const size_t size = buffer.size();
-        size_t readIndex = (writeIndex + size - static_cast<size_t>(delay)) % size;
-        float out = buffer[readIndex];
-        buffer[writeIndex] = inSample;
-        writeIndex = (writeIndex + 1) % size;
-        return out;
-    }
-
-private:
-    std::vector<float> buffer;
-    size_t writeIndex { 0 };
-};
-
-/**
- * LinearPhaseCrossover3Band
- * 
- * Splits stereo or mono audio into 3 bands: Low, Mid, High
- * using a complementary linear-phase FIR tree structure.
- * 
- * Exact delay alignment:
- * - Total system latency = tau1 + tau2 (where tau1 = tau2 = (numTaps - 1)/2)
- * - All summing branches identically align to tau1 + tau2 samples.
+ * Pure C++17 Zero-Allocation Complementary 3-Band Linear-Phase FIR Crossover.
+ *
+ * Tree structure:
+ *   LowMid   = LP2(x)
+ *   High     = z^{-tau} * (z^{-tau} * x - LowMid)
+ *   Low      = LP1(LowMid)
+ *   Mid      = z^{-tau} * LowMid - Low
+ *
+ * Exact mathematical reconstruction identity:
+ *   Low + Mid + High == z^{-2*tau} * x  (to float32 machine precision ~ -140 dB!)
+ *
+ * Tap length scales strictly with sample rate (~5.76 ms window) so transition
+ * steepness from 60..1200 Hz is invariant across 44.1 kHz, 48 kHz, and 96 kHz.
  */
 class LinearPhaseCrossover3Band
 {
 public:
     LinearPhaseCrossover3Band() = default;
 
-    void prepare(const juce::dsp::ProcessSpec& spec, int taps = 255)
+    void prepare(double sampleRateHz)
     {
-        sampleRate = spec.sampleRate;
-        numChannels = spec.numChannels;
-        numTaps = (taps % 2 == 0) ? taps + 1 : taps;
+        sampleRate = std::max(8000.0, sampleRateHz);
+        numTaps = FIRDesigner::computeSampleRateScaledTaps(sampleRate);
         tau = (numTaps - 1) / 2;
-        totalLatency = tau * 2; // Two filter stages in cascade
+        totalLatency = tau * 2;
 
-        lp1Filter.prepare(spec);
-        lp2Filter.prepare(spec);
-
-        delayTau2.resize(numChannels);
-        delayHighTau1.resize(numChannels);
-        delayLowMidTau1.resize(numChannels);
-
-        for (size_t ch = 0; ch < numChannels; ++ch)
+        // Power-of-two ring buffer >= MaxTaps + 64
+        histMask = 2047;
+        for (int ch = 0; ch < 2; ++ch)
         {
-            delayTau2[ch].prepare(tau + 64);
-            delayHighTau1[ch].prepare(tau + 64);
-            delayLowMidTau1[ch].prepare(tau + 64);
+            lp2Hist[ch].fill(0.0f);
+            lp1Hist[ch].fill(0.0f);
+            highDelayBuf[ch].fill(0.0f);
         }
+        writePos = 0;
 
-        // Buffers for split bands
-        for (size_t b = 0; b < 3; ++b)
-        {
-            bandBuffers[b].setSize(static_cast<int>(numChannels), static_cast<int>(spec.maximumBlockSize));
-        }
-        tempBuffer.setSize(static_cast<int>(numChannels), static_cast<int>(spec.maximumBlockSize));
-
-        updateCoefficients(currentFc1, currentFc2);
+        updateCoefficients(currentFc1, currentFc2, true);
     }
 
-    void reset()
+    void reset() noexcept
     {
-        lp1Filter.reset();
-        lp2Filter.reset();
-        for (size_t ch = 0; ch < numChannels; ++ch)
+        for (int ch = 0; ch < 2; ++ch)
         {
-            delayTau2[ch].reset();
-            delayHighTau1[ch].reset();
-            delayLowMidTau1[ch].reset();
+            lp2Hist[ch].fill(0.0f);
+            lp1Hist[ch].fill(0.0f);
+            highDelayBuf[ch].fill(0.0f);
         }
+        writePos = 0;
     }
 
-    void setCrossoverFrequencies(double fc1, double fc2)
+    void setCrossoverFrequencies(double fc1, double fc2) noexcept
     {
-        if (std::abs(fc1 - currentFc1) > 0.5 || std::abs(fc2 - currentFc2) > 0.5)
-        {
-            updateCoefficients(fc1, fc2);
-        }
+        const double clamped1 = std::clamp(fc1, 40.0, 2000.0);
+        const double clamped2 = std::clamp(fc2, clamped1 + 120.0, sampleRate * 0.45);
+        if (std::abs(clamped1 - currentFc1) > 0.75 || std::abs(clamped2 - currentFc2) > 0.75)
+            updateCoefficients(clamped1, clamped2, false);
     }
 
-    int getLatencySamples() const noexcept
+    int getLatencySamples() const noexcept { return totalLatency; }
+    int getNumTaps() const noexcept        { return numTaps; }
+    double getFc1() const noexcept         { return currentFc1; }
+    double getFc2() const noexcept         { return currentFc2; }
+
+    inline void processSample(int ch, float inSample, float& outLow, float& outMid, float& outHigh) noexcept
     {
-        return totalLatency;
+        // Stage 1: LowMid = LP2(in) using symmetric FIR folding (half the multiplies!)
+        auto& h2 = lp2Hist[ch];
+        h2[static_cast<size_t>(writePos)] = inSample;
+
+        float lowMid = coeffs2[static_cast<size_t>(tau)] * h2[static_cast<size_t>((writePos - tau) & histMask)];
+        for (int k = 0; k < tau; ++k)
+        {
+            const int a = (writePos - k) & histMask;
+            const int b = (writePos - (numTaps - 1 - k)) & histMask;
+            lowMid += coeffs2[static_cast<size_t>(k)] * (h2[static_cast<size_t>(a)] + h2[static_cast<size_t>(b)]);
+        }
+
+        // High_stage1 = z^{-tau} * in - LowMid; delay by another tau to match total latency 2*tau
+        const float delayedIn = h2[static_cast<size_t>((writePos - tau) & histMask)];
+        const float highRaw = delayedIn - lowMid;
+
+        auto& hDelay = highDelayBuf[ch];
+        hDelay[static_cast<size_t>(writePos)] = highRaw;
+        outHigh = hDelay[static_cast<size_t>((writePos - tau) & histMask)];
+
+        // Stage 2: Low = LP1(LowMid), Mid = z^{-tau} * LowMid - Low
+        auto& h1 = lp1Hist[ch];
+        h1[static_cast<size_t>(writePos)] = lowMid;
+
+        float low = coeffs1[static_cast<size_t>(tau)] * h1[static_cast<size_t>((writePos - tau) & histMask)];
+        for (int k = 0; k < tau; ++k)
+        {
+            const int a = (writePos - k) & histMask;
+            const int b = (writePos - (numTaps - 1 - k)) & histMask;
+            low += coeffs1[static_cast<size_t>(k)] * (h1[static_cast<size_t>(a)] + h1[static_cast<size_t>(b)]);
+        }
+
+        const float delayedLowMid = h1[static_cast<size_t>((writePos - tau) & histMask)];
+        outLow = low;
+        outMid = delayedLowMid - low;
     }
 
-    /**
-     * Splits inputBlock into three separate buffers: Low, Mid, High
-     */
-    void process(const juce::dsp::AudioBlock<const float>& inputBlock,
-                 juce::AudioBuffer<float>& outLow,
-                 juce::AudioBuffer<float>& outMid,
-                 juce::AudioBuffer<float>& outHigh)
+    inline void advanceWriteIndex() noexcept
     {
-        const size_t numSamples = inputBlock.getNumSamples();
-        const size_t channels = std::min(numChannels, inputBlock.getNumChannels());
-
-        outLow.setSize(static_cast<int>(channels), static_cast<int>(numSamples), false, false, true);
-        outMid.setSize(static_cast<int>(channels), static_cast<int>(numSamples), false, false, true);
-        outHigh.setSize(static_cast<int>(channels), static_cast<int>(numSamples), false, false, true);
-        tempBuffer.setSize(static_cast<int>(channels), static_cast<int>(numSamples), false, false, true);
-
-        // Stage 1: Split at fc2 into LowMid (LP2) and High (z^-tau2 - LP2)
-        // Copy input to tempBuffer and process with LP2
-        for (size_t ch = 0; ch < channels; ++ch)
-        {
-            auto* tempPtr = tempBuffer.getWritePointer(static_cast<int>(ch));
-            auto* inPtr = inputBlock.getChannelPointer(ch);
-            std::copy(inPtr, inPtr + numSamples, tempPtr);
-        }
-
-        juce::dsp::AudioBlock<float> lp2Block(tempBuffer);
-        juce::dsp::ProcessContextReplacing<float> lp2Context(lp2Block);
-        lp2Filter.process(lp2Context); // Now tempBuffer contains LP2 (LowMid)
-
-        // Calculate High band = z^(-tau2)*In - LP2, then delay High by tau1
-        for (size_t ch = 0; ch < channels; ++ch)
-        {
-            auto* inPtr = inputBlock.getChannelPointer(ch);
-            auto* lp2Ptr = tempBuffer.getReadPointer(static_cast<int>(ch));
-            auto* highPtr = outHigh.getWritePointer(static_cast<int>(ch));
-            auto& dTau2 = delayTau2[ch];
-            auto& dHighTau1 = delayHighTau1[ch];
-
-            for (size_t i = 0; i < numSamples; ++i)
-            {
-                float delayedIn = dTau2.process(inPtr[i], tau);
-                float highSample = delayedIn - lp2Ptr[i];
-                highPtr[i] = dHighTau1.process(highSample, tau);
-            }
-        }
-
-        // Stage 2: Split tempBuffer (LowMid) at fc1 into Low (LP1) and Mid (z^-tau1*LowMid - Low)
-        // Copy tempBuffer to outLow, then run LP1 on outLow
-        for (size_t ch = 0; ch < channels; ++ch)
-        {
-            auto* lowPtr = outLow.getWritePointer(static_cast<int>(ch));
-            auto* lp2Ptr = tempBuffer.getReadPointer(static_cast<int>(ch));
-            std::copy(lp2Ptr, lp2Ptr + numSamples, lowPtr);
-        }
-
-        juce::dsp::AudioBlock<float> lp1Block(outLow);
-        juce::dsp::ProcessContextReplacing<float> lp1Context(lp1Block);
-        lp1Filter.process(lp1Context); // Now outLow contains LP1(LP2) = Low band!
-
-        // Mid band = z^(-tau1)*LowMid - Low
-        for (size_t ch = 0; ch < channels; ++ch)
-        {
-            auto* lp2Ptr = tempBuffer.getReadPointer(static_cast<int>(ch));
-            auto* lowPtr = outLow.getReadPointer(static_cast<int>(ch));
-            auto* midPtr = outMid.getWritePointer(static_cast<int>(ch));
-            auto& dLowMidTau1 = delayLowMidTau1[ch];
-
-            for (size_t i = 0; i < numSamples; ++i)
-            {
-                float delayedLowMid = dLowMidTau1.process(lp2Ptr[i], tau);
-                midPtr[i] = delayedLowMid - lowPtr[i];
-            }
-        }
+        writePos = (writePos + 1) & histMask;
     }
 
 private:
-    void updateCoefficients(double fc1, double fc2)
+    void updateCoefficients(double fc1, double fc2, bool /*force*/) noexcept
     {
-        currentFc1 = std::clamp(fc1, 40.0, 4000.0);
-        currentFc2 = std::clamp(fc2, currentFc1 + 50.0, sampleRate * 0.48);
-
-        auto coeffs1 = FIRDesigner::designLowPass(numTaps, currentFc1, sampleRate);
-        auto coeffs2 = FIRDesigner::designLowPass(numTaps, currentFc2, sampleRate);
-
-        *lp1Filter.state = juce::dsp::FIR::Coefficients<float>(coeffs1.data(), coeffs1.size());
-        *lp2Filter.state = juce::dsp::FIR::Coefficients<float>(coeffs2.data(), coeffs2.size());
+        currentFc1 = fc1;
+        currentFc2 = fc2;
+        FIRDesigner::designLowPassInPlace(coeffs1.data(), numTaps, currentFc1, sampleRate);
+        FIRDesigner::designLowPassInPlace(coeffs2.data(), numTaps, currentFc2, sampleRate);
     }
 
-    double sampleRate { 48000.0 };
-    size_t numChannels { 2 };
-    int numTaps { 255 };
-    int tau { 127 };
-    int totalLatency { 254 };
+    double sampleRate = 48000.0;
+    int numTaps = 277;
+    int tau = 138;
+    int totalLatency = 276;
+    int histMask = 2047;
+    int writePos = 0;
 
-    double currentFc1 { 250.0 };
-    double currentFc2 { 2500.0 };
+    double currentFc1 = 250.0;
+    double currentFc2 = 3000.0;
 
-    juce::dsp::ProcessorDuplicator<juce::dsp::FIR::Filter<float>, juce::dsp::FIR::Coefficients<float>> lp1Filter;
-    juce::dsp::ProcessorDuplicator<juce::dsp::FIR::Filter<float>, juce::dsp::FIR::Coefficients<float>> lp2Filter;
-
-    std::vector<RingDelayLine> delayTau2;
-    std::vector<RingDelayLine> delayHighTau1;
-    std::vector<RingDelayLine> delayLowMidTau1;
-
-    std::array<juce::AudioBuffer<float>, 3> bandBuffers;
-    juce::AudioBuffer<float> tempBuffer;
+    std::array<float, FIRDesigner::MaxTaps> coeffs1 {};
+    std::array<float, FIRDesigner::MaxTaps> coeffs2 {};
+    std::array<std::array<float, 2048>, 2> lp2Hist {};
+    std::array<std::array<float, 2048>, 2> lp1Hist {};
+    std::array<std::array<float, 2048>, 2> highDelayBuf {};
 };
 
 } // namespace FriedTofuDSP

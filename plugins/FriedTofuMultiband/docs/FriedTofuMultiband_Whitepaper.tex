@@ -1,0 +1,116 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,mathtools}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+
+\definecolor{tofuGold}{RGB}{201, 121, 61}
+\definecolor{tofuGreen}{RGB}{59, 158, 108}
+\definecolor{charcoal}{RGB}{27, 34, 36}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=charcoal,
+    citecolor=tofuGold,
+    urlcolor=tofuGreen,
+    pdftitle={Fried Tofu Multiband v1.1.0: SR-Scaled Linear-Phase 3-Band Reactive WDF Whitepaper},
+    pdfauthor={Kijjaz Audio Systems}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textbf{Fried Tofu Multiband (\texttt{v1.1.0})} --- Linear-Phase 3-Band Reactive WDF Whitepaper}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\title{
+    \vspace{-0.8cm}
+    \textbf{\LARGE Fried Tofu Multiband (\texttt{v1.1.0}): Sample-Rate-Invariant Linear-Phase 3-Band Reactive WDF Diode Clipper}\\[0.45em]
+    \large Zero-Allocation Complementary FIR Tree, Per-Band Integer-PDC Oversampling,\\
+    Mid--Side Stereo Width Shaping, and Unity-Trim Calibration
+}
+\author{
+    \textbf{Kijjaz Audio Systems}\\
+    \small Technical Reference Manual \& Mathematical Whitepaper (\texttt{v1.1.0})
+}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This technical whitepaper describes the DSP architecture and verification of \textbf{Fried Tofu Multiband} (\texttt{v1.1.0}), combining a zero-allocation, sample-rate-invariant complementary linear-phase FIR 3-band crossover tree with per-band oversampled reactive Wave Digital Filter (WDF) diode clippers ($R_s + C_j + C_p$) and per-band Mid--Side stereo width control ($0$--$200\%$). By scaling the odd Type-I Blackman--Harris FIR tap count proportionally to $f_s$ ($255$ taps at $44.1\text{ kHz}$, $277$ at $48\text{ kHz}$, $553$ at $96\text{ kHz}$), transition steepness from $60$--$1200\text{ Hz}$ stays locked across sample rates while maintaining a \textbf{$-150.51\text{ dB}$} float32 complementary reconstruction null residual. All 16 factory presets rest strictly at \texttt{0.00 dB} master trim.
+\end{abstract}
+
+\tableofcontents
+\vspace{0.7em}\hrule\vspace{1.0em}
+
+\section{Sample-Rate-Invariant Complementary Linear-Phase FIR Tree}
+A legacy fixed $255$-tap FIR filter narrows its temporal aperture from $5.78\text{ ms}$ at $44.1\text{ kHz}$ to $2.66\text{ ms}$ at $96\text{ kHz}$, halving crossover slope selectivity on low-frequency splits. \textbf{Fried Tofu Multiband} (\texttt{v1.1.0}) locks the physical aperture to $\approx 5.76\text{ ms}$ across every sample rate up to $192\text{ kHz}$ (using stack/member scratch arrays up to $N_{\max} = 1151$ taps for zero real-time heap allocation):
+\begin{equation}
+N(f_s) = 2 \cdot \mathrm{round}\!\left(127 \cdot \frac{f_s}{44100}\right) + 1, \qquad \tau = \frac{N(f_s) - 1}{2}.
+\end{equation}
+Each low-pass kernel is windowed by the 4-term Blackman--Harris taper ($a_0 = 0.35875$, $a_1 = 0.48829$, $a_2 = 0.14128$, $a_3 = 0.01168$) and normalized to exact DC unity ($\sum h[n] = 1.0$). Symmetry is exploited via folded convolution $h[k](x[n-k] + x[n-(N-1-k)])$, halving per-sample multiply count.
+
+Using two cascaded stages at cutoffs $f_{c,1}$ (Low--Mid) and $f_{c,2}$ (Mid--High), the three complementary bands satisfy:
+\begin{align}
+y_{\mathrm{LM}}(z) &= H_2(z)\,x(z), &
+y_H(z) &= z^{-\tau}\bigl(z^{-\tau}\,x(z) - y_{\mathrm{LM}}(z)\bigr), \\
+y_L(z) &= H_1(z)\,y_{\mathrm{LM}}(z), &
+y_M(z) &= z^{-\tau}\,y_{\mathrm{LM}}(z) - y_L(z).
+\end{align}
+Summing algebraically cancels all filter transfer terms identically:
+\begin{equation}
+y_L(z) + y_M(z) + y_H(z) = z^{-\tau} y_{\mathrm{LM}}(z) + z^{-2\tau} x(z) - z^{-\tau} y_{\mathrm{LM}}(z) \equiv z^{-2\tau} x(z).
+\end{equation}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig1_crossover_sr_invariance.pdf}
+    \caption{Exact complementary 3-band magnitude responses at $48\text{ kHz}$ summing flat to $0.000\text{ dB}$ (left), and proof of low-band transition-slope invariance comparing scaled $96\text{ kHz}$ ($553$ taps) against $44.1\text{ kHz}$ ($255$ taps) vs.\ legacy unscaled $255$ taps (right).}
+\end{figure}
+
+\section{Per-Band Oversampled Reactive WDF \& Stereo Width}
+Each band hosts an independent pair of reactive WDF diode clippers ($R_s + C_j + C_p$, matching \textbf{Fried Tofu v1.1.0}) wrapped in an integer-PDC Kaiser-windowed half-band oversampler ($1\times/2\times/4\times/8\times$ plus automatic \texttt{HQ 8x} offline bounce). Critically:
+\begin{itemize}
+    \item \textbf{Total System PDC}: $D_{\mathrm{tot}} = 2\tau + D_{\mathrm{os}}$, reported live via \texttt{setLatencySamples}.
+    \item \textbf{Bypassed Band Phase Lock}: Bypassed bands still traverse the identical oversampler delay path, preventing inter-band comb filtering.
+    \item \textbf{Always-Ticking Dry Delay Buffer}: The parallel dry reference ring buffer records continuously even when \texttt{Master Mix} is at $100\%$, eliminating stale-buffer bursts when automating Mix downward.
+    \item \textbf{Per-Band M/S Width ($0$--$200\%$)}: Mid/Side scaling post-saturation lets users lock sub-bass strictly mono ($0\%$) while spreading upper harmonic sheen wide ($145\%$).
+    \item \textbf{Sub-Band Energy Calibration}: Auto-makeup evaluates the 16-point quadrature RMS curve at the nominal sub-band scale factor ($0.62 \cdot G_{\mathrm{drive}}$) so heavily driven bands remain balanced at \texttt{0.00 dB} master trim.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig2_kernel_and_calibration.pdf}
+    \caption{Symmetric Type-I Blackman--Harris FIR low-pass kernel at $48\text{ kHz}$ ($N=277$, left) and measured output RMS delta across all 16 factory presets at \texttt{0.00 dB} master trim (right).}
+\end{figure}
+
+\section{Interactive Crossover UI \& Automated Verification}
+The resizable $80$--$140\%$ UI implements the interactive \texttt{MultibandCrossoverView} with draggable \texttt{XOVER LOW} / \texttt{XOVER HIGH} split handles, live per-band level/clip-GR bars, simultaneous \texttt{[M]/[S]/[BYP]} badges across all three bands, \texttt{A/B} state comparison, soft bypass, and a peak-hold meter bridge with click-to-reset clip indicator. All code literals pass pure 7-bit ASCII scanning ($0$ non-ASCII issues).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lccl@{}}
+\toprule
+\textbf{Verification Gate} & \textbf{Measured Result} & \textbf{Threshold} & \textbf{Status} \\ \midrule
+Complementary Null ($44.1 / 48 / 96\text{ kHz}$) & $-150.51\text{ dB}$ (all 3 rates) & $\le -120\text{ dB}$ & \textbf{PASS} \\
+16 Unity-Trim Presets (\texttt{0.00 dB} master trim) & $[-0.99,\,+0.35]\,\text{dB}$ & $\pm 1.25\,\text{dB}$ & \textbf{PASS} \\
+44.1 vs. 96.0 kHz Program RMS Delta & $0.0000$--$0.0002\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
+44.1 vs. 96.0 kHz Log Sine Sweep Delta & $0.0060$--$0.0211\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
+JUCE 7-Bit ASCII Literal Scan & $0$ issues & $0$ issues & \textbf{PASS} \\
+Apple AU Validation (\texttt{aufx FtMB Kijj}) & \texttt{AU VALIDATION SUCCEEDED} & Pass & \textbf{PASS} \\ \bottomrule
+\end{tabular}
+\caption{Complete \texttt{v1.1.0} verification gate summary executed via \texttt{calibrate\_fried\_tofu\_multiband}.}
+\end{table}
+
+\end{document}

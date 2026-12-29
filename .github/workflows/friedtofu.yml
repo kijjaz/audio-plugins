@@ -15,21 +15,21 @@ on:
   workflow_dispatch:
 
 jobs:
-  # ==========================================
-  # 1. macOS (Universal arm64 + x86_64)
-  # ==========================================
   build-macos:
-    name: Build macOS VST3/AU
+    name: Build macOS VST3/AU/Standalone & Verify
     runs-on: macos-14
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Configure CMake
       run: cmake -S plugins/FriedTofu -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-      
+
     - name: Build
       run: cmake --build build --config Release --parallel 4
+
+    - name: Run Calibration & 96 kHz Verification Suite
+      run: ./build/calibrate_fried_tofu
 
     - name: Strip Detritus & Ad-Hoc Sign
       run: |
@@ -37,7 +37,9 @@ jobs:
         codesign --force --deep -s - "build/FriedTofu_artefacts/Release/VST3/Fried Tofu.vst3" || true
         xattr -cr "build/FriedTofu_artefacts/Release/AU/Fried Tofu.component" || true
         codesign --force --deep -s - "build/FriedTofu_artefacts/Release/AU/Fried Tofu.component" || true
-      
+        xattr -cr "build/FriedTofu_artefacts/Release/Standalone/Fried Tofu.app" || true
+        codesign --force --deep -s - "build/FriedTofu_artefacts/Release/Standalone/Fried Tofu.app" || true
+
     - name: Upload macOS VST3 Artifact
       uses: actions/upload-artifact@v4
       with:
@@ -52,22 +54,29 @@ jobs:
         path: build/FriedTofu_artefacts/Release/AU/Fried Tofu.component
         if-no-files-found: error
 
-  # ==========================================
-  # 2. Windows (x64)
-  # ==========================================
+    - name: Upload macOS Standalone Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: FriedTofu-macOS-Standalone
+        path: build/FriedTofu_artefacts/Release/Standalone/Fried Tofu.app
+        if-no-files-found: error
+
   build-windows:
-    name: Build Windows VST3
+    name: Build Windows VST3 & Verify
     runs-on: windows-latest
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Configure CMake
       run: cmake -S plugins/FriedTofu -B build -DCMAKE_BUILD_TYPE=Release
-      
+
     - name: Build
       run: cmake --build build --config Release --parallel 4
-      
+
+    - name: Run Calibration & 96 kHz Verification Suite
+      run: ./build/Release/calibrate_fried_tofu.exe
+
     - name: Upload Windows VST3 Artifact
       uses: actions/upload-artifact@v4
       with:
@@ -75,13 +84,10 @@ jobs:
         path: build/FriedTofu_artefacts/Release/VST3/Fried Tofu.vst3
         if-no-files-found: error
 
-  # ==========================================
-  # 3. Linux (x86_64)
-  # ==========================================
   build-linux:
-    name: Build Linux VST3
+    name: Build Linux VST3 & Verify
     runs-on: ubuntu-22.04
-    
+
     steps:
     - uses: actions/checkout@v4
 
@@ -107,10 +113,13 @@ jobs:
 
     - name: Configure CMake
       run: cmake -S plugins/FriedTofu -B build -DCMAKE_BUILD_TYPE=Release
-      
+
     - name: Build
       run: cmake --build build --config Release --parallel 4
-      
+
+    - name: Run Calibration & 96 kHz Verification Suite
+      run: ./build/calibrate_fried_tofu
+
     - name: Upload Linux VST3 Artifact
       uses: actions/upload-artifact@v4
       with:
@@ -144,6 +153,12 @@ jobs:
           name: FriedTofu-macOS-AU
           path: macos_bundle/Fried Tofu.component
 
+      - name: Download macOS Standalone
+        uses: actions/download-artifact@v4
+        with:
+          name: FriedTofu-macOS-Standalone
+          path: macos_bundle/Fried Tofu.app
+
       - name: Download Linux VST3
         uses: actions/download-artifact@v4
         with:
@@ -153,15 +168,12 @@ jobs:
       - name: Package Zip Bundles
         run: |
           mkdir -p release_pkgs
-          # Zip macOS Universal Bundle
           cd macos_bundle
-          zip -r ../release_pkgs/FriedTofu-macOS-Universal.zip "Fried Tofu.vst3" "Fried Tofu.component"
+          zip -r ../release_pkgs/FriedTofu-macOS-Universal.zip "Fried Tofu.vst3" "Fried Tofu.component" "Fried Tofu.app"
           cd ..
-          # Zip Windows VST3 Bundle
           cd windows_vst3
           zip -r ../release_pkgs/FriedTofu-Windows-x64.zip "Fried Tofu.vst3"
           cd ..
-          # Zip Linux VST3 Bundle
           cd linux_vst3
           zip -r ../release_pkgs/FriedTofu-Linux-x64.zip "Fried Tofu.vst3"
           cd ..
@@ -169,23 +181,22 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: friedtofu-v1.0.0
-          name: "Fried Tofu v1.0.0 — Wave Digital Filter Diode Clipper"
+          tag_name: friedtofu-v1.1.0
+          name: "Fried Tofu v1.1.0 — Reactive WDF Diode Clipper (Rs + Cp)"
           body: |
-            ### Fried Tofu v1.0.0 — Wave Digital Filter Diode Clipper & Analog Saturation
-            
-            #### 📦 Direct Downloads:
-            - **[FriedTofu-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.0.0/FriedTofu-macOS-Universal.zip)** — VST3 and AU (Component) for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[FriedTofu-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.0.0/FriedTofu-Windows-x64.zip)** — VST3 64-bit for Windows.
-            - **[FriedTofu-Linux-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.0.0/FriedTofu-Linux-x64.zip)** — VST3 64-bit for Linux.
-            
-            #### 🌟 Highlights:
-            - True one-port WDF non-linear solver with damped Newton-Raphson iteration.
-            - 4 Shockley diode models: Si 1N4148, Ge 1N34A, Schottky BAT41, and Red LED.
-            - Asymmetric odd/even harmonic blending and 4x polyphase oversampling.
-            - Real-time oscilloscope and dynamic transfer curve visualizer.
+            ### Fried Tofu v1.1.0 — Reactive One-Port WDF Diode Clipper & Analog Saturation
+
+            #### 📦 Direct 1-Click Downloads:
+            - **[FriedTofu-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.1.0/FriedTofu-macOS-Universal.zip)** — VST3, AU (Component), and Standalone App for macOS (Universal arm64 & x86_64).
+            - **[FriedTofu-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.1.0/FriedTofu-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FriedTofu-Linux-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.1.0/FriedTofu-Linux-x64.zip)** — VST3 64-bit for Linux.
+
+            #### 🌟 Highlights in v1.1.0:
+            - Full SPICE ohmic series resistance ($R_s$) & reactive junction/snubber capacitance ($C_j + C_p$) WDF parallel adaptor with damped Newton-Raphson solver.
+            - Integer-PDC linear-phase oversampling (`1x/2x/4x/8x` + `HQ 8x` auto offline bounce), `0.0002 dB` 10 kHz `50%` parallel mix phase coherence, `Pre-Tight HP`, and `Stereo / Mid Only / Side Only` routing.
+            - Zero-mojibake pure ASCII resizable `80%–140%` Copper-Carbon UI with dual-trace scope, live reactive WDF loop trajectory, `A/B` compare, soft bypass, and peak-hold meter bridge.
+            - **16 DAW-exposed factory presets calibrated at `0.0 dB` unity trim** (`<= 0.0015 dB` 44.1/96 kHz invariance).
           files: |
             release_pkgs/FriedTofu-macOS-Universal.zip
             release_pkgs/FriedTofu-Windows-x64.zip
             release_pkgs/FriedTofu-Linux-x64.zip
-

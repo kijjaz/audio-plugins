@@ -8,71 +8,64 @@ namespace FriedTofuUI
 ScopeComponent::ScopeComponent(FriedTofuAudioProcessor& processor)
     : audioProcessor(processor)
 {
-    displayBuffer.fill(0.0f);
-    startTimerHz(30); // 30 FPS oscilloscope refresh
+    wetBuffer.fill(0.0f);
+    dryBuffer.fill(0.0f);
+    startTimerHz(30);
 }
 
-ScopeComponent::~ScopeComponent()
-{
-    stopTimer();
-}
+ScopeComponent::~ScopeComponent() { stopTimer(); }
 
 void ScopeComponent::timerCallback()
 {
-    audioProcessor.getScopeSamples(displayBuffer.data(), ScopePoints);
+    audioProcessor.getScopeSamples(wetBuffer.data(), dryBuffer.data(), ScopePoints);
     repaint();
 }
 
 void ScopeComponent::paint(juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat();
-
-    // Dark screen background
-    g.setColour(juce::Colour::fromRGB(0x0e, 0x12, 0x13));
-    g.fillRoundedRectangle(bounds, 2.0f);
-
-    // Border
+    g.setColour(juce::Colour::fromRGB(0x0c, 0x10, 0x12));
+    g.fillRoundedRectangle(bounds, 4.0f);
     g.setColour(FriedTofuLookAndFeel::lineBorder);
-    g.drawRoundedRectangle(bounds, 2.0f, 1.0f);
+    g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
 
-    // Horizontal grid lines
-    const float h = bounds.getHeight();
     const float w = bounds.getWidth();
-    g.setColour(FriedTofuLookAndFeel::phosphorGreen.withAlpha(0.08f));
+    const float h = bounds.getHeight();
+    g.setColour(FriedTofuLookAndFeel::phosphorGreen.withAlpha(0.07f));
     for (int i = 1; i < 4; ++i)
-    {
-        float y = h * static_cast<float>(i) / 4.0f;
-        g.drawHorizontalLine(static_cast<int>(y), 0.0f, w);
-    }
+        g.drawHorizontalLine(static_cast<int>(h * static_cast<float>(i) / 4.0f), 0.0f, w);
+    for (int i = 1; i < 8; ++i)
+        g.drawVerticalLine(static_cast<int>(w * static_cast<float>(i) / 8.0f), 0.0f, h);
 
-    // Oscilloscope waveform trace
-    juce::Path p;
-    const float centerY = h * 0.5f;
-    const float scaleY  = h * 0.42f;
+    const float cy = h * 0.5f;
+    const float sy = h * 0.42f;
 
+    // Dry reference trace (dim copper)
+    juce::Path dryPath, wetPath;
     for (int i = 0; i < ScopePoints; ++i)
     {
-        float x = w * static_cast<float>(i) / static_cast<float>(ScopePoints - 1);
-        float sampleVal = std::clamp(displayBuffer[static_cast<size_t>(i)], -1.5f, 1.5f);
-        float y = centerY - sampleVal * scaleY;
-
-        if (i == 0)
-            p.startNewSubPath(x, y);
-        else
-            p.lineTo(x, y);
+        const float x = w * static_cast<float>(i) / static_cast<float>(ScopePoints - 1);
+        const float yD = cy - std::clamp(dryBuffer[static_cast<size_t>(i)], -1.4f, 1.4f) * sy;
+        const float yW = cy - std::clamp(wetBuffer[static_cast<size_t>(i)], -1.4f, 1.4f) * sy;
+        if (i == 0) { dryPath.startNewSubPath(x, yD); wetPath.startNewSubPath(x, yW); }
+        else        { dryPath.lineTo(x, yD);          wetPath.lineTo(x, yW); }
     }
 
-    // Phosphor glow
-    g.setColour(FriedTofuLookAndFeel::phosphorGreen.withAlpha(0.2f));
-    g.strokePath(p, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    // Core sharp trace
+    g.setColour(FriedTofuLookAndFeel::copperGold.withAlpha(0.32f));
+    g.strokePath(dryPath, juce::PathStrokeType(1.1f));
+    g.setColour(FriedTofuLookAndFeel::phosphorGreen.withAlpha(0.22f));
+    g.strokePath(wetPath, juce::PathStrokeType(3.2f));
     g.setColour(FriedTofuLookAndFeel::phosphorGreen);
-    g.strokePath(p, juce::PathStrokeType(1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-}
+    g.strokePath(wetPath, juce::PathStrokeType(1.5f));
 
-void ScopeComponent::resized()
-{
+    // Vector badge legends (zero UTF-8 font glyph reliance)
+    g.setFont(juce::Font(9.0f, juce::Font::bold));
+    g.setColour(FriedTofuLookAndFeel::phosphorGreen);
+    g.fillEllipse(8.0f, 8.0f, 6.0f, 6.0f);
+    g.drawText("WET", 17, 5, 36, 12, juce::Justification::left);
+    g.setColour(FriedTofuLookAndFeel::copperGold.withAlpha(0.8f));
+    g.fillEllipse(52.0f, 8.0f, 6.0f, 6.0f);
+    g.drawText("DRY", 61, 5, 36, 12, juce::Justification::left);
 }
 
 } // namespace FriedTofuUI

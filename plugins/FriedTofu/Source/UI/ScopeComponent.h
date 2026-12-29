@@ -14,14 +14,14 @@ public:
     ~ScopeComponent() override;
 
     void paint(juce::Graphics& g) override;
-    void resized() override;
 
 private:
     void timerCallback() override;
 
     FriedTofuAudioProcessor& audioProcessor;
     static constexpr int ScopePoints = 512;
-    std::array<float, ScopePoints> displayBuffer {};
+    std::array<float, ScopePoints> wetBuffer {};
+    std::array<float, ScopePoints> dryBuffer {};
 };
 
 } // namespace FriedTofuUI

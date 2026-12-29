@@ -1,0 +1,159 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,mathtools}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+
+\definecolor{vtgold}{RGB}{180, 134, 28}
+\definecolor{vtslate}{RGB}{34, 38, 43}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=vtslate,
+    citecolor=vtgold,
+    urlcolor=vtgold,
+    pdftitle={VacuumTapeSim v1.1.0: Stateful RK4 Jiles-Atherton Magnetic Tape and B+ Sag Tube Console},
+    pdfauthor={Kijjaz Audio Systems}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textbf{VacuumTapeSim (\texttt{v1.1.0})} --- Jiles--Atherton Tape \& B+ Sag Tube Console Whitepaper}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\title{
+    \vspace{-0.8cm}
+    \textbf{\LARGE VacuumTapeSim (\texttt{v1.1.0}): Stateful RK4 Jiles--Atherton Magnetic Tape \& B+ Rail Sag Tube Console}\\[0.45em]
+    \large Path-Independent Ferromagnetic Hysteresis, Zero-Allocation Zavalishin TPT Filtering,\\
+    Integer-PDC Linear-Phase Oversampling, and Sample-Rate-Invariant Transport Modeling
+}
+\author{
+    \textbf{Kijjaz Audio Systems}\\
+    \small Technical Reference Manual \& Mathematical Whitepaper (\texttt{v1.1.0})
+}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This whitepaper documents the physical-modeling equations, real-time digital signal processing (DSP) architecture, and automated verification results for \textbf{VacuumTapeSim} (\texttt{v1.1.0}). Replacing legacy memoryless derivative-subtracted waveshaping and per-block heap-allocated biquad filters, \texttt{v1.1.0} introduces: (1) a path-independent 4th-order Runge--Kutta (RK4) \textbf{Jiles--Atherton ferromagnetic hysteresis} ODE solver modeling four classic magnetic oxide formulations (\texttt{456 Grand}, \texttt{GP9 Modern}, \texttt{250 Vintage}, and \texttt{Fe$_2$O$_3$ Cassette}); (2) a stereo-linked dual-capacitor vacuum-tube \textbf{B+ rail sag} stage with cathode warmth; (3) zero-allocation \textbf{Zavalishin TPT/SVF} filters for Faraday roll-off, speed-dependent wood head bump, Wallace gap loss, and \texttt{NAB}/\texttt{CCIR}/\texttt{FLAT} emphasis curves; (4) \textbf{integer-PDC linear-phase half-band oversampling} ($1\times/2\times/4\times/8\times$ plus automatic \texttt{HQ 8x} offline bounce); and (5) sample-rate-invariant Ornstein--Uhlenbeck capstan drift, twin-idler flutter, $3.12\text{ kHz}$ scrape flutter, Barkhausen modulation noise, and transformer crosstalk. All 16 factory presets rest strictly at \texttt{0.00 dB} output trim and achieve $\le 0.027\text{ dB}$ parity between $44.1\text{ kHz}$ and $96.0\text{ kHz}$.
+\end{abstract}
+
+\tableofcontents
+\vspace{0.7em}\hrule\vspace{1.0em}
+
+\section{Signal Flow Architecture}
+Let $f_s$ be the host sample rate ($44.1$--$192\text{ kHz}$). Each stereo sample pair $(x_L[n], x_R[n])$ passes through strictly zero-allocation per-sample processing with $15\text{ ms}$ first-order parameter smoothing:
+\begin{enumerate}
+    \item \textbf{Stereo-Linked Tube B+ Rail Sag}: Dual-stage RMS envelope tracking modulates rail voltage $V_{\text{rail}}[n] \in [0.28, 1.0]$ and subtle triode second-harmonic asymmetry.
+    \item \textbf{Record Pre-Emphasis}: Exact Zavalishin TPT high-shelf (\texttt{NAB} $+6.5\text{ dB}$ @ $3.183\text{ kHz}$, \texttt{CCIR} $+5.5\text{ dB}$ @ $4.547\text{ kHz}$, or \texttt{FLAT}).
+    \item \textbf{Oversampled RK4 Jiles--Atherton Core}: Linear-phase Kaiser-windowed half-band oversampling ($1\times, 2\times, 4\times, 8\times$) wraps the magnetic ODE solver, followed by an $18\text{ Hz}$ TPT DC blocker.
+    \item \textbf{Barkhausen Noise \& De-Emphasis}: Signal-modulated pink oxide hiss ($3\text{ dB/oct}$ TPT filter bank) is injected into magnetic flux prior to complementary de-emphasis.
+    \item \textbf{Playback Head Losses}: Cascaded TPT filters for Wallace gap loss LPF, speed-scaled contour head-bump bell, and $23\text{ Hz}$ Faraday HPF.
+    \item \textbf{Auto-Makeup, Crosstalk \& Transport}: Analytical Jiles--Atherton probe makeup, frequency-shaped L/R crosstalk, Hermite 4-point fractional-delay wow/flutter/scrape/azimuth, and PDC-aligned dry/wet equal-power mix with soft bypass.
+\end{enumerate}
+
+\section{Stateful RK4 Jiles--Atherton Ferromagnetic Hysteresis}
+For applied field $H(t) = G_{\text{drive}}\,(x(t) + x_{\text{asym}})$ and Weiss mean-field coupling $H_e = H + \alpha M$, the anhysteretic magnetization follows the Langevin function:
+\begin{equation}
+\mathcal{L}(u) = \coth(u) - \frac{1}{u}, \qquad M_{\mathrm{an}}(H_e) = M_s\,\mathcal{L}\!\left(\frac{H_e}{a}\right).
+\end{equation}
+Near the origin ($|u| < 10^{-2}$), $\mathcal{L}(u)$ and $\mathcal{L}'(u)$ use 3rd-order Taylor guards to eliminate catastrophic cancellation:
+\begin{equation}
+\mathcal{L}(u) \approx \frac{u}{3} - \frac{u^3}{45}, \qquad \mathcal{L}'(u) \approx \frac{1}{3} - \frac{u^2}{15}.
+\end{equation}
+Ultrasonic AC bias $b \in [-1, 1]$ lowers domain-wall pinning coercivity $k$ and raises reversible rotation ratio $c$:
+\begin{equation}
+k(b) = k_0 \cdot 2^{-0.55\,b}, \qquad c(b) = \mathrm{clamp}\!\left(c_0 + 0.16\,b,\;0.08,\;0.82\right).
+\end{equation}
+Using switching direction $\delta = \mathrm{sgn}(dH)$ and physical monotonicity guard $\delta_M = \mathbf{1}[\delta(M_{\mathrm{an}} - M) > 0]$, the differential susceptibility is:
+\begin{equation}
+\frac{dM}{dH} = \frac{\chi_{\mathrm{irr}} + \chi_{\mathrm{rev}}}{1 - \alpha(\chi_{\mathrm{irr}} + \chi_{\mathrm{rev}})}, \qquad
+\chi_{\mathrm{irr}} = \frac{(1 - c)\,\delta_M\,(M_{\mathrm{an}} - M)}{k\,\delta}, \qquad
+\chi_{\mathrm{rev}} = c\,\frac{dM_{\mathrm{an}}}{dH}.
+\end{equation}
+Because the ODE is integrated with respect to field increment $\Delta H = H[n] - H[n-1]$ (rather than sample period $\Delta t$) via classical 4th-order Runge--Kutta, the magnetic B--H hysteresis loop is \textbf{inherently rate-independent and sample-rate invariant}.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Oxide Formula} & $M_s$ & $a$ & $k_0$ & $c_0$ & $\alpha$ & \textbf{Bump (dB)} & \textbf{Gap Scale} \\ \midrule
+456 Grand (\texttt{Ampex})         & 1.05 & 0.40 & 0.36 & 0.34 & 0.016 & 2.5 & 1.00 \\
+GP9 Modern (\texttt{Quantegy})     & 1.32 & 0.44 & 0.30 & 0.42 & 0.012 & 1.8 & 1.18 \\
+250 Vintage (\texttt{Scotch 3M})   & 0.94 & 0.38 & 0.44 & 0.28 & 0.022 & 3.1 & 0.86 \\
+Fe$_2$O$_3$ Cassette (\texttt{I})  & 0.82 & 0.34 & 0.56 & 0.22 & 0.026 & 2.2 & 0.62 \\ \bottomrule
+\end{tabular}
+\caption{Physical oxide parameters implemented in \texttt{TapeDSP.h}.}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig1_ja_hysteresis.pdf}
+    \caption{Exact steady-state RK4 Jiles--Atherton B--H loops across all four oxide formulations (left) and ultrasonic AC bias coercivity modulation on \texttt{456 Grand} (right).}
+\end{figure}
+
+\section{Playback Head Acoustics, Emphasis \& Zavalishin TPT Filters}
+To guarantee zero real-time heap allocation and rock-solid frequency invariance across sample rates, every filter is implemented as a bilinear Zavalishin Trapezoidal Integrator State-Variable Filter (TPT/SVF) with pre-warped cutoff $g = \tan(\pi f_c / f_s)$:
+\begin{itemize}
+    \item \textbf{Wallace Spacing \& Gap Loss LPF}: $f_{\mathrm{gap}} = \mathrm{clamp}\!\left(980 \cdot \mathrm{IPS} \cdot s_{\mathrm{gap}} \cdot 2^{-0.45 b},\;2800,\;19500\right)\,\text{Hz}$, $Q = 0.72$.
+    \item \textbf{Contour Wood Head Bump}: Bell resonator at $f_{\mathrm{bump}} = \mathrm{clamp}(3.4 \cdot \mathrm{IPS},\;24,\;115)\,\text{Hz}$, $Q = 1.45$, scaled down smoothly by $25\%$ from $7.5$ to $30\text{ IPS}$.
+    \item \textbf{Faraday Playback Roll-off}: 2nd-order Butterworth HPF at $23\text{ Hz}$.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig2_head_bump_wallace.pdf}
+    \caption{Exact analytical TPT magnitude responses for head-bump/Wallace gap loss across $7.5$--$30\text{ IPS}$ (left) and record pre-emphasis curves (right).}
+\end{figure}
+
+\section{Tube B+ Rail Sag, Transport \& Integer-PDC Oversampling}
+\subsection{Dual-Capacitor B+ Supply Sag}
+Channel RMS energies $e_{\mathrm{rms},ch}$ ($\tau = 6\text{ ms}$) and slow memory $e_{\mathrm{slow},ch}$ ($\tau = 180\text{ ms}$) are blended by the \texttt{Stereo Link} parameter $\ell \in [0,1]$. When linked RMS exceeds threshold $T = 0.92(1 - 0.82\,\text{sag})$, quadratic reservoir drain occurs against a dynamic recovery rate $\beta_{\mathrm{dyn}}$ smoothly interpolating between fast ($\tau = 55\text{ ms}$) and slow ($\tau = 480\text{ ms}$) filter capacitors.
+
+\subsection{Ornstein--Uhlenbeck Capstan Drift \& Scrape Flutter}
+With $\Delta t = 44100/f_s$, stochastic tape speed wander obeys the exact discrete-time Euler--Maruyama scaling so variance remains identical across $44.1$, $48$, and $96\text{ kHz}$:
+\begin{equation}
+d_n = d_{n-1} - 0.0022\,\Delta t\,d_{n-1} + 0.00055\,\sqrt{\Delta t}\,w_n, \qquad w_n \in [-1,1].
+\end{equation}
+Twin-idler flutter ($17.6\text{ Hz}$ and $31.3\text{ Hz}$) and high-frequency scrape modulation ($3.12\text{ kHz}$, up to $14\,\mu\text{s}$ peak excursion) read from a 4-point Hermite cubic fractional delay buffer.
+
+\subsection{Integer-PDC Linear-Phase Half-Band Oversampling}
+Three cascaded symmetric Kaiser-windowed ($\beta = 8.6$) half-band FIR stages provide exact integer base-rate latencies with $1.00000$ DC unity gain: $0$ ($1\times$), $15$ ($2\times$), $19$ ($4\times$), and $21$ samples ($8\times$).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig3_bplus_sag_calibration.pdf}
+    \caption{Dual-stage B+ rail sag step response to a $-2.9\text{ dBFS}$ burst (left) and measured loudness delta across all 16 factory presets at \texttt{0.00 dB} output trim (right).}
+\end{figure}
+
+\section{Automated Verification Results (ASan + UBSan)}
+Executed via \texttt{calibrate\_vacuum\_tape\_sim} (integrated in GitHub Actions CI for macOS and Windows) alongside Apple \texttt{auval -v aufx Vtap Agty}:
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lccl@{}}
+\toprule
+\textbf{Verification Gate} & \textbf{Measured Result} & \textbf{Threshold} & \textbf{Status} \\ \midrule
+16 Unity-Trim Presets (\texttt{0.00 dB} trim) & $[-0.59,\,+0.54]\,\text{dB}$ & $\pm 0.95\,\text{dB}$ & \textbf{PASS} \\
+44.1 vs. 96.0 kHz Program RMS Delta & $0.0016$--$0.0033\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
+44.1 vs. 96.0 kHz Log Sine Sweep Delta & $0.0037$--$0.0268\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
+Oversampler Integer PDC ($1\times/2\times/4\times/8\times$) & $0 / 15 / 19 / 21$ smp (DC $= 1.00000$) & Exact integer & \textbf{PASS} \\
+Abrupt Parameter Jump Max Derivative & $0.01212$ & $< 0.08$ & \textbf{PASS} \\
+JUCE 7-Bit ASCII Literal Scan & $0$ issues & $0$ issues & \textbf{PASS} \\
+Apple AU Validation (\texttt{aufx Vtap Agty}) & \texttt{AU VALIDATION SUCCEEDED} & Pass & \textbf{PASS} \\ \bottomrule
+\end{tabular}
+\caption{Complete \texttt{v1.1.0} verification gate summary.}
+\end{table}
+
+\end{document}

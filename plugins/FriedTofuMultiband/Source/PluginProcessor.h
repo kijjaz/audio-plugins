@@ -1,8 +1,9 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include <juce_dsp/juce_dsp.h>
 #include "DSP/MultibandEngine.h"
+#include "DSP/FriedTofuMBPresets.h"
+#include <array>
 
 class FriedTofuMBAudioProcessor : public juce::AudioProcessor
 {
@@ -12,16 +13,13 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
-
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
-
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override;
 
     const juce::String getName() const override;
-
     bool acceptsMidi() const override;
     bool producesMidi() const override;
     bool isMidiEffect() const override;
@@ -36,55 +34,69 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // APVTS
     juce::AudioProcessorValueTreeState& getAPVTS() { return apvts; }
-    
-    // Oscilloscope FIFO interface for UI
+    FriedTofuDSP::MultibandEngine& getEngine() { return mbEngine; }
+
+    void loadPreset(int index);
+
+    // A/B state compare & persisted zoom
+    int getActiveSlot() const noexcept { return activeSlot; }
+    void switchSlot(int slot);
+    void copyActiveToOtherSlot();
+    int getUiZoomPercent() const noexcept { return uiZoomPercent; }
+    void setUiZoomPercent(int z) noexcept { uiZoomPercent = juce::jlimit(80, 140, z); }
+
     static constexpr int ScopeBufferSize = 1024;
     void getScopeSamples(float* destBuffer, int numSamples);
 
-    // Inspector helpers for current active band
-    int getBandDiodeA(int band) const;
-    int getBandDiodeB(int band) const;
-    float getBandNetworkZ(int band) const;
-    float getBandDriveDb(int band) const;
+    int getBandDiodeA(int band) const noexcept;
+    int getBandDiodeB(int band) const noexcept;
+    float getBandNetworkZ(int band) const noexcept;
+    float getBandDriveDb(int band) const noexcept;
+    bool getBandMuted(int band) const noexcept;
+    bool getBandSoloed(int band) const noexcept;
+    bool getBandBypassed(int band) const noexcept;
 
 private:
     juce::AudioProcessorValueTreeState apvts;
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    FriedTofuDSP::MultibandParams readParamsFromApvts() const noexcept;
 
     FriedTofuDSP::MultibandEngine mbEngine;
 
-    // Dry delay line to match linear-phase crossover latency for Dry/Wet Mix
-    std::vector<std::vector<float>> dryDelayBuffer;
-    size_t dryDelayIndex { 0 };
+    int currentProgram = 0;
+    int activeSlot = 0;
+    juce::ValueTree slotStates[2];
+    int uiZoomPercent = 100;
+    int lastReportedLatency = -1;
 
-    // Lock-free scope buffer
     juce::AbstractFifo scopeFifo { ScopeBufferSize };
     std::array<float, ScopeBufferSize> scopeBuffer {};
 
-    // Parameter pointers
-    std::atomic<float>* masterDriveParam   { nullptr };
-    std::atomic<float>* masterTrimParam    { nullptr };
-    std::atomic<float>* masterMixParam     { nullptr };
-    std::atomic<float>* crossoverLowParam  { nullptr };
-    std::atomic<float>* crossoverHighParam { nullptr };
+    std::atomic<float>* pMasterDrive = nullptr;
+    std::atomic<float>* pMasterTrim  = nullptr;
+    std::atomic<float>* pMasterMix   = nullptr;
+    std::atomic<float>* pXoverLow    = nullptr;
+    std::atomic<float>* pXoverHigh   = nullptr;
+    std::atomic<float>* pOversample  = nullptr;
+    std::atomic<float>* pHqOffline   = nullptr;
+    std::atomic<float>* pAutoGain    = nullptr;
+    std::atomic<float>* pSoftBypass  = nullptr;
 
     struct BandParams
     {
-        std::atomic<float>* drive    { nullptr };
-        std::atomic<float>* networkZ { nullptr };
-        std::atomic<float>* diodeA   { nullptr };
-        std::atomic<float>* diodeB   { nullptr };
-        std::atomic<float>* gain     { nullptr };
-        std::atomic<float>* mute     { nullptr };
-        std::atomic<float>* solo     { nullptr };
-        std::atomic<float>* bypass   { nullptr };
+        std::atomic<float>* drive    = nullptr;
+        std::atomic<float>* networkZ = nullptr;
+        std::atomic<float>* capPf    = nullptr;
+        std::atomic<float>* diodeA   = nullptr;
+        std::atomic<float>* diodeB   = nullptr;
+        std::atomic<float>* gain     = nullptr;
+        std::atomic<float>* width    = nullptr;
+        std::atomic<float>* mute     = nullptr;
+        std::atomic<float>* solo     = nullptr;
+        std::atomic<float>* bypass   = nullptr;
     };
-
     std::array<BandParams, 3> bandParams;
-
-    double currentSampleRate { 44100.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FriedTofuMBAudioProcessor)
 };

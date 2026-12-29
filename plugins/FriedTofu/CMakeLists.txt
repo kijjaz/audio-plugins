@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(FriedTofu VERSION 1.0.0 LANGUAGES CXX C)
+project(FriedTofu VERSION 1.1.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,9 +14,9 @@ else()
     set(FORMATS VST3 Standalone)
 endif()
 
-# Locate local JUCE
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FrankenStitch/JUCE")
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FrankenStitch/JUCE" JUCE)
+# Locate local JUCE or FetchContent JUCE 8.0.4
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../JUCE")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../JUCE" JUCE)
 elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE")
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/JUCE" JUCE)
 else()
@@ -32,8 +32,9 @@ endif()
 
 juce_add_plugin(FriedTofu
     COMPANY_NAME "Kijjaz"
+    VERSION "1.1.0"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE 
+    NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
@@ -43,7 +44,7 @@ juce_add_plugin(FriedTofu
     VST3_AUTO_MANIFEST FALSE
     FORMATS ${FORMATS}
     PRODUCT_NAME "Fried Tofu"
-    DESCRIPTION "WDF Diode Clipper & Analog Saturation"
+    DESCRIPTION "Reactive WDF Diode Clipper & Analog Saturation"
 )
 
 target_sources(FriedTofu
@@ -52,13 +53,11 @@ target_sources(FriedTofu
         Source/PluginProcessor.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
-        
-        # DSP
         Source/DSP/DiodeModels.h
         Source/DSP/WDFDiodeClipper.h
         Source/DSP/WDFDiodeClipper.cpp
-        
-        # UI
+        Source/DSP/FriedTofuEngine.h
+        Source/DSP/FriedTofuPresets.h
         Source/UI/LookAndFeel.h
         Source/UI/LookAndFeel.cpp
         Source/UI/ScopeComponent.h
@@ -67,8 +66,11 @@ target_sources(FriedTofu
         Source/UI/TransferCurveComponent.cpp
 )
 
+target_include_directories(FriedTofu PRIVATE Source)
+
 target_compile_definitions(FriedTofu
-    PRIVATE
+    PUBLIC
+        _USE_MATH_DEFINES
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
@@ -84,3 +86,11 @@ target_link_libraries(FriedTofu
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+# --- Automated Calibration & 96 kHz Sample-Rate Invariance Suite ---
+add_executable(calibrate_fried_tofu
+    tools/CalibrateFriedTofu.cpp
+    Source/DSP/WDFDiodeClipper.cpp
+)
+target_include_directories(calibrate_fried_tofu PRIVATE Source)
+target_compile_definitions(calibrate_fried_tofu PRIVATE _USE_MATH_DEFINES)
