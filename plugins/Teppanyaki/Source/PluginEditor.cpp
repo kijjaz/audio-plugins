@@ -391,8 +391,8 @@ TeppanyakiAudioProcessorEditor::TeppanyakiAudioProcessorEditor(TeppanyakiAudioPr
     const float savedScale = juce::jlimit(0.80f, 1.40f, audioProcessor_.getUiScale());
     setResizable(true, true);
     setResizeLimits(896, 560, 1568, 980);
-    if (auto* constrainer = getConstrainer())
-        constrainer->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
+    if (auto* editorConstrainer = getConstrainer())
+        editorConstrainer->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
 
     editorReady_ = true;
     setSize(juce::roundToInt(static_cast<float>(kBaseWidth) * savedScale),

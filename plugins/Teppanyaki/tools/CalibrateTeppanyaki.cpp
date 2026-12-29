@@ -537,7 +537,7 @@ int main()
 
                 const size_t off = static_cast<size_t>(b * kBlk);
                 const float* srcL = p.freeze ? nullptr : (chordL.data() + off);
-                std::array<float, kBlk> zeroBlk{};
+                std::array<float, 256> zeroBlk{};
                 const float* inPtrL = (srcL != nullptr) ? srcL : zeroBlk.data();
                 const float* inPtrR = p.freeze ? zeroBlk.data() : (chordR.data() + off);
 
