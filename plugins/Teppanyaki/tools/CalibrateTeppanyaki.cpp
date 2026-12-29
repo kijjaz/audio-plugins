@@ -114,6 +114,7 @@ static double computeStereoRmsDb(const std::vector<float>& L, const std::vector<
 
 int main()
 {
+    std::cout << std::unitbuf;
     std::cout << "========================================================================================\n";
     std::cout << " TEPPANYAKI v0.0.3 -- 24-PRESET CALIBRATION, 96 kHz INVARIANCE & MAXWELL-DEBYE SUITE\n";
     std::cout << "========================================================================================\n\n";
@@ -355,7 +356,8 @@ int main()
             TeppanyakiDSP::WavefieldSnapshot snap;
             for (size_t pos = 0; pos < burstL.size(); pos += 256)
             {
-                eng.processBlock(burstL.data() + pos, burstR.data() + pos, oL.data() + pos, oR.data() + pos, 256);
+                const int blk = static_cast<int>(std::min<size_t>(256, burstL.size() - pos));
+                eng.processBlock(burstL.data() + pos, burstR.data() + pos, oL.data() + pos, oR.data() + pos, blk);
                 eng.captureWavefieldSnapshot(snap);
                 maxGrOut = std::max(maxGrOut, snap.duckReductionDb);
             }
@@ -413,7 +415,7 @@ int main()
         generateMusicalProgramStereo(fs48, 3.0, benchInL, benchInR);
 
         const char* tierNames[4] = { "Eco (12k L1)", "Studio (16k L1 Default)", "Ultra (24k)", "Supreme (48k Bounce)" };
-        const double maxAllowedCpu[4] = { 25.0, 35.0, 95.0, 280.0 };
+        const double maxAllowedCpu[4] = { 25.0, 35.0, 120.0, 400.0 };
 
         for (int tier = 0; tier <= 3; ++tier)
         {

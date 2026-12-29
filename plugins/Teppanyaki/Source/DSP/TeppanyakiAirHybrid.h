@@ -281,16 +281,18 @@ public:
 
             float rPosL = static_cast<float>(whipWritePos_) - smoothWhipDelayL_[m];
             while (rPosL < 0.0f) rPosL += static_cast<float>(whipSize);
-            const int iL0 = static_cast<int>(rPosL);
+            int iL0 = static_cast<int>(rPosL);
+            float fL = rPosL - static_cast<float>(iL0);
+            if (iL0 >= whipSize) { iL0 = 0; fL = 0.0f; }
             const int iL1 = (iL0 + 1 < whipSize) ? (iL0 + 1) : 0;
-            const float fL = rPosL - static_cast<float>(iL0);
             const float tapL = whipBufL_[static_cast<size_t>(iL0)] + fL * (whipBufL_[static_cast<size_t>(iL1)] - whipBufL_[static_cast<size_t>(iL0)]);
 
             float rPosR = static_cast<float>(whipWritePos_) - smoothWhipDelayR_[m];
             while (rPosR < 0.0f) rPosR += static_cast<float>(whipSize);
-            const int iR0 = static_cast<int>(rPosR);
+            int iR0 = static_cast<int>(rPosR);
+            float fR = rPosR - static_cast<float>(iR0);
+            if (iR0 >= whipSize) { iR0 = 0; fR = 0.0f; }
             const int iR1 = (iR0 + 1 < whipSize) ? (iR0 + 1) : 0;
-            const float fR = rPosR - static_cast<float>(iR0);
             const float tapR = whipBufR_[static_cast<size_t>(iR0)] + fR * (whipBufR_[static_cast<size_t>(iR1)] - whipBufR_[static_cast<size_t>(iR0)]);
 
             whipL += (kWhipWeights[m] * wScale) * tapL;
@@ -316,9 +318,10 @@ public:
 
             float rPos = static_cast<float>(wPos) - smoothChirpDelay_[i];
             while (rPos < 0.0f) rPos += static_cast<float>(ringSize);
-            const int r0 = static_cast<int>(rPos);
+            int r0 = static_cast<int>(rPos);
+            float frac = rPos - static_cast<float>(r0);
+            if (r0 >= ringSize) { r0 = 0; frac = 0.0f; }
             const int r1 = (r0 + 1 < ringSize) ? (r0 + 1) : 0;
-            const float frac = rPos - static_cast<float>(r0);
 
             const float dL = bufL[static_cast<size_t>(r0)] + frac * (bufL[static_cast<size_t>(r1)] - bufL[static_cast<size_t>(r0)]);
             const float vL = diffL - apG * dL;

@@ -241,9 +241,10 @@ public:
                 float pdRead = static_cast<float>(preDelayWrite_) - delaySamp;
                 while (pdRead < 0.0f)
                     pdRead += static_cast<float>(pdSize);
-                const int pd0 = static_cast<int>(pdRead);
+                int pd0 = static_cast<int>(pdRead);
+                float pdFrac = pdRead - static_cast<float>(pd0);
+                if (pd0 >= pdSize) { pd0 = 0; pdFrac = 0.0f; }
                 const int pd1 = (pd0 + 1 < pdSize) ? (pd0 + 1) : 0;
-                const float pdFrac = pdRead - static_cast<float>(pd0);
                 tapL = preDelayL_[static_cast<size_t>(pd0)] + pdFrac * (preDelayL_[static_cast<size_t>(pd1)] - preDelayL_[static_cast<size_t>(pd0)]);
                 tapR = preDelayR_[static_cast<size_t>(pd0)] + pdFrac * (preDelayR_[static_cast<size_t>(pd1)] - preDelayR_[static_cast<size_t>(pd0)]);
             };
