@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Teppanyaki VERSION 0.0.2 LANGUAGES CXX C)
+project(Teppanyaki VERSION 0.0.4 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -37,7 +37,7 @@ juce_add_binary_data(TeppanyakiAssets
 # --- Plugin Definition ---
 juce_add_plugin(Teppanyaki
     COMPANY_NAME "Kijjaz"
-    VERSION "0.0.2"
+    VERSION "0.0.4"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE

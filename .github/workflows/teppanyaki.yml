@@ -120,22 +120,22 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: teppanyaki-v0.0.2
-          name: "Teppanyaki v0.0.2 — Physical Kirchhoff-Love & Von Karman Nonlinear Multi-Alloy Plate Reverb"
+          tag_name: teppanyaki-v0.0.4
+          name: "Teppanyaki v0.0.4 — Resizable 3D Liquid-Metal Hardware UI, Precision Dials & Click-Free Parameter Sweeps"
           fail_on_unmatched_files: false
           body: |
-            ### Teppanyaki v0.0.2 — Physical Kirchhoff-Love & Von Kármán Nonlinear Multi-Alloy Plate Reverb
+            ### Teppanyaki v0.0.4 — Physical Kirchhoff-Love & Von Kármán Nonlinear Multi-Alloy Plate Reverb
             
             #### 📦 Direct 1-Click Downloads:
-            - **[Teppanyaki-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.2/Teppanyaki-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[Teppanyaki-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.2/Teppanyaki-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[Teppanyaki-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.4/Teppanyaki-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
+            - **[Teppanyaki-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.4/Teppanyaki-Windows-x64.zip)** — VST3 64-bit for Windows.
 
-            #### 🌟 Highlights in v0.0.2:
-            - **1960s German Broadcast & Multi-Alloy Hardware UI (`1120×700`):** Charred Japanese cedar wood cheeks, tarnished brass vertical inlays, hammered EMT steel chassis, photorealistic macro sheet-metal textures (`Cold-Rolled Steel 140`, `Crinkled 24k Gold Foil 240`, `Bead-Blasted Titanium`, `Lathed Phosphor Bronze`) with bicubic 3D specular wave-slope & Von Kármán ember ripples, sub-pixel calibrated illuminated ballistic **Von Kármán Strain & Sizzle Meter** (`0–100%` + `+ct` pitch shimmer), animated **EMT Worm-Gear Damper Carriage & Faceted Red-Amber Jewel Pilot Window**, fluted Bakelite + spun-brass knobs, and braided pickup leads.
-            - **Ultra-Light L1-Resident 2D Kirchhoff-Love + Von Kármán FDTD + 8×8 Householder Dispersive FDN:** 8-wide ARM NEON / x86 SSE2 2D PDE solver with Eco (`12k L1`, `~1.35%` CPU), Studio (`16k L1` default, `~3.29%` CPU), Ultra (`24k`), and Supreme (`48k Full`) tiers, cross-band `v_plate^3` sizzle up-conversion, 2D mirror early-whip taps, Smart Tail Auto-Sleep (`0.008%` idle CPU), and automatic Supreme 48k DAW offline bounce.
-            - **4 Physical Metallurgies & Continuous Geometry:** Cold-Rolled Steel (EMT 140), 24k Gold Foil (EMT 240), Aerospace Titanium (`Ti-6Al-4V`), and Phosphor Bronze (`C510`), with click-free continuous Size, Thickness, and Tension scaling.
-            - **Interactive 2D Bending-Wavefield Arena & True Stereo Dual-Driver Mode:** Live suspended metal plate visualizer with draggable Moving-Coil Driver(s) and L/R Piezo Velocity Pickups, plus Mechanical Felt `[DAMPER BRAKE]` choke.
-            - **18 Factory Presets at `0.0 dB` Unity Trim & `<= 0.021 dB` 44.1/96 kHz Sample-Rate Invariance.**
+            #### 🌟 Highlights in v0.0.4:
+            - **Resizable 1960s EMT Hardware Console (`80% – 140%`) & 4-Zone Broadcast Bar:** Aspect-locked corner resizing and quick zoom presets (`80%..140%` persisted in DAW state), de-cluttered 4-zone top console bar with wide categorized preset browser, vector **`[LOCK]`** Mix Lock, and a **3.1x wider stereo `IN / OUT` Peak-Hold & `DUCK` Gain-Reduction Meter Bridge** with click-to-reset `CLIP` indicator.
+            - **3D Liquid-Metal Specular Wavefield Arena + Draggable `DRV R` & Bending-Wave Ray Triangulation:** Continuous 3D Blinn-Phong metallic specular & Von Kármán ember wave shading (preserving authentic brushed Steel, crinkled 24k Gold, Titanium, and Phosphor Bronze textures), full **`DRV L` + `DRV R`** draggability in Dual-Stereo mode, quadrature thermal orbit satellites, and live dispersive bending-wave ray paths (`ms`).
+            - **Precision Machined Dials & Click-to-Type Smoked-Glass Readouts:** Larger fluted Bakelite + spun-brass rotary dials with engraved brass default detents, `Shift`-drag `10x` fine precision, click-to-type unit-aware value boxes, and live **`SIZZLE` strain** & **`DUCK` GR** modulation halo arcs.
+            - **100% Click-Free, Zipper-Free Knob & Control Sweeps:** Per-sample physical PDE parameter smoothing, $C^1$-continuous `BASS x` crossing through `1.00x`, live in-place `TENSION` sweeps with zero grid rebuilds, warm-seeded `SIZE`/`THICK` crossfades, dual-tap zero-Doppler Pre-Delay crossfading, dedicated `12 ms` `CLEAN / V54 Tube / 162 FET` preamp crossfading, and fractional early-whip/chirp delay interpolation.
+            - **24 Factory Presets at `0.0 dB` Unity Trim, `<= 0.02 dB` 44.1/96 kHz Sample-Rate Invariance & L1-Resident CPU (`~1.6%` Eco, `~4.0%` Studio).**
           files: |
             release_pkgs/Teppanyaki-macOS-Universal.zip
             release_pkgs/Teppanyaki-Windows-x64.zip

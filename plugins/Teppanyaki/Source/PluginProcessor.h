@@ -38,20 +38,35 @@ public:
 
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts_; }
 
-    // A/B State Comparison & Soft Bypass
+    // A/B State Comparison, Mix Lock & Soft Bypass
     void selectSlotAB(int slotIndex);
     void copyActiveSlotToOther();
     int  getActiveSlotAB() const noexcept { return activeSlotAB_; }
 
+    void setMixLocked(bool locked) noexcept { mixLocked_.store(locked, std::memory_order_relaxed); }
+    bool isMixLocked() const noexcept { return mixLocked_.load(std::memory_order_relaxed); }
+
     void setSoftBypass(bool bypassed) noexcept { softBypass_.store(bypassed, std::memory_order_relaxed); }
     bool isSoftBypassed() const noexcept { return softBypass_.load(std::memory_order_relaxed); }
 
-    // Thread-safe UI telemetry & 2D plate wavefield snapshot readout
+    double getHostBpm() const noexcept { return hostBpm_.load(std::memory_order_relaxed); }
+
+    // Persisted UI Zoom Scale (80% .. 140%, default 100% @ 1120x700)
+    void  setUiScale(float s) noexcept { uiScale_.store(juce::jlimit(0.80f, 1.40f, s), std::memory_order_relaxed); }
+    float getUiScale() const noexcept  { return uiScale_.load(std::memory_order_relaxed); }
+
+    // Thread-safe UI telemetry, ballistic peak-hold & 2D plate wavefield snapshot readout
     void getLatestWavefieldSnapshot(TeppanyakiDSP::WavefieldSnapshot& outSnap) const noexcept;
-    float getInputLevelDbL() const noexcept  { return inDbL_.load(std::memory_order_relaxed); }
-    float getInputLevelDbR() const noexcept  { return inDbR_.load(std::memory_order_relaxed); }
-    float getOutputLevelDbL() const noexcept { return outDbL_.load(std::memory_order_relaxed); }
-    float getOutputLevelDbR() const noexcept { return outDbR_.load(std::memory_order_relaxed); }
+    float getInputLevelDbL() const noexcept     { return inDbL_.load(std::memory_order_relaxed); }
+    float getInputLevelDbR() const noexcept     { return inDbR_.load(std::memory_order_relaxed); }
+    float getOutputLevelDbL() const noexcept    { return outDbL_.load(std::memory_order_relaxed); }
+    float getOutputLevelDbR() const noexcept    { return outDbR_.load(std::memory_order_relaxed); }
+    float getInputPeakHoldDbL() const noexcept  { return inHoldDbL_.load(std::memory_order_relaxed); }
+    float getInputPeakHoldDbR() const noexcept  { return inHoldDbR_.load(std::memory_order_relaxed); }
+    float getOutputPeakHoldDbL() const noexcept { return outHoldDbL_.load(std::memory_order_relaxed); }
+    float getOutputPeakHoldDbR() const noexcept { return outHoldDbR_.load(std::memory_order_relaxed); }
+    bool  hasOutputClipped() const noexcept     { return outClipped_.load(std::memory_order_relaxed); }
+    void  clearOutputClip() noexcept            { outClipped_.store(false, std::memory_order_relaxed); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -68,8 +83,11 @@ private:
     juce::ValueTree slotStateB_;
     bool slotsInitialized_ = false;
 
-    std::atomic<bool>  softBypass_{ false };
-    float              bypassCrossfade_ = 0.0f;
+    std::atomic<bool>   mixLocked_{ false };
+    std::atomic<bool>   softBypass_{ false };
+    std::atomic<double> hostBpm_{ 120.0 };
+    std::atomic<float>  uiScale_{ 1.00f };
+    float               bypassCrossfade_ = 0.0f;
 
     // Double-buffered wavefield snapshot updated at ~60 Hz from audio thread
     std::array<TeppanyakiDSP::WavefieldSnapshot, 2> snapBuffers_{};
@@ -78,6 +96,11 @@ private:
 
     std::atomic<float> inDbL_{ -96.0f }, inDbR_{ -96.0f };
     std::atomic<float> outDbL_{ -96.0f }, outDbR_{ -96.0f };
+    std::atomic<float> inHoldDbL_{ -96.0f }, inHoldDbR_{ -96.0f };
+    std::atomic<float> outHoldDbL_{ -96.0f }, outHoldDbR_{ -96.0f };
+    std::atomic<bool>  outClipped_{ false };
+    int inHoldTimerL_ = 0, inHoldTimerR_ = 0;
+    int outHoldTimerL_ = 0, outHoldTimerR_ = 0;
 
     std::vector<float> dryCopyL_, dryCopyR_;
 

@@ -1,18 +1,18 @@
-# Teppanyaki (v0.0.2)
+# Teppanyaki (v0.0.4)
 
 **Physical Kirchhoff-Love & Von Kármán Nonlinear Multi-Alloy Plate Reverb** *(VST3, AU, Standalone — macOS Universal & Windows x64)*
 
 > *"Teppan (`鉄板`) literally means **iron/steel plate**. Soft hits glide across a pristine linear Kirchhoff-Love sheet; hard hits stretch the metal in-plane and sizzle."*
 
-![Teppanyaki v0.0.2 Hardware UI](docs/figures/teppanyaki_v002_ui.png)
+![Teppanyaki v0.0.4 Hardware UI](docs/figures/teppanyaki_v004_ui.png)
 
 ---
 
 ## 📦 Direct 1-Click Downloads (No GitHub Login Required)
 
-* 🍎 **[Download Teppanyaki-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.2/Teppanyaki-macOS-Universal.zip)** *(macOS Universal `arm64` + `x86_64` — VST3, AU, Standalone App)*
-* 🪟 **[Download Teppanyaki-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.2/Teppanyaki-Windows-x64.zip)** *(Windows 64-bit VST3)*
-* 📄 **[Mathematical Whitepaper (`Teppanyaki_Whitepaper.pdf`)](docs/Teppanyaki_Whitepaper.pdf)** *(Kirchhoff-Love PDE, Von Neumann CFL stability derivation, Berger/Von Kármán conservative divergence & dispersion analysis)*
+* 🍎 **[Download Teppanyaki-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.4/Teppanyaki-macOS-Universal.zip)** *(macOS Universal `arm64` + `x86_64` — VST3, AU, Standalone App)*
+* 🪟 **[Download Teppanyaki-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/teppanyaki-v0.0.4/Teppanyaki-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 📄 **[Mathematical Whitepaper (`Teppanyaki_Whitepaper.pdf`)](docs/Teppanyaki_Whitepaper.pdf)** *(Kirchhoff-Love PDE, Maxwell–Debye anelastic bass field, Von Neumann CFL stability, Berger/Von Kármán divergence & dispersion analysis)*
 
 ---
 
@@ -30,19 +30,19 @@ $$u_{tt} = -\kappa^2 \nabla^4 u + \bigl(c^2 + c_{\text{Berger}}(\|\nabla u\|_2^2
    - **24k Gold Foil (240):** Compact `0.45 m × 0.38 m × 0.08 mm` rolled gold leaf (`E = 79 GPa`, `ρ = 19300 kg/m³`, ~16,400 modes) — dense, dark, creamy buildup without metallic ring.
    - **Aerospace Titanium (`Ti-6Al-4V`):** High stiffness-to-density sheet (`1.60 m × 0.90 m × 0.45 mm`) for ultra-fast modern glassy transient snap.
    - **Phosphor Bronze (`C510`):** Bell/cymbal copper-tin alloy (`1.35 m × 0.80 m × 0.42 mm`) with warm, smoky midrange harmonic bloom.
-   - Continuous **Size (`50–150%`)**, **Thickness (`0.50–2.00x`)**, and **Spring Tension (`25–250%`)** morphing with click-free dual-slot geometry crossfading.
-4. **1960s Broadcast & Multi-Alloy Hardware UI (`v0.0.2`) + Interactive 2D Wavefield & True Stereo Dual-Driver Mode:**
-   - Charred Japanese cedar wood cheeks, tarnished brass inlays, hammered EMT steel chassis, fluted Bakelite + spun-brass knobs, illuminated ballistic **Von Kármán Strain & Sizzle Meter** (`0–100%` + `+ct` pitch shimmer), and **EMT Worm-Gear Damper Carriage & Faceted Red-Amber Jewel Pilot Window**.
-   - Live 60 FPS bicubic 3D-shaded 2D bending-wavefield visualization over photorealistic macro alloy textures (`Cold-Rolled Steel 140`, `Crinkled 24k Gold Foil 240`, `Titanium`, `Phosphor Bronze`) suspended on 4 corner tension springs.
-   - Drag the **Moving-Coil Driver (`DRIVER`)** and **Left / Right Piezo Velocity Pickups (`L`, `R`)** with braided lead cables smoothly across the vibrating metal sheet in real time.
-   - Switch between classic **Mono Driver** (single voice coil, stereo piezo decorrelation) and **Dual-Driver True Stereo** (two mirrored voice coils cross-modulating nonlinearly on the same sheet of metal!).
-5. **Mechanical Porous Damper Pad & `[DAMPER BRAKE]` Choke:**
-   - Independent **Low Decay (`T60`)** (`0.30–8.00 s`) and **High 8 kHz Decay** (`0.20–5.00 s`).
-   - Tactile red **`[DAMPER BRAKE (CHOKE)]`** lever presses the porous felt pad flush onto the sheet (`0.0 mm`), choking a 6-second cathedral tail by `> 100 dB` in `~250 ms` for rhythmic gated/choked plate effects.
-6. **Ultra-Light L1-Resident Multi-Tier FDTD + Auto `HQ 48K` Offline Bounce:**
-   - Selectable **Eco (`12k L1`, `~1.35%` CPU — ~74 plugins/core)**, **Studio (`16k L1` Default, `~3.29%` CPU — ~30 plugins/core)**, **Ultra (`24k`, `~14.3%` CPU)**, and **Supreme (`48k Full` ~31,000-cell 21 kHz 2D PDE)** grid tiers, automatic `Supreme 48k` upgrade during DAW offline bounce, and **Smart Tail Auto-Sleep (`0.008%` idle CPU)**.
-   - Coupled to an **8×8 Householder Dispersive Bending-Wave FDN** with **cross-band `v_plate^3` Von Kármán sizzle up-conversion**, **exact 2D geometric direct + 4-edge mirror early-whip taps**, and **continuous PDE $\gamma(\omega)$ seam matching**.
-   - Verified `<= 0.021 dB` sample-rate invariance between `44.1 kHz` and `96.0 kHz` across all four tiers, and **18 factory presets calibrated at `0.0 dB` unity master trim**.
+   - Continuous **Size (`50–150%`)**, **Thickness (`0.50–2.00x`)**, and live in-place **Spring Tension (`25–250%`)** morphing with warm-seeded dual-slot geometry crossfading.
+4. **Resizable 1960s Broadcast 4-Card Hardware UI (`v0.0.4`, `80%–140%` Zoom), 3D Liquid-Metal Specular Wavefield & Calibrated `[MECH | CURVE]` Screen:**
+   - Aspect-locked corner resizing and zoom presets (`80%–140%`), de-cluttered 4-zone top console bar with wide categorized preset browser, vector **`[LOCK]`** Mix Lock, and a **calibrated Peak-Hold stereo `IN / OUT` + `DUCK` Meter Bridge** with click-to-clear `CLIP` lamp.
+   - Larger fluted Bakelite + spun-brass rotary dials with engraved brass default detents, `Shift`-drag `10x` fine precision, **click-to-type smoked-glass readouts**, live **`SIZZLE` strain** & **`DUCK` GR** modulation halo arcs, illuminated ballistic **Von Kármán Strain & Sizzle Meter** (`0–100%` + `+ct` pitch shimmer), and a **`[MECH | CURVE]`** dual-mode **EMT Worm-Gear Damper Carriage & Calibrated `20 Hz – 20 kHz` `RT60(f) + Tone EQ` Broadcast Analyzer**.
+   - Live 60 FPS **3D Blinn-Phong liquid-metal specular & Von Kármán ember wavefield shading** over photorealistic macro alloy textures (`Cold-Rolled Steel 140`, `Crinkled 24k Gold Foil 240`, `Titanium`, `Phosphor Bronze`), full **`DRV L` + `DRV R`** draggability in Dual-Stereo mode, quadrature Lissajous thermal pickup satellites, and live dispersive bending-wave ray paths (`ms`).
+5. **3-DoF Maxwell–Debye Reverb Time Engine, `[CRYO FREEZE]` & `[DAMPER BRAKE]`:**
+   - Master **`DECAY` (`0.15 – 20.0 s`)**, bidirectional **`BASS x` (`0.35x – 2.00x`)** via a Lyapunov-passive $C^\infty$ `250 Hz` Maxwell–Debye anelastic PDE relaxation field (allowing bass to clear out *faster* than mids on vocals/snares or bloom *longer* on cathedrals), and **`HI DAMP` (`0 – 100%`)** dynamic porous shelf.
+   - FPUT-safe **`[CRYO FREEZE]`** holds the live 2D standing wavefield in lossless symplectic sustain (drag L/R piezo pickups across the frozen sheet!), while **`[DAMPER BRAKE (CHOKE)]`** clamps porous felt onto the metal (`0.0 mm`, `> 102 dB` choke in `250 ms`).
+6. **Abbey / EMT Tone Strip, `V54 Tube` / `162 FET` Preamps, BPM Pre-Delay, `BLOOM` & `DUCK`:**
+   - `12 dB/oct` Zavalishin TPT Butterworth **`LOW CUT` (`20–800 Hz`)** & **`HI CUT` (`1.5–20 kHz`)**, hybrid **Physical Piezo Velocity/Curvature ($-\nabla^2 u_t$) + `950 Hz` Baxandall `TILT` (`-6..+6 dB`)**, and **Clean / 1957 EMT V54 Vacuum Tube + Haufe Iron / 1967 EMT 162 Class-A JFET** preamps (`0.02 dB` unity parity).
+   - Continuous (`0–500 ms`) or **DAW BPM-Synced (`1/64 .. 1/4`) Pre-Delay**, **`BLOOM`** transient-softening attack swell, and dry-sidechain **`DUCK`** auto-ducker.
+7. **Ultra-Light L1-Resident Multi-Tier FDTD + Auto `HQ 48K` Offline Bounce:**
+   - Selectable **Eco (`12k L1`, `~1.6%` CPU)**, **Studio (`16k L1` Default, `~3.9%` CPU)**, **Ultra (`24k`)**, and **Supreme (`48k Full`)** tiers with **Smart Tail Auto-Sleep (`0.008%` idle CPU)**, verified `<= 0.017 dB` `44.1 / 96 kHz` sample-rate invariance, and **24 factory presets calibrated at `0.0 dB` unity master trim**.
 
 ---
 

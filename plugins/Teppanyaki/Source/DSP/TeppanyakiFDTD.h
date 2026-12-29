@@ -48,10 +48,66 @@ struct TptOnePole
     {
         return x - processLowpass(x);
     }
+
+    inline void processSplit(float x, float& lp, float& hp) noexcept
+    {
+        lp = processLowpass(x);
+        hp = x - lp;
+    }
 };
 
 /**
- * Scalar clamped Pade [3/2] rational tanh (used once per step for global Berger strain).
+ * 12 dB/oct Butterworth (Q = 1/sqrt(2)) Zavalishin / Cytomic TPT State-Variable Filter.
+ * Exact bilinear cutoff invariance across 44.1 kHz .. 192 kHz and zero-zipper modulation stability.
+ */
+struct TptSvf
+{
+    static constexpr float kButterworthDamp = 1.41421356f; // 1 / Q for Q = 0.70710678
+
+    float a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    float ic1eq = 0.0f, ic2eq = 0.0f;
+
+    void reset() noexcept
+    {
+        ic1eq = 0.0f;
+        ic2eq = 0.0f;
+    }
+
+    void setCutoff(double fc, double fs) noexcept
+    {
+        const double clamped = std::max(10.0, std::min(0.475 * fs, fc));
+        const double g = std::tan(M_PI * clamped / fs);
+        const double a1d = 1.0 / (1.0 + g * (g + static_cast<double>(kButterworthDamp)));
+        const double a2d = g * a1d;
+        const double a3d = g * a2d;
+        a1 = static_cast<float>(a1d);
+        a2 = static_cast<float>(a2d);
+        a3 = static_cast<float>(a3d);
+    }
+
+    inline float processLowpass(float v0) noexcept
+    {
+        const float v3 = v0 - ic2eq;
+        const float v1 = a1 * ic1eq + a2 * v3;
+        const float v2 = ic2eq + a2 * ic1eq + a3 * v3;
+        ic1eq = 2.0f * v1 - ic1eq;
+        ic2eq = 2.0f * v2 - ic2eq;
+        return v2;
+    }
+
+    inline float processHighpass(float v0) noexcept
+    {
+        const float v3 = v0 - ic2eq;
+        const float v1 = a1 * ic1eq + a2 * v3;
+        const float v2 = ic2eq + a2 * ic1eq + a3 * v3;
+        ic1eq = 2.0f * v1 - ic1eq;
+        ic2eq = 2.0f * v2 - ic2eq;
+        return v0 - kButterworthDamp * v1 - v2;
+    }
+};
+
+/**
+ * Scalar clamped Pade [3/2] rational tanh.
  */
 inline float fastTanhScalar(float x) noexcept
 {
@@ -63,7 +119,6 @@ inline float fastTanhScalar(float x) noexcept
 /**
  * Division-free C^1-continuous clamped cubic flux saturator:
  *   psi(d) = w * (1 - w/3) * d, where w = min(1.0f, gain * d^2).
- * Zero divisions, odd, strictly passive potential density W(d) >= 0.
  */
 inline float fastCubicFluxScalar(float d, float gain) noexcept
 {
@@ -72,16 +127,9 @@ inline float fastCubicFluxScalar(float d, float gain) noexcept
 }
 
 /**
- * L1-Cache-Resident, 8-Wide SIMD-Unrolled 2D Kirchhoff-Love + Berger/Von Karman FDTD Solver.
- *
- * Optimizations in v0.0.1:
- *  1. Green's First Identity in Pass 1: sum(|grad u|^2) == -sum(u * lap(u)), computing global
- *     Berger stretching energy in ONE fused multiply-subtract with zero extra neighbor loads.
- *  2. Zero hardware vector divisions (vdivq_f32 / _mm_div_ps) and zero branches inside the
- *     8-wide unrolled NEON/SSE2 inner stencil loops.
- *  3. Strategy A localized 13x13 conservative cubic Von Karman wave-steepening zone around each
- *     active voice-coil driver (tapered to zero flux at patch boundary so summation-by-parts
- *     passivity holds strictly), launching nonlinear shock harmonics across the plate at <0.1% CPU.
+ * L1-Cache-Resident, 8-Wide SIMD-Unrolled 2D Kirchhoff-Love + Berger/Von Karman FDTD Solver
+ * with v0.0.3 Maxwell-Debye Anelastic Bass Field, FPUT-Safe Cryogenic Freeze, Physical Piezo
+ * Bending-Curvature Tilt Readout, and Quadrature Thermal Pickup Micro-Orbit.
  */
 class KirchhoffPlateSlot
 {
@@ -90,6 +138,7 @@ public:
     static constexpr int kMaxNy           = 190;
     static constexpr int kMaxBufferFloats = (kMaxNx + 16) * kMaxNy;
     static constexpr double kC2NlHeadroom = 220.0;
+    static constexpr double kBassPivotHz  = 250.0;
 
     struct DerivedPhysics
     {
@@ -109,7 +158,8 @@ public:
         double modalDensity = 0.655;
         int    estModes20k  = 13100;
         double gridMaxFreq  = 5200.0;
-        double sigma0       = 2.15;
+        double sigma0       = 2.15;   // Midrange (1 kHz) asymptotic viscous baseline
+        double sigmaLow     = 2.05;   // <250 Hz Maxwell-Debye bass decay rate
         double sigma1       = 0.00005;
         double sigma1Max    = 0.0005;
     };
@@ -121,6 +171,7 @@ public:
         u2_.assign(kMaxBufferFloats, 0.0f);
         lap0_.assign(kMaxBufferFloats, 0.0f);
         lap1_.assign(kMaxBufferFloats, 0.0f);
+        qBass_.assign(kMaxBufferFloats, 0.0f);
         clearState();
     }
 
@@ -134,6 +185,7 @@ public:
             std::fill_n(u2_.data(), activeFloats, 0.0f);
             std::fill_n(lap0_.data(), activeFloats, 0.0f);
             std::fill_n(lap1_.data(), activeFloats, 0.0f);
+            std::fill_n(qBass_.data(), activeFloats, 0.0f);
         }
         curIdx_ = 0;
         prevIdx_ = 1;
@@ -144,6 +196,11 @@ public:
         lastShimmerCents_ = 0.0f;
         energyEnv_        = 0.0f;
         brakeEnv_         = 0.0f;
+        freezeEnv_        = 0.0f;
+        thermalPhase1_    = 0.0f;
+        thermalPhase2_    = 1.15f;
+        orbitSubCounter_  = 0;
+        hasStepped_       = false;
     }
 
     static double getInternalRateForTier(int tier) noexcept
@@ -162,9 +219,9 @@ public:
     {
         switch (tier)
         {
-            case static_cast<int>(QualityTier::Eco):     return 2300;  // ~46 KB across 5 buffers (deep L1)
-            case static_cast<int>(QualityTier::Studio):  return 4500;  // ~90 KB across 5 buffers (100% L1!)
-            case static_cast<int>(QualityTier::Ultra):   return 11500; // ~230 KB (L2)
+            case static_cast<int>(QualityTier::Eco):     return 2300;  // ~55 KB across 6 buffers (deep L1)
+            case static_cast<int>(QualityTier::Studio):  return 4500;  // ~108 KB across 6 buffers (100% L1!)
+            case static_cast<int>(QualityTier::Ultra):   return 11500; // ~276 KB (L2)
             case static_cast<int>(QualityTier::Supreme): return 30500; // Full 21 kHz 2D PDE
             default:                                     return 4500;
         }
@@ -201,15 +258,17 @@ public:
             (mat.youngsModulus * thickness * thickness)
             / (12.0 * mat.density * (1.0 - mat.poisson * mat.poisson)));
 
-        const double c2 = (mat.refTension * tScale) / (mat.density * thickness);
+        const double c2    = (mat.refTension * tScale) / (mat.density * thickness);
+        const double c2Max = (mat.refTension * 2.50)   / (mat.density * thickness);
 
         const double ln10_3 = 3.0 * std::log(10.0);
         const double omegaRef = 2.0 * M_PI * 8000.0;
-        const double gammaHighMax = ln10_3 / 0.18;
+        const double gammaHighMax = ln10_3 / 0.08;
         const double sigma1Max = (gammaHighMax * kappa) / omegaRef;
 
+        // Pre-budget c2Max across full 25%..250% Spring Tension range so TENSION sweeps live in-place!
         const double A = 16.0 * kappa * kappa * k * k;
-        const double B = 2.0 * (c2 + kC2NlHeadroom) * k * k + 8.0 * sigma1Max * k;
+        const double B = 2.0 * (c2Max + kC2NlHeadroom) * k * k + 8.0 * sigma1Max * k;
         const double uMax = (-B + std::sqrt(B * B + 4.0 * A)) / (2.0 * A);
         const double hMin = 1.0 / std::sqrt(uMax);
 
@@ -256,43 +315,160 @@ public:
         phys_.gridMaxFreq  = fGridMax;
         phys_.sigma1Max    = sigma1Max;
 
+        const double omegaBass = 2.0 * M_PI * kBassPivotHz;
+        qAlpha_           = static_cast<float>(std::exp(-omegaBass * k));
+        qOneMinusAlpha_   = 1.0f - qAlpha_;
+        paramSmoothAlpha_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.008 * simSr)));
+        coordSmoothAlpha_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.006 * simSr)));
+
         alloyIdx_ = std::max(0, std::min(3, alloyIdx));
         clearState();
     }
 
-    void updateDynamicCoefficients(float t60Low,
-                                   float t60High,
+    /**
+     * Warm-seeds a newly resized standby grid from an active ringing plate via bilinear projection,
+     * preserving reverberant tail continuity across SIZE / THICK geometry adjustments.
+     */
+    void seedWavefieldFrom(const KirchhoffPlateSlot& src) noexcept
+    {
+        if (src.phys_.nx < 6 || src.phys_.ny < 6 || src.energyEnv_ < 1.0e-6f)
+            return;
+
+        const int nx = phys_.nx;
+        const int ny = phys_.ny;
+        const int st = phys_.stride;
+        const int sNx = src.phys_.nx;
+        const int sNy = src.phys_.ny;
+        const int sSt = src.phys_.stride;
+
+        const float* srcCurr = const_cast<KirchhoffPlateSlot&>(src).getUBuf(src.curIdx_);
+        const float* srcPrev = const_cast<KirchhoffPlateSlot&>(src).getUBuf(src.prevIdx_);
+        float* dstCurr = getUBuf(curIdx_);
+        float* dstPrev = getUBuf(prevIdx_);
+        float* dstLapC = getLapBuf(curLapIdx_);
+        float* dstLapP = getLapBuf(prevLapIdx_);
+
+        // Scale amplitude conservatively when projecting onto a finer/stiffer mesh so high-k modes stay smooth
+        const float hRatio = static_cast<float>(phys_.h / std::max(1.0e-4, src.phys_.h));
+        const float kRatio = static_cast<float>(phys_.k / std::max(1.0e-6, src.phys_.k));
+        const float ampScale = 0.72f * std::min(1.15f, hRatio);
+
+        auto sampleSrc = [sNx, sNy, sSt](const float* buf, float fx, float fy) noexcept -> float
+        {
+            const float gx = std::max(1.0f, std::min(static_cast<float>(sNx - 2), fx * static_cast<float>(sNx - 1)));
+            const float gy = std::max(1.0f, std::min(static_cast<float>(sNy - 2), fy * static_cast<float>(sNy - 1)));
+            const int ix = std::min(sNx - 2, static_cast<int>(std::floor(gx)));
+            const int iy = std::min(sNy - 2, static_cast<int>(std::floor(gy)));
+            const float tx = gx - static_cast<float>(ix);
+            const float ty = gy - static_cast<float>(iy);
+            const float* r0 = buf + iy * sSt + ix;
+            const float* r1 = r0 + sSt;
+            return (1.0f - ty) * ((1.0f - tx) * r0[0] + tx * r0[1])
+                 + ty          * ((1.0f - tx) * r1[0] + tx * r1[1]);
+        };
+
+        for (int y = 1; y < ny - 1; ++y)
+        {
+            const float fy = static_cast<float>(y) / static_cast<float>(ny - 1);
+            for (int x = 1; x < nx - 1; ++x)
+            {
+                const float fx = static_cast<float>(x) / static_cast<float>(nx - 1);
+                const float uc = sampleSrc(srcCurr, fx, fy) * ampScale;
+                const float up = sampleSrc(srcPrev, fx, fy) * ampScale;
+                const float vel = uc - up;
+                dstCurr[y * st + x] = uc;
+                dstPrev[y * st + x] = uc - vel * kRatio;
+            }
+        }
+
+        // Prime cached Laplacians for both uCurr and uPrev so Pass 2 sees consistent initial curvature
+        for (int y = 1; y < ny - 1; ++y)
+        {
+            for (int x = 1; x < nx - 1; ++x)
+            {
+                const int idx = y * st + x;
+                dstLapC[idx] = dstCurr[idx - 1] + dstCurr[idx + 1] + dstCurr[idx - st] + dstCurr[idx + st] - 4.0f * dstCurr[idx];
+                dstLapP[idx] = dstPrev[idx - 1] + dstPrev[idx + 1] + dstPrev[idx - st] + dstPrev[idx + st] - 4.0f * dstPrev[idx];
+            }
+        }
+
+        brakeEnv_        = src.brakeEnv_;
+        freezeEnv_       = src.freezeEnv_;
+        energyEnv_       = src.energyEnv_ * 0.75f;
+        lastStrainRatio_ = src.lastStrainRatio_ * 0.75f;
+    }
+
+    void updateDynamicCoefficients(float tensionScale,
+                                   float decayTime,
+                                   float bassMult,
+                                   float highDamp,
                                    bool  damperBrake,
+                                   bool  freeze,
                                    float sizzleDrive,
+                                   float toneTiltDb,
+                                   float bloom,
                                    float driverX,
                                    float driverY,
                                    float pickupLX,
                                    float pickupLY,
                                    float pickupRX,
                                    float pickupRY,
-                                   bool  trueStereo) noexcept
+                                   bool  trueStereo,
+                                   bool  snapImmediate = false) noexcept
     {
-        const double ln10_3 = 3.0 * std::log(10.0);
-        const double effT60Low  = std::max(0.25, std::min(10.0, static_cast<double>(t60Low)));
-        const double effT60High = std::max(0.18, std::min(effT60Low, static_cast<double>(t60High)));
-
-        baseSigma0_ = ln10_3 / effT60Low;
-        const double gammaHigh = ln10_3 / effT60High;
-        const double omegaRef = 2.0 * M_PI * 8000.0;
-        baseSigma1_ = std::min(phys_.sigma1Max, std::max(0.0, (gammaHigh - baseSigma0_) * phys_.kappa / omegaRef));
-        phys_.sigma0 = baseSigma0_;
-        phys_.sigma1 = baseSigma1_;
-        brakeTarget_ = damperBrake ? 1.0f : 0.0f;
-
         const auto& mat = getAlloySpecs()[static_cast<size_t>(alloyIdx_)];
-        const double t60Mid = 0.58 * effT60Low + 0.42 * effT60High;
-        const double decayEnergyComp = std::pow(2.15 / std::max(0.30, t60Mid), 0.48);
+        const double tScale = std::max(0.25, std::min(2.50, static_cast<double>(tensionScale)));
+        targetC2_ = (mat.refTension * tScale) / (mat.density * phys_.thickness);
+        phys_.c2  = targetC2_;
+        const double h2 = phys_.h * phys_.h;
+        const double omegaGrid1D = std::sqrt(16.0 * phys_.kappa * phys_.kappa / (h2 * h2) + 4.0 * phys_.c2 / h2);
+        phys_.gridMaxFreq = std::min(0.45 * phys_.simSr, omegaGrid1D / (2.0 * M_PI));
+
+        const double ln10_3     = 3.0 * std::log(10.0);
+        const double effT60Mid  = std::max(0.15, std::min(20.0, static_cast<double>(decayTime)));
+        const double effBassMul = std::max(0.35, std::min(2.00, static_cast<double>(bassMult)));
+        const double effT60Low  = std::max(0.09, std::min(36.0, effT60Mid * effBassMul));
+        const double rho8k      = computeHighDecayRatio(highDamp);
+        const double effT60High = std::max(0.08, effT60Mid * rho8k);
+
+        const double gammaMid0 = ln10_3 / effT60Mid;
+        const double gammaLow  = ln10_3 / effT60Low;
+        const double gamma8k   = ln10_3 / effT60High;
+
+        const double omegaSpan = 2.0 * M_PI * (8000.0 - 1000.0);
+        baseSigma1_ = std::min(phys_.sigma1Max, std::max(0.0, (gamma8k - gammaMid0) * phys_.kappa / omegaSpan));
+
+        phys_.sigma0   = gammaMid0;
+        phys_.sigmaLow = gammaLow;
+        phys_.sigma1   = baseSigma1_;
+
+        // C^1-continuous signed Maxwell-Debye Anelastic Bass Relaxation Field across 1.00x!
+        //   targetSignedDeltaBass_ > 0 : Debye low-pass absorber (BASS x < 1.0)
+        //   targetSignedDeltaBass_ < 0 : Maxwell high-pass dashpot (BASS x > 1.0)
+        //   targetSignedDeltaBass_ = 0 : Exact viscous limit at BASS x == 1.00
+        targetGammaMid0_       = gammaMid0;
+        targetGammaLow_        = gammaLow;
+        targetSignedDeltaBass_ = std::max(-44.0, std::min(44.0, gammaLow - gammaMid0));
+
+        brakeTarget_  = damperBrake ? 1.0f : 0.0f;
+        freezeTarget_ = (freeze && !damperBrake) ? 1.0f : 0.0f;
+
+        // Exact finite-phrase Parseval reverberant energy integral: T_int(T60) = T_win * (1 - exp(-T60 / T_win))
+        constexpr double kPhraseWin = 2.65;
+        const double tLowInt    = kPhraseWin * (1.0 - std::exp(-effT60Low  / kPhraseWin));
+        const double tMidInt    = kPhraseWin * (1.0 - std::exp(-effT60Mid  / kPhraseWin));
+        const double tHighInt   = kPhraseWin * (1.0 - std::exp(-effT60High / kPhraseWin));
+        const double t60Percep  = 0.46 * tLowInt + 0.34 * tMidInt + 0.20 * tHighInt;
+        const double bassExp       = (effBassMul > 1.0) ? 0.90 : 0.78;
+        const double bassRatioComp = std::pow(1.0 / effBassMul, bassExp);
+        const double decayEnergyComp = std::pow(1.028 / std::max(0.16, t60Percep), 0.45) * bassRatioComp;
+
         const double refArea = mat.refLx * mat.refLy;
         const double curArea = phys_.lx * phys_.ly;
-        const double areaComp = std::pow(curArea / std::max(0.02, refArea), 0.47);
-        const double thickComp = std::pow(mat.refThickness / std::max(1e-6, phys_.thickness), 0.54);
+        const double areaComp = std::pow(curArea / std::max(0.02, refArea), 0.43);
+        const double thickComp = std::pow(mat.refThickness / std::max(1e-6, phys_.thickness), 0.50);
         const double refC2 = mat.refTension / (mat.density * mat.refThickness);
-        const double tensionComp = std::pow(refC2 / std::max(1.0, phys_.c2), 0.14);
+        const double tensionComp = std::pow(refC2 / std::max(1.0, phys_.c2), 0.45);
 
         const double tierHighLossComp = (phys_.simSr <= 13000.0) ? 1.24
                                       : (phys_.simSr <= 18000.0) ? 1.16
@@ -300,48 +476,169 @@ public:
                                                                  : 1.00;
 
         const double nlDrive = std::max(0.0, std::min(3.0, static_cast<double>(sizzleDrive)));
-        const double nlStiffMakeup = 1.0 + 0.115 * nlDrive;
+        const double nlStiffMakeup = 1.0 + 0.085 * nlDrive;
 
-        // 2D Dirac delta scaling (k^2 / h^2) compensated by tier CFL margin^2 keeps u(x,y,t) & strain identical across all 4 tiers!
         const double marginComp2 = (phys_.hMargin * phys_.hMargin) / (1.035 * 1.035);
-        const double hCapComp    = std::pow(phys_.h / std::max(1e-6, phys_.hMin * phys_.hMargin), 0.78);
-        baseForceMul_ = 3.20e5 * marginComp2 * phys_.kappa * (phys_.k * phys_.k) / (phys_.h * phys_.h);
+        const double hCapComp    = std::pow(phys_.h / std::max(1e-6, phys_.hMin * phys_.hMargin), 1.14);
+        baseForceMul_ = 3.20e5 * marginComp2 * phys_.kappa * (phys_.k * phys_.k) / h2;
         velReadoutScale_ = static_cast<float>((1.0 / phys_.k) * 6.26e-5 * decayEnergyComp * areaComp
                                               * thickComp * tensionComp * tierHighLossComp * nlStiffMakeup * hCapComp
                                               * static_cast<double>(mat.transducerGain));
 
+        // Physical Piezo Bending-Curvature Strain Readout (-delta_Lap(v) ~ (omega/kappa)*v normalized @ 1.5 kHz)
+        const double curvNorm = phys_.kappa / (2.0 * M_PI * 1500.0 * h2);
+        const float tiltNorm  = std::max(-1.0f, std::min(1.0f, toneTiltDb / 6.0f));
+        curvReadoutScale_     = velReadoutScale_ * static_cast<float>(curvNorm) * (0.28f * tiltNorm);
+        velTiltComp_          = 1.0f - 0.10f * tiltNorm;
+
+        targetVelReadout_  = velReadoutScale_ * velTiltComp_;
+        targetCurvReadout_ = curvReadoutScale_;
+
         nlEnabled_ = (nlDrive > 1e-3);
-        const double h2 = phys_.h * phys_.h;
         baseNlGlobalCap_ = 0.78 * kC2NlHeadroom * phys_.k * phys_.k / h2;
         baseNlLocalCap_  = 0.22 * kC2NlHeadroom * phys_.k * phys_.k / h2;
 
         const double hRef2 = (0.0058 * 0.0058) * (phys_.kappa / 0.7637);
         const double gradNorm = hRef2 / h2;
-        nlGlobalGain_ = static_cast<float>(nlDrive * 3.40 * gradNorm);
-        nlLocalGain_  = static_cast<float>(nlDrive * 0.85 * gradNorm);
+        targetNlGlobalGain_ = static_cast<float>(nlDrive * 3.40 * gradNorm);
+        targetNlLocalGain_  = static_cast<float>(nlDrive * 0.85 * gradNorm);
 
-        refreshStepMultipliers();
+        basePickupLX_ = pickupLX;
+        basePickupLY_ = pickupLY;
+        basePickupRX_ = pickupRX;
+        basePickupRY_ = pickupRY;
+        targetDriverX_ = driverX;
+        targetDriverY_ = driverY;
+        targetStereoBlend_ = trueStereo ? 1.0f : 0.0f;
+        trueStereo_        = trueStereo;
+        baseBloom_         = std::max(0.0f, std::min(1.0f, bloom));
 
-        trueStereo_ = trueStereo;
-        buildLocalizedDriverPatch(driverPatchL_, vkZoneL_, driverX, driverY);
-        if (trueStereo_)
+        if (!hasStepped_ || snapImmediate)
         {
-            const float dxR = std::max(0.12f, std::min(0.88f, 1.0f - driverX));
-            const float dyR = std::max(0.15f, std::min(0.85f, 1.0f - 0.85f * driverY + 0.08f));
-            buildLocalizedDriverPatch(driverPatchR_, vkZoneR_, dxR, dyR);
+            smoothC2_              = targetC2_;
+            smoothGammaMid0_       = targetGammaMid0_;
+            smoothGammaLow_        = targetGammaLow_;
+            smoothSignedDeltaBass_ = targetSignedDeltaBass_;
+            smoothSigma1_          = baseSigma1_;
+            smoothVelReadout_      = targetVelReadout_;
+            smoothCurvReadout_     = targetCurvReadout_;
+            nlGlobalGain_          = targetNlGlobalGain_;
+            nlLocalGain_           = targetNlLocalGain_;
+            smoothPickupLX_        = basePickupLX_;
+            smoothPickupLY_        = basePickupLY_;
+            smoothPickupRX_        = basePickupRX_;
+            smoothPickupRY_        = basePickupRY_;
+            livePickupLX_          = basePickupLX_;
+            livePickupLY_          = basePickupLY_;
+            livePickupRX_          = basePickupRX_;
+            livePickupRY_          = basePickupRY_;
+            smoothDriverX_         = targetDriverX_;
+            smoothDriverY_         = targetDriverY_;
+            stereoDriveBlend_      = targetStereoBlend_;
+
+            rebuildDriverPatches(smoothDriverX_, smoothDriverY_);
+            setPickupBilinear(pickupL_, livePickupLX_, livePickupLY_);
+            setPickupBilinear(pickupR_, livePickupRX_, livePickupRY_);
+            appliedPickupLX_ = livePickupLX_;
+            appliedPickupLY_ = livePickupLY_;
+            appliedPickupRX_ = livePickupRX_;
+            appliedPickupRY_ = livePickupRY_;
         }
 
-        setPickupBilinear(pickupL_, pickupLX, pickupLY);
-        setPickupBilinear(pickupR_, pickupRX, pickupRY);
+        refreshStepMultipliers();
     }
 
     inline void stepSample(float inL, float inR, float& outWetL, float& outWetR) noexcept
     {
+        hasStepped_ = true;
+        bool dirtyMult = false;
+
         if (std::abs(brakeTarget_ - brakeEnv_) > 1e-5f)
         {
             const float alpha = static_cast<float>(1.0 - std::exp(-1.0 / (0.018 * phys_.simSr)));
             brakeEnv_ += alpha * (brakeTarget_ - brakeEnv_);
+            dirtyMult = true;
+        }
+        if (std::abs(freezeTarget_ - freezeEnv_) > 1e-5f)
+        {
+            const float alpha = static_cast<float>(1.0 - std::exp(-1.0 / (0.022 * phys_.simSr)));
+            freezeEnv_ += alpha * (freezeTarget_ - freezeEnv_);
+            dirtyMult = true;
+        }
+
+        // Smooth physical PDE parameters per internal step (maintains exact Lyapunov passivity at every sample!)
+        const double pA = static_cast<double>(paramSmoothAlpha_);
+        if (std::abs(targetC2_ - smoothC2_) > 1e-4
+            || std::abs(targetGammaMid0_ - smoothGammaMid0_) > 1e-5
+            || std::abs(targetGammaLow_ - smoothGammaLow_) > 1e-5
+            || std::abs(targetSignedDeltaBass_ - smoothSignedDeltaBass_) > 1e-5
+            || std::abs(baseSigma1_ - smoothSigma1_) > 1e-9)
+        {
+            smoothC2_              += pA * (targetC2_              - smoothC2_);
+            smoothGammaMid0_       += pA * (targetGammaMid0_       - smoothGammaMid0_);
+            smoothGammaLow_        += pA * (targetGammaLow_        - smoothGammaLow_);
+            smoothSignedDeltaBass_ += pA * (targetSignedDeltaBass_ - smoothSignedDeltaBass_);
+            smoothSigma1_          += pA * (baseSigma1_            - smoothSigma1_);
+            dirtyMult = true;
+        }
+
+        if (dirtyMult || freezeEnv_ > 0.5f)
             refreshStepMultipliers();
+
+        // Smooth readout gains, nonlinear drive gains, stereo coil blend & XY coordinates per plate step
+        smoothVelReadout_  += paramSmoothAlpha_ * (targetVelReadout_    - smoothVelReadout_);
+        smoothCurvReadout_ += paramSmoothAlpha_ * (targetCurvReadout_   - smoothCurvReadout_);
+        nlGlobalGain_      += paramSmoothAlpha_ * (targetNlGlobalGain_  - nlGlobalGain_);
+        nlLocalGain_       += paramSmoothAlpha_ * (targetNlLocalGain_   - nlLocalGain_);
+        stereoDriveBlend_  += paramSmoothAlpha_ * (targetStereoBlend_   - stereoDriveBlend_);
+        nlEnabled_          = (nlGlobalGain_ > 1e-4f || targetNlGlobalGain_ > 1e-4f);
+
+        smoothDriverX_ += coordSmoothAlpha_ * (targetDriverX_ - smoothDriverX_);
+        smoothDriverY_ += coordSmoothAlpha_ * (targetDriverY_ - smoothDriverY_);
+        if (std::abs(smoothDriverX_ - builtDriverX_) * static_cast<float>(phys_.nx) > 0.04f
+            || std::abs(smoothDriverY_ - builtDriverY_) * static_cast<float>(phys_.ny) > 0.04f)
+        {
+            rebuildDriverPatches(smoothDriverX_, smoothDriverY_);
+        }
+
+        smoothPickupLX_ += coordSmoothAlpha_ * (basePickupLX_ - smoothPickupLX_);
+        smoothPickupLY_ += coordSmoothAlpha_ * (basePickupLY_ - smoothPickupLY_);
+        smoothPickupRX_ += coordSmoothAlpha_ * (basePickupRX_ - smoothPickupRX_);
+        smoothPickupRY_ += coordSmoothAlpha_ * (basePickupRY_ - smoothPickupRY_);
+
+        // Slow Quadrature Lissajous Thermal Pickup Micro-Orbit + continuous drag tracking
+        const float orbitDepth = 0.0015f + 0.0045f * baseBloom_ + 0.0075f * freezeEnv_;
+        if (++orbitSubCounter_ >= 16)
+        {
+            orbitSubCounter_ = 0;
+            const float dt16 = static_cast<float>(16.0 * phys_.k);
+            thermalPhase1_ += static_cast<float>(2.0 * M_PI * 0.173) * dt16;
+            thermalPhase2_ += static_cast<float>(2.0 * M_PI * 0.229) * dt16;
+            if (thermalPhase1_ > static_cast<float>(2.0 * M_PI)) thermalPhase1_ -= static_cast<float>(2.0 * M_PI);
+            if (thermalPhase2_ > static_cast<float>(2.0 * M_PI)) thermalPhase2_ -= static_cast<float>(2.0 * M_PI);
+
+            orbitOx1_ = orbitDepth * std::sin(thermalPhase1_);
+            orbitOy1_ = orbitDepth * std::cos(thermalPhase2_);
+            orbitOx2_ = orbitDepth * std::cos(thermalPhase1_);
+            orbitOy2_ = -orbitDepth * std::sin(thermalPhase2_);
+        }
+
+        livePickupLX_ = std::max(0.11f, std::min(0.89f, smoothPickupLX_ + orbitOx1_));
+        livePickupLY_ = std::max(0.14f, std::min(0.86f, smoothPickupLY_ + orbitOy1_));
+        livePickupRX_ = std::max(0.11f, std::min(0.89f, smoothPickupRX_ + orbitOx2_));
+        livePickupRY_ = std::max(0.14f, std::min(0.86f, smoothPickupRY_ + orbitOy2_));
+
+        if (std::abs(livePickupLX_ - appliedPickupLX_) > 1e-5f || std::abs(livePickupLY_ - appliedPickupLY_) > 1e-5f)
+        {
+            setPickupBilinear(pickupL_, livePickupLX_, livePickupLY_);
+            appliedPickupLX_ = livePickupLX_;
+            appliedPickupLY_ = livePickupLY_;
+        }
+        if (std::abs(livePickupRX_ - appliedPickupRX_) > 1e-5f || std::abs(livePickupRY_ - appliedPickupRY_) > 1e-5f)
+        {
+            setPickupBilinear(pickupR_, livePickupRX_, livePickupRY_);
+            appliedPickupRX_ = livePickupRX_;
+            appliedPickupRY_ = livePickupRY_;
         }
 
         const int nx = phys_.nx;
@@ -356,7 +653,6 @@ public:
 
         // ---------------------------------------------------------------------
         // Pass 1: 8-wide unrolled 5-point Laplacian + Green's First Identity
-        //         (-u * lap(u) == |grad u|^2) branchless strain accumulation.
         // ---------------------------------------------------------------------
         float totalGradSq = 0.0f;
 
@@ -471,7 +767,7 @@ public:
         const float meanStrain = 0.5f * totalGradSq * invCells;
 
         float aLapEff = aLapCurr_;
-        if (nlEnabled_)
+        if (nlEnabled_ && nlGlobalCap_ > 1e-9f)
         {
             const float strainNorm = fastTanhScalar(nlGlobalGain_ * meanStrain);
             aLapEff += nlGlobalCap_ * strainNorm;
@@ -481,7 +777,7 @@ public:
 
             const float omega440 = static_cast<float>(2.0 * M_PI * 440.0);
             const float km2      = omega440 / static_cast<float>(phys_.kappa);
-            const float dc2      = lastStrainRatio_ * static_cast<float>(0.78 * kC2NlHeadroom);
+            const float dc2      = lastStrainRatio_ * static_cast<float>(0.78 * kC2NlHeadroom) * (1.0f - freezeEnv_);
             const float freqMul  = std::sqrt(1.0f + (dc2 * km2) / (omega440 * omega440));
             lastShimmerCents_    = 1200.0f * std::log2(std::max(1.0f, freqMul));
         }
@@ -492,174 +788,370 @@ public:
         }
 
         // ---------------------------------------------------------------------
-        // Pass 2: 8-wide unrolled branchless Biharmonic + Berger update
-        //         (ZERO divisions, ZERO branches, 8 vector loads per 4 cells!)
+        // Pass 2: 8-wide unrolled Biharmonic + Berger (+ Optional Maxwell-Debye Bass Field)
         // ---------------------------------------------------------------------
         const float aC  = aCurr_;
         const float aP  = aPrev_;
         const float aBi = aBiharm_;
         const float aLp = aLapPrev_;
 
+        if (anelasticActive_)
+        {
+            float* __restrict qBuf = qBass_.data();
+            const float qA  = qAlpha_;
+            const float q1A = qOneMinusAlpha_;
+            const float cQ  = aBassQ_;
+
 #if defined(TEPPANYAKI_USE_NEON)
-        const float32x4_t vaC  = vdupq_n_f32(aC);
-        const float32x4_t vaP  = vdupq_n_f32(aP);
-        const float32x4_t vaBi = vdupq_n_f32(aBi);
-        const float32x4_t vaLc = vdupq_n_f32(aLapEff);
-        const float32x4_t vaLp = vdupq_n_f32(aLp);
+            const float32x4_t vaC  = vdupq_n_f32(aC);
+            const float32x4_t vaP  = vdupq_n_f32(aP);
+            const float32x4_t vaBi = vdupq_n_f32(aBi);
+            const float32x4_t vaLc = vdupq_n_f32(aLapEff);
+            const float32x4_t vaLp = vdupq_n_f32(aLp);
+            const float32x4_t vqA  = vdupq_n_f32(qA);
+            const float32x4_t vq1A = vdupq_n_f32(q1A);
+            const float32x4_t vcQ  = vdupq_n_f32(cQ);
 
-        for (int y = 1; y < ny - 1; ++y)
-        {
-            const float* rowUC = uCurr + y * st;
-            const float* rowUP = uPrev + y * st;
-            const float* rowLC = lapCurr + y * st;
-            const float* rowLU = rowLC - st;
-            const float* rowLD = rowLC + st;
-            const float* rowLP = lapPrev + y * st;
-            float* rowUN       = uNext + y * st;
-
-            int x = 1;
-            for (; x <= nx - 9; x += 8)
+            for (int y = 1; y < ny - 1; ++y)
             {
-                const float32x4_t lc0 = vld1q_f32(rowLC + x);
-                const float32x4_t lc1 = vld1q_f32(rowLC + x + 4);
-                const float32x4_t bi0 = vmlsq_f32(vaddq_f32(vaddq_f32(vld1q_f32(rowLC + x - 1), vld1q_f32(rowLC + x + 1)),
-                                                            vaddq_f32(vld1q_f32(rowLU + x),     vld1q_f32(rowLD + x))), lc0, vFour);
-                const float32x4_t bi1 = vmlsq_f32(vaddq_f32(vaddq_f32(vld1q_f32(rowLC + x + 3), vld1q_f32(rowLC + x + 5)),
-                                                            vaddq_f32(vld1q_f32(rowLU + x + 4), vld1q_f32(rowLD + x + 4))), lc1, vFour);
+                const float* rowUC = uCurr + y * st;
+                const float* rowUP = uPrev + y * st;
+                const float* rowLC = lapCurr + y * st;
+                const float* rowLU = rowLC - st;
+                const float* rowLD = rowLC + st;
+                const float* rowLP = lapPrev + y * st;
+                float* rowQ        = qBuf + y * st;
+                float* rowUN       = uNext + y * st;
 
-                float32x4_t un0 = vmulq_f32(vaC, vld1q_f32(rowUC + x));
-                un0 = vmlaq_f32(un0, vaP,  vld1q_f32(rowUP + x));
-                un0 = vmlaq_f32(un0, vaBi, bi0);
-                un0 = vmlaq_f32(un0, vaLc, lc0);
-                un0 = vmlaq_f32(un0, vaLp, vld1q_f32(rowLP + x));
+                int x = 1;
+                for (; x <= nx - 9; x += 8)
+                {
+                    const float32x4_t uc0 = vld1q_f32(rowUC + x);
+                    const float32x4_t uc1 = vld1q_f32(rowUC + x + 4);
+                    const float32x4_t up0 = vld1q_f32(rowUP + x);
+                    const float32x4_t up1 = vld1q_f32(rowUP + x + 4);
 
-                float32x4_t un1 = vmulq_f32(vaC, vld1q_f32(rowUC + x + 4));
-                un1 = vmlaq_f32(un1, vaP,  vld1q_f32(rowUP + x + 4));
-                un1 = vmlaq_f32(un1, vaBi, bi1);
-                un1 = vmlaq_f32(un1, vaLc, lc1);
-                un1 = vmlaq_f32(un1, vaLp, vld1q_f32(rowLP + x + 4));
+                    const float32x4_t lc0 = vld1q_f32(rowLC + x);
+                    const float32x4_t lc1 = vld1q_f32(rowLC + x + 4);
+                    const float32x4_t bi0 = vmlsq_f32(vaddq_f32(vaddq_f32(vld1q_f32(rowLC + x - 1), vld1q_f32(rowLC + x + 1)),
+                                                                vaddq_f32(vld1q_f32(rowLU + x),     vld1q_f32(rowLD + x))), lc0, vFour);
+                    const float32x4_t bi1 = vmlsq_f32(vaddq_f32(vaddq_f32(vld1q_f32(rowLC + x + 3), vld1q_f32(rowLC + x + 5)),
+                                                                vaddq_f32(vld1q_f32(rowLU + x + 4), vld1q_f32(rowLD + x + 4))), lc1, vFour);
 
-                vst1q_f32(rowUN + x,     un0);
-                vst1q_f32(rowUN + x + 4, un1);
+                    const float32x4_t qn0 = vmlaq_f32(vmulq_f32(vqA, vld1q_f32(rowQ + x)),     vq1A, vsubq_f32(uc0, up0));
+                    const float32x4_t qn1 = vmlaq_f32(vmulq_f32(vqA, vld1q_f32(rowQ + x + 4)), vq1A, vsubq_f32(uc1, up1));
+                    vst1q_f32(rowQ + x,     qn0);
+                    vst1q_f32(rowQ + x + 4, qn1);
+
+                    float32x4_t un0 = vmulq_f32(vaC, uc0);
+                    un0 = vmlaq_f32(un0, vaP,  up0);
+                    un0 = vmlaq_f32(un0, vaBi, bi0);
+                    un0 = vmlaq_f32(un0, vaLc, lc0);
+                    un0 = vmlaq_f32(un0, vaLp, vld1q_f32(rowLP + x));
+                    un0 = vmlaq_f32(un0, vcQ,  qn0);
+
+                    float32x4_t un1 = vmulq_f32(vaC, uc1);
+                    un1 = vmlaq_f32(un1, vaP,  up1);
+                    un1 = vmlaq_f32(un1, vaBi, bi1);
+                    un1 = vmlaq_f32(un1, vaLc, lc1);
+                    un1 = vmlaq_f32(un1, vaLp, vld1q_f32(rowLP + x + 4));
+                    un1 = vmlaq_f32(un1, vcQ,  qn1);
+
+                    vst1q_f32(rowUN + x,     un0);
+                    vst1q_f32(rowUN + x + 4, un1);
+                }
+                for (; x < nx - 1; ++x)
+                {
+                    const float uc = rowUC[x];
+                    const float up = rowUP[x];
+                    const float qn = qA * rowQ[x] + q1A * (uc - up);
+                    rowQ[x] = qn;
+                    const float lc = rowLC[x];
+                    const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
+                    rowUN[x] = aC * uc + aP * up + aBi * bi + aLapEff * lc + aLp * rowLP[x] + cQ * qn;
+                }
+                rowUN[0]      = 0.0f;
+                rowUN[nx - 1] = 0.0f;
             }
-            for (; x < nx - 1; ++x)
-            {
-                const float lc = rowLC[x];
-                const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
-                rowUN[x] = aC * rowUC[x] + aP * rowUP[x] + aBi * bi + aLapEff * lc + aLp * rowLP[x];
-            }
-            rowUN[0]      = 0.0f;
-            rowUN[nx - 1] = 0.0f;
-        }
 #elif defined(TEPPANYAKI_USE_SSE2)
-        const __m128 vaC  = _mm_set1_ps(aC);
-        const __m128 vaP  = _mm_set1_ps(aP);
-        const __m128 vaBi = _mm_set1_ps(aBi);
-        const __m128 vaLc = _mm_set1_ps(aLapEff);
-        const __m128 vaLp = _mm_set1_ps(aLp);
+            const __m128 vaC  = _mm_set1_ps(aC);
+            const __m128 vaP  = _mm_set1_ps(aP);
+            const __m128 vaBi = _mm_set1_ps(aBi);
+            const __m128 vaLc = _mm_set1_ps(aLapEff);
+            const __m128 vaLp = _mm_set1_ps(aLp);
+            const __m128 vqA  = _mm_set1_ps(qA);
+            const __m128 vq1A = _mm_set1_ps(q1A);
+            const __m128 vcQ  = _mm_set1_ps(cQ);
 
-        for (int y = 1; y < ny - 1; ++y)
-        {
-            const float* rowUC = uCurr + y * st;
-            const float* rowUP = uPrev + y * st;
-            const float* rowLC = lapCurr + y * st;
-            const float* rowLU = rowLC - st;
-            const float* rowLD = rowLC + st;
-            const float* rowLP = lapPrev + y * st;
-            float* rowUN       = uNext + y * st;
-
-            int x = 1;
-            for (; x <= nx - 9; x += 8)
+            for (int y = 1; y < ny - 1; ++y)
             {
-                const __m128 lc0 = _mm_loadu_ps(rowLC + x);
-                const __m128 lc1 = _mm_loadu_ps(rowLC + x + 4);
-                const __m128 bi0 = _mm_sub_ps(_mm_add_ps(_mm_add_ps(_mm_loadu_ps(rowLC + x - 1), _mm_loadu_ps(rowLC + x + 1)),
-                                                         _mm_add_ps(_mm_loadu_ps(rowLU + x),     _mm_loadu_ps(rowLD + x))),
-                                              _mm_mul_ps(lc0, vFour));
-                const __m128 bi1 = _mm_sub_ps(_mm_add_ps(_mm_add_ps(_mm_loadu_ps(rowLC + x + 3), _mm_loadu_ps(rowLC + x + 5)),
-                                                         _mm_add_ps(_mm_loadu_ps(rowLU + x + 4), _mm_loadu_ps(rowLD + x + 4))),
-                                              _mm_mul_ps(lc1, vFour));
+                const float* rowUC = uCurr + y * st;
+                const float* rowUP = uPrev + y * st;
+                const float* rowLC = lapCurr + y * st;
+                const float* rowLU = rowLC - st;
+                const float* rowLD = rowLC + st;
+                const float* rowLP = lapPrev + y * st;
+                float* rowQ        = qBuf + y * st;
+                float* rowUN       = uNext + y * st;
 
-                __m128 un0 = _mm_mul_ps(vaC, _mm_loadu_ps(rowUC + x));
-                un0 = _mm_add_ps(un0, _mm_mul_ps(vaP,  _mm_loadu_ps(rowUP + x)));
-                un0 = _mm_add_ps(un0, _mm_mul_ps(vaBi, bi0));
-                un0 = _mm_add_ps(un0, _mm_mul_ps(vaLc, lc0));
-                un0 = _mm_add_ps(un0, _mm_mul_ps(vaLp, _mm_loadu_ps(rowLP + x)));
+                int x = 1;
+                for (; x <= nx - 9; x += 8)
+                {
+                    const __m128 uc0 = _mm_loadu_ps(rowUC + x);
+                    const __m128 uc1 = _mm_loadu_ps(rowUC + x + 4);
+                    const __m128 up0 = _mm_loadu_ps(rowUP + x);
+                    const __m128 up1 = _mm_loadu_ps(rowUP + x + 4);
 
-                __m128 un1 = _mm_mul_ps(vaC, _mm_loadu_ps(rowUC + x + 4));
-                un1 = _mm_add_ps(un1, _mm_mul_ps(vaP,  _mm_loadu_ps(rowUP + x + 4)));
-                un1 = _mm_add_ps(un1, _mm_mul_ps(vaBi, bi1));
-                un1 = _mm_add_ps(un1, _mm_mul_ps(vaLc, lc1));
-                un1 = _mm_add_ps(un1, _mm_mul_ps(vaLp, _mm_loadu_ps(rowLP + x + 4)));
+                    const __m128 lc0 = _mm_loadu_ps(rowLC + x);
+                    const __m128 lc1 = _mm_loadu_ps(rowLC + x + 4);
+                    const __m128 bi0 = _mm_sub_ps(_mm_add_ps(_mm_add_ps(_mm_loadu_ps(rowLC + x - 1), _mm_loadu_ps(rowLC + x + 1)),
+                                                             _mm_add_ps(_mm_loadu_ps(rowLU + x),     _mm_loadu_ps(rowLD + x))),
+                                                  _mm_mul_ps(lc0, vFour));
+                    const __m128 bi1 = _mm_sub_ps(_mm_add_ps(_mm_add_ps(_mm_loadu_ps(rowLC + x + 3), _mm_loadu_ps(rowLC + x + 5)),
+                                                             _mm_add_ps(_mm_loadu_ps(rowLU + x + 4), _mm_loadu_ps(rowLD + x + 4))),
+                                                  _mm_mul_ps(lc1, vFour));
 
-                _mm_storeu_ps(rowUN + x,     un0);
-                _mm_storeu_ps(rowUN + x + 4, un1);
+                    const __m128 qn0 = _mm_add_ps(_mm_mul_ps(vqA, _mm_loadu_ps(rowQ + x)),     _mm_mul_ps(vq1A, _mm_sub_ps(uc0, up0)));
+                    const __m128 qn1 = _mm_add_ps(_mm_mul_ps(vqA, _mm_loadu_ps(rowQ + x + 4)), _mm_mul_ps(vq1A, _mm_sub_ps(uc1, up1)));
+                    _mm_storeu_ps(rowQ + x,     qn0);
+                    _mm_storeu_ps(rowQ + x + 4, qn1);
+
+                    __m128 un0 = _mm_mul_ps(vaC, uc0);
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vaP,  up0));
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vaBi, bi0));
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vaLc, lc0));
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vaLp, _mm_loadu_ps(rowLP + x)));
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vcQ,  qn0));
+
+                    __m128 un1 = _mm_mul_ps(vaC, uc1);
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vaP,  up1));
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vaBi, bi1));
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vaLc, lc1));
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vaLp, _mm_loadu_ps(rowLP + x + 4)));
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vcQ,  qn1));
+
+                    _mm_storeu_ps(rowUN + x,     un0);
+                    _mm_storeu_ps(rowUN + x + 4, un1);
+                }
+                for (; x < nx - 1; ++x)
+                {
+                    const float uc = rowUC[x];
+                    const float up = rowUP[x];
+                    const float qn = qA * rowQ[x] + q1A * (uc - up);
+                    rowQ[x] = qn;
+                    const float lc = rowLC[x];
+                    const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
+                    rowUN[x] = aC * uc + aP * up + aBi * bi + aLapEff * lc + aLp * rowLP[x] + cQ * qn;
+                }
+                rowUN[0]      = 0.0f;
+                rowUN[nx - 1] = 0.0f;
             }
-            for (; x < nx - 1; ++x)
-            {
-                const float lc = rowLC[x];
-                const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
-                rowUN[x] = aC * rowUC[x] + aP * rowUP[x] + aBi * bi + aLapEff * lc + aLp * rowLP[x];
-            }
-            rowUN[0]      = 0.0f;
-            rowUN[nx - 1] = 0.0f;
-        }
 #else
-        for (int y = 1; y < ny - 1; ++y)
-        {
-            const float* rowUC = uCurr + y * st;
-            const float* rowUP = uPrev + y * st;
-            const float* rowLC = lapCurr + y * st;
-            const float* rowLU = rowLC - st;
-            const float* rowLD = rowLC + st;
-            const float* rowLP = lapPrev + y * st;
-            float* rowUN       = uNext + y * st;
-
-            for (int x = 1; x < nx - 1; ++x)
+            for (int y = 1; y < ny - 1; ++y)
             {
-                const float lc = rowLC[x];
-                const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
-                rowUN[x] = aC * rowUC[x] + aP * rowUP[x] + aBi * bi + aLapEff * lc + aLp * rowLP[x];
+                const float* rowUC = uCurr + y * st;
+                const float* rowUP = uPrev + y * st;
+                const float* rowLC = lapCurr + y * st;
+                const float* rowLU = rowLC - st;
+                const float* rowLD = rowLC + st;
+                const float* rowLP = lapPrev + y * st;
+                float* rowQ        = qBuf + y * st;
+                float* rowUN       = uNext + y * st;
+
+                for (int x = 1; x < nx - 1; ++x)
+                {
+                    const float uc = rowUC[x];
+                    const float up = rowUP[x];
+                    const float qn = qA * rowQ[x] + q1A * (uc - up);
+                    rowQ[x] = qn;
+                    const float lc = rowLC[x];
+                    const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
+                    rowUN[x] = aC * uc + aP * up + aBi * bi + aLapEff * lc + aLp * rowLP[x] + cQ * qn;
+                }
+                rowUN[0]      = 0.0f;
+                rowUN[nx - 1] = 0.0f;
             }
-            rowUN[0]      = 0.0f;
-            rowUN[nx - 1] = 0.0f;
-        }
 #endif
+        }
+        else
+        {
+#if defined(TEPPANYAKI_USE_NEON)
+            const float32x4_t vaC  = vdupq_n_f32(aC);
+            const float32x4_t vaP  = vdupq_n_f32(aP);
+            const float32x4_t vaBi = vdupq_n_f32(aBi);
+            const float32x4_t vaLc = vdupq_n_f32(aLapEff);
+            const float32x4_t vaLp = vdupq_n_f32(aLp);
+
+            for (int y = 1; y < ny - 1; ++y)
+            {
+                const float* rowUC = uCurr + y * st;
+                const float* rowUP = uPrev + y * st;
+                const float* rowLC = lapCurr + y * st;
+                const float* rowLU = rowLC - st;
+                const float* rowLD = rowLC + st;
+                const float* rowLP = lapPrev + y * st;
+                float* rowUN       = uNext + y * st;
+
+                int x = 1;
+                for (; x <= nx - 9; x += 8)
+                {
+                    const float32x4_t lc0 = vld1q_f32(rowLC + x);
+                    const float32x4_t lc1 = vld1q_f32(rowLC + x + 4);
+                    const float32x4_t bi0 = vmlsq_f32(vaddq_f32(vaddq_f32(vld1q_f32(rowLC + x - 1), vld1q_f32(rowLC + x + 1)),
+                                                                vaddq_f32(vld1q_f32(rowLU + x),     vld1q_f32(rowLD + x))), lc0, vFour);
+                    const float32x4_t bi1 = vmlsq_f32(vaddq_f32(vaddq_f32(vld1q_f32(rowLC + x + 3), vld1q_f32(rowLC + x + 5)),
+                                                                vaddq_f32(vld1q_f32(rowLU + x + 4), vld1q_f32(rowLD + x + 4))), lc1, vFour);
+
+                    float32x4_t un0 = vmulq_f32(vaC, vld1q_f32(rowUC + x));
+                    un0 = vmlaq_f32(un0, vaP,  vld1q_f32(rowUP + x));
+                    un0 = vmlaq_f32(un0, vaBi, bi0);
+                    un0 = vmlaq_f32(un0, vaLc, lc0);
+                    un0 = vmlaq_f32(un0, vaLp, vld1q_f32(rowLP + x));
+
+                    float32x4_t un1 = vmulq_f32(vaC, vld1q_f32(rowUC + x + 4));
+                    un1 = vmlaq_f32(un1, vaP,  vld1q_f32(rowUP + x + 4));
+                    un1 = vmlaq_f32(un1, vaBi, bi1);
+                    un1 = vmlaq_f32(un1, vaLc, lc1);
+                    un1 = vmlaq_f32(un1, vaLp, vld1q_f32(rowLP + x + 4));
+
+                    vst1q_f32(rowUN + x,     un0);
+                    vst1q_f32(rowUN + x + 4, un1);
+                }
+                for (; x < nx - 1; ++x)
+                {
+                    const float lc = rowLC[x];
+                    const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
+                    rowUN[x] = aC * rowUC[x] + aP * rowUP[x] + aBi * bi + aLapEff * lc + aLp * rowLP[x];
+                }
+                rowUN[0]      = 0.0f;
+                rowUN[nx - 1] = 0.0f;
+            }
+#elif defined(TEPPANYAKI_USE_SSE2)
+            const __m128 vaC  = _mm_set1_ps(aC);
+            const __m128 vaP  = _mm_set1_ps(aP);
+            const __m128 vaBi = _mm_set1_ps(aBi);
+            const __m128 vaLc = _mm_set1_ps(aLapEff);
+            const __m128 vaLp = _mm_set1_ps(aLp);
+
+            for (int y = 1; y < ny - 1; ++y)
+            {
+                const float* rowUC = uCurr + y * st;
+                const float* rowUP = uPrev + y * st;
+                const float* rowLC = lapCurr + y * st;
+                const float* rowLU = rowLC - st;
+                const float* rowLD = rowLC + st;
+                const float* rowLP = lapPrev + y * st;
+                float* rowUN       = uNext + y * st;
+
+                int x = 1;
+                for (; x <= nx - 9; x += 8)
+                {
+                    const __m128 lc0 = _mm_loadu_ps(rowLC + x);
+                    const __m128 lc1 = _mm_loadu_ps(rowLC + x + 4);
+                    const __m128 bi0 = _mm_sub_ps(_mm_add_ps(_mm_add_ps(_mm_loadu_ps(rowLC + x - 1), _mm_loadu_ps(rowLC + x + 1)),
+                                                             _mm_add_ps(_mm_loadu_ps(rowLU + x),     _mm_loadu_ps(rowLD + x))),
+                                                  _mm_mul_ps(lc0, vFour));
+                    const __m128 bi1 = _mm_sub_ps(_mm_add_ps(_mm_add_ps(_mm_loadu_ps(rowLC + x + 3), _mm_loadu_ps(rowLC + x + 5)),
+                                                             _mm_add_ps(_mm_loadu_ps(rowLU + x + 4), _mm_loadu_ps(rowLD + x + 4))),
+                                                  _mm_mul_ps(lc1, vFour));
+
+                    __m128 un0 = _mm_mul_ps(vaC, _mm_loadu_ps(rowUC + x));
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vaP,  _mm_loadu_ps(rowUP + x)));
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vaBi, bi0));
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vaLc, lc0));
+                    un0 = _mm_add_ps(un0, _mm_mul_ps(vaLp, _mm_loadu_ps(rowLP + x)));
+
+                    __m128 un1 = _mm_mul_ps(vaC, _mm_loadu_ps(rowUC + x + 4));
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vaP,  _mm_loadu_ps(rowUP + x + 4)));
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vaBi, bi1));
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vaLc, lc1));
+                    un1 = _mm_add_ps(un1, _mm_mul_ps(vaLp, _mm_loadu_ps(rowLP + x + 4)));
+
+                    _mm_storeu_ps(rowUN + x,     un0);
+                    _mm_storeu_ps(rowUN + x + 4, un1);
+                }
+                for (; x < nx - 1; ++x)
+                {
+                    const float lc = rowLC[x];
+                    const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
+                    rowUN[x] = aC * rowUC[x] + aP * rowUP[x] + aBi * bi + aLapEff * lc + aLp * rowLP[x];
+                }
+                rowUN[0]      = 0.0f;
+                rowUN[nx - 1] = 0.0f;
+            }
+#else
+            for (int y = 1; y < ny - 1; ++y)
+            {
+                const float* rowUC = uCurr + y * st;
+                const float* rowUP = uPrev + y * st;
+                const float* rowLC = lapCurr + y * st;
+                const float* rowLU = rowLC - st;
+                const float* rowLD = rowLC + st;
+                const float* rowLP = lapPrev + y * st;
+                float* rowUN       = uNext + y * st;
+
+                for (int x = 1; x < nx - 1; ++x)
+                {
+                    const float lc = rowLC[x];
+                    const float bi = rowLC[x - 1] + rowLC[x + 1] + rowLU[x] + rowLD[x] - 4.0f * lc;
+                    rowUN[x] = aC * rowUC[x] + aP * rowUP[x] + aBi * bi + aLapEff * lc + aLp * rowLP[x];
+                }
+                rowUN[0]      = 0.0f;
+                rowUN[nx - 1] = 0.0f;
+            }
+#endif
+        }
 
         // ---------------------------------------------------------------------
         // Strategy A: Localized Near-Driver Conservative Cubic Von Karman Zone
+        //             (Smoothly relaxed during Cryogenic Freeze to prevent FPUT pile-up)
         // ---------------------------------------------------------------------
-        if (nlEnabled_)
+        if (nlEnabled_ && nlLocalCap_ > 1e-9f)
         {
             applyLocalizedVonKarmanZone(uCurr, uNext, vkZoneL_);
-            if (trueStereo_)
+            if (stereoDriveBlend_ > 0.01f)
                 applyLocalizedVonKarmanZone(uCurr, uNext, vkZoneR_);
         }
 
         // ---------------------------------------------------------------------
-        // Localized Moving-Coil Driver Excitation
+        // Localized Moving-Coil Driver Excitation (Smooth Mono <-> Dual Blend, Gated when Frozen)
         // ---------------------------------------------------------------------
-        if (trueStereo_)
+        if (forceScale_ > 1e-12f)
         {
-            injectDriverPatch(uNext, driverPatchL_, forceScale_ * 0.65f * inL);
-            injectDriverPatch(uNext, driverPatchR_, forceScale_ * 0.65f * inR);
-        }
-        else
-        {
-            const float monoDrive = 0.5f * (inL + inR);
-            injectDriverPatch(uNext, driverPatchL_, forceScale_ * monoDrive);
+            const float monoForce = forceScale_ * (0.5f * (inL + inR));
+            const float stForceL  = forceScale_ * (0.585f * inL);
+            const float stForceR  = forceScale_ * (0.585f * inR);
+            const float b         = stereoDriveBlend_;
+            injectDriverPatch(uNext, driverPatchL_, (1.0f - b) * monoForce + b * stForceL);
+            if (b > 1e-4f)
+                injectDriverPatch(uNext, driverPatchR_, b * stForceR);
         }
 
         // ---------------------------------------------------------------------
-        // Bilinear Stereo Piezo Velocity Pickups: v = (uNext - uCurr) / k
+        // Smoothed Bilinear Stereo Piezo Velocity + Bending-Curvature Strain Pickups
         // ---------------------------------------------------------------------
         const float uNextL = readBilinear(uNext, pickupL_);
         const float uCurrL = readBilinear(uCurr, pickupL_);
         const float uNextR = readBilinear(uNext, pickupR_);
         const float uCurrR = readBilinear(uCurr, pickupR_);
 
-        outWetL = (uNextL - uCurrL) * velReadoutScale_;
-        outWetR = (uNextR - uCurrR) * velReadoutScale_;
+        float wetL = (uNextL - uCurrL) * smoothVelReadout_;
+        float wetR = (uNextR - uCurrR) * smoothVelReadout_;
+
+        if (std::abs(smoothCurvReadout_) > 1e-9f)
+        {
+            const float lapCurrL = readBilinear(lapCurr, pickupL_);
+            const float lapPrevL = readBilinear(lapPrev, pickupL_);
+            const float lapCurrR = readBilinear(lapCurr, pickupR_);
+            const float lapPrevR = readBilinear(lapPrev, pickupR_);
+
+            // Surface bending-strain rate: -d/dt(nabla^2 u) emphasizes crisp flexural whip
+            wetL -= (lapCurrL - lapPrevL) * smoothCurvReadout_;
+            wetR -= (lapCurrR - lapPrevR) * smoothCurvReadout_;
+        }
+
+        outWetL = wetL;
+        outWetR = wetR;
 
         if (!std::isfinite(outWetL) || !std::isfinite(outWetR))
         {
@@ -680,7 +1172,12 @@ public:
         std::swap(curLapIdx_, prevLapIdx_);
     }
 
-    void captureSnapshot(WavefieldSnapshot& snap, float t60Low, bool damperBrake, bool sleeping) const noexcept
+    void captureSnapshot(WavefieldSnapshot& snap,
+                         float decayTime,
+                         bool damperBrake,
+                         bool freeze,
+                         float duckRedDb,
+                         bool sleeping) const noexcept
     {
         const float* uCurr = const_cast<KirchhoffPlateSlot*>(this)->getUBuf(curIdx_);
         const int nx = phys_.nx;
@@ -701,17 +1198,26 @@ public:
             }
         }
 
-        snap.gridNx       = nx;
-        snap.gridNy       = ny;
-        snap.physLx       = static_cast<float>(phys_.lx);
-        snap.physLy       = static_cast<float>(phys_.ly);
-        snap.physThickMm  = static_cast<float>(phys_.thickness * 1000.0);
-        snap.kappa        = static_cast<float>(phys_.kappa);
-        snap.estModes20k  = phys_.estModes20k;
-        snap.strainPct    = sleeping ? 0.0f : std::min(100.0f, lastStrainRatio_ * 100.0f);
-        snap.shimmerCents = sleeping ? 0.0f : lastShimmerCents_;
-        snap.damperGapMm  = damperBrake ? 0.0f : std::min(38.0f, 3.8f * t60Low);
-        snap.isSleeping   = sleeping;
+        // Map 0.15..20s log-perceptually onto 0..38 mm EMT motorized damper pad travel
+        const float normPad = std::min(1.0f, std::log2(1.0f + std::max(0.0f, decayTime)) / std::log2(21.0f));
+
+        snap.gridNx          = nx;
+        snap.gridNy          = ny;
+        snap.physLx          = static_cast<float>(phys_.lx);
+        snap.physLy          = static_cast<float>(phys_.ly);
+        snap.physThickMm     = static_cast<float>(phys_.thickness * 1000.0);
+        snap.kappa           = static_cast<float>(phys_.kappa);
+        snap.estModes20k     = phys_.estModes20k;
+        snap.strainPct       = sleeping ? 0.0f : std::min(100.0f, lastStrainRatio_ * 100.0f);
+        snap.shimmerCents    = sleeping ? 0.0f : lastShimmerCents_;
+        snap.damperGapMm     = damperBrake ? 0.0f : (freeze ? 38.0f : (38.0f * normPad));
+        snap.duckReductionDb = duckRedDb;
+        snap.livePickupLX    = livePickupLX_;
+        snap.livePickupLY    = livePickupLY_;
+        snap.livePickupRX    = livePickupRX_;
+        snap.livePickupRY    = livePickupRY_;
+        snap.isSleeping      = sleeping;
+        snap.isFrozen        = freeze && !damperBrake;
     }
 
     const DerivedPhysics& getPhysics() const noexcept { return phys_; }
@@ -721,7 +1227,7 @@ public:
 private:
     static constexpr int kPatchRadius = 4;
     static constexpr int kPatchWidth  = 2 * kPatchRadius + 1;
-    static constexpr int kVkRadius    = 6; // 13x13 localized conservative Von Karman impact zone
+    static constexpr int kVkRadius    = 6;
 
     struct DriverPatch
     {
@@ -750,7 +1256,6 @@ private:
         const float cap  = nlLocalCap_;
         const float gain = nlLocalGain_;
 
-        // Conservative flux evaluation: F_x[i+1/2] tapered to 0 outside zone so sum(div F) == 0!
         for (int y = zone.y0; y <= zone.y1; ++y)
         {
             const float* rC = uCurr + y * st;
@@ -758,7 +1263,7 @@ private:
             const float* rD = rC + st;
             float* rN       = uNext + y * st;
 
-            float fxPrev = 0.0f; // Zero flux entering left boundary of impact zone
+            float fxPrev = 0.0f;
             for (int x = zone.x0; x <= zone.x1; ++x)
             {
                 const float uc = rC[x];
@@ -774,21 +1279,75 @@ private:
 
     inline void refreshStepMultipliers() noexcept
     {
-        const double k  = phys_.k;
-        const double h2 = phys_.h * phys_.h;
-        double sigma0   = baseSigma0_ + static_cast<double>(brakeEnv_) * 85.0;
-        double sigma1   = std::min(phys_.sigma1Max, baseSigma1_ + static_cast<double>(brakeEnv_) * 0.50 * phys_.sigma1Max);
+        const double k     = phys_.k;
+        const double h2    = phys_.h * phys_.h;
+        const double unFrz = std::max(0.0, 1.0 - static_cast<double>(freezeEnv_));
 
-        const double denom = 1.0 + sigma0 * k;
-        aCurr_       = static_cast<float>(2.0 / denom);
-        aPrev_       = static_cast<float>(-(1.0 - sigma0 * k) / denom);
+        // Soft FPUT / RMS energy ceiling guard during infinite Cryogenic Freeze
+        double freezeSafetySigma = 0.0;
+        if (freezeEnv_ > 0.5f && energyEnv_ > 0.42f)
+            freezeSafetySigma = static_cast<double>(energyEnv_ - 0.42f) * 4.0;
+
+        // C^1-continuous Debye (signedDelta >= 0) <-> Maxwell (signedDelta < 0) crossing at BASS x = 1.00
+        const bool isDebye = (smoothSignedDeltaBass_ >= 0.0);
+        const double baseVisc = isDebye ? smoothGammaMid0_ : smoothGammaLow_;
+        const double absDelta = std::abs(smoothSignedDeltaBass_);
+
+        const double sigmaVisc = baseVisc * unFrz + freezeSafetySigma + static_cast<double>(brakeEnv_) * 85.0;
+        const double sigma1MinFrz = 1.2e-7 * static_cast<double>(freezeEnv_);
+        const double sigma1 = std::min(phys_.sigma1Max,
+                                       std::max(sigma1MinFrz, smoothSigma1_ * unFrz) + static_cast<double>(brakeEnv_) * 0.50 * phys_.sigma1Max);
+
+        const double denom = 1.0 + sigmaVisc * k;
+        double aC = 2.0 / denom;
+        double aP = -(1.0 - sigmaVisc * k) / denom;
+
+        const bool wantAnelastic = (absDelta > 1.0e-3 && unFrz > 0.005);
+        if (wantAnelastic)
+        {
+            if (!anelasticActive_)
+            {
+                const size_t activeFloats = static_cast<size_t>(std::min<int>(kMaxBufferFloats, phys_.stride * phys_.ny));
+                std::fill_n(qBass_.data(), activeFloats, 0.0f);
+            }
+            anelasticActive_ = true;
+            const double gAnel = (2.0 * absDelta * unFrz * k) / denom;
+            if (isDebye)
+            {
+                aBassQ_ = static_cast<float>(-gAnel);
+            }
+            else
+            {
+                aC -= gAnel;
+                aP += gAnel;
+                aBassQ_ = static_cast<float>(+gAnel);
+            }
+        }
+        else
+        {
+            anelasticActive_ = false;
+            aBassQ_ = 0.0f;
+        }
+
+        aCurr_       = static_cast<float>(aC);
+        aPrev_       = static_cast<float>(aP);
         const double mu = (phys_.kappa * k) / h2;
         aBiharm_     = static_cast<float>(-(mu * mu) / denom);
-        aLapCurr_    = static_cast<float>(((phys_.c2 * k * k + 2.0 * sigma1 * k) / h2) / denom);
+        aLapCurr_    = static_cast<float>(((smoothC2_ * k * k + 2.0 * sigma1 * k) / h2) / denom);
         aLapPrev_    = static_cast<float>((-2.0 * sigma1 * k / h2) / denom);
-        forceScale_  = static_cast<float>(baseForceMul_ / denom);
-        nlGlobalCap_ = static_cast<float>(baseNlGlobalCap_ / denom);
-        nlLocalCap_  = static_cast<float>(baseNlLocalCap_ / denom);
+        forceScale_  = static_cast<float>((baseForceMul_ * unFrz) / denom);
+        nlGlobalCap_ = static_cast<float>((baseNlGlobalCap_ * unFrz) / denom);
+        nlLocalCap_  = static_cast<float>((baseNlLocalCap_ * unFrz) / denom);
+    }
+
+    inline void rebuildDriverPatches(float drvX, float drvY) noexcept
+    {
+        builtDriverX_ = drvX;
+        builtDriverY_ = drvY;
+        buildLocalizedDriverPatch(driverPatchL_, vkZoneL_, drvX, drvY);
+        const float dxR = std::max(0.12f, std::min(0.88f, 1.0f - drvX));
+        const float dyR = std::max(0.15f, std::min(0.85f, 1.0f - 0.85f * drvY + 0.08f));
+        buildLocalizedDriverPatch(driverPatchR_, vkZoneR_, dxR, dyR);
     }
 
     float* getUBuf(int idx) noexcept
@@ -896,33 +1455,71 @@ private:
 
     std::vector<float> u0_, u1_, u2_;
     std::vector<float> lap0_, lap1_;
+    std::vector<float> qBass_;
     int curIdx_ = 0, prevIdx_ = 1, nextIdx_ = 2;
     int curLapIdx_ = 0, prevLapIdx_ = 1;
 
-    double baseSigma0_      = 2.15;
-    double baseSigma1_      = 0.0001;
+    double targetC2_              = 178.34, smoothC2_              = 178.34;
+    double targetGammaMid0_       = 2.15,   smoothGammaMid0_       = 2.15;
+    double targetGammaLow_        = 2.05,   smoothGammaLow_        = 2.05;
+    double targetSignedDeltaBass_ = 0.0,    smoothSignedDeltaBass_ = 0.0;
+    bool   anelasticActive_       = false;
+    bool   hasStepped_            = false;
+    float  qAlpha_                = 0.90f;
+    float  qOneMinusAlpha_        = 0.10f;
+    float  aBassQ_                = 0.0f;
+    float  paramSmoothAlpha_      = 0.01f;
+    float  coordSmoothAlpha_      = 0.015f;
+
+    double baseSigma1_      = 0.0001, smoothSigma1_ = 0.0001;
     double baseForceMul_    = 1.0;
     double baseNlGlobalCap_ = 0.0;
     double baseNlLocalCap_  = 0.0;
 
-    float aCurr_           = 1.999f;
-    float aPrev_           = -0.999f;
-    float aBiharm_         = -0.02f;
-    float aLapCurr_        = 0.002f;
-    float aLapPrev_        = -0.001f;
-    float forceScale_      = 1.0f;
-    float velReadoutScale_ = 1.0f;
-    float brakeTarget_     = 0.0f;
-    float brakeEnv_        = 0.0f;
+    float aCurr_             = 1.999f;
+    float aPrev_             = -0.999f;
+    float aBiharm_           = -0.02f;
+    float aLapCurr_          = 0.002f;
+    float aLapPrev_          = -0.001f;
+    float forceScale_        = 1.0f;
+    float velReadoutScale_   = 1.0f;
+    float velTiltComp_       = 1.0f;
+    float curvReadoutScale_  = 0.0f;
+    float targetVelReadout_  = 1.0f, smoothVelReadout_  = 1.0f;
+    float targetCurvReadout_ = 0.0f, smoothCurvReadout_ = 0.0f;
 
-    bool  nlEnabled_       = false;
-    float nlGlobalCap_     = 0.0f;
-    float nlLocalCap_      = 0.0f;
-    float nlGlobalGain_    = 0.0f;
-    float nlLocalGain_     = 0.0f;
-    float lastStrainRatio_ = 0.0f;
-    float lastShimmerCents_= 0.0f;
-    float energyEnv_       = 0.0f;
+    float brakeTarget_      = 0.0f;
+    float brakeEnv_         = 0.0f;
+    float freezeTarget_     = 0.0f;
+    float freezeEnv_        = 0.0f;
+
+    float basePickupLX_    = 0.68f, basePickupLY_    = 0.29f;
+    float basePickupRX_    = 0.24f, basePickupRY_    = 0.74f;
+    float smoothPickupLX_  = 0.68f, smoothPickupLY_  = 0.29f;
+    float smoothPickupRX_  = 0.24f, smoothPickupRY_  = 0.74f;
+    float livePickupLX_    = 0.68f, livePickupLY_    = 0.29f;
+    float livePickupRX_    = 0.24f, livePickupRY_    = 0.74f;
+    float appliedPickupLX_ = -1.0f, appliedPickupLY_ = -1.0f;
+    float appliedPickupRX_ = -1.0f, appliedPickupRY_ = -1.0f;
+    float orbitOx1_ = 0.0f, orbitOy1_ = 0.0f, orbitOx2_ = 0.0f, orbitOy2_ = 0.0f;
+
+    float targetDriverX_     = 0.37f, targetDriverY_   = 0.43f;
+    float smoothDriverX_     = 0.37f, smoothDriverY_   = 0.43f;
+    float builtDriverX_      = -1.0f, builtDriverY_    = -1.0f;
+    float targetStereoBlend_ = 0.0f,  stereoDriveBlend_= 0.0f;
+
+    float baseBloom_     = 0.12f;
+    float thermalPhase1_ = 0.0f, thermalPhase2_ = 1.15f;
+    int   orbitSubCounter_ = 0;
+
+    bool  nlEnabled_          = false;
+    float nlGlobalCap_        = 0.0f;
+    float nlLocalCap_         = 0.0f;
+    float nlGlobalGain_       = 0.0f, targetNlGlobalGain_ = 0.0f;
+    float nlLocalGain_        = 0.0f, targetNlLocalGain_  = 0.0f;
+    float lastStrainRatio_    = 0.0f;
+    float lastShimmerCents_   = 0.0f;
+    float energyEnv_          = 0.0f;
 
     bool         trueStereo_ = false;
     DriverPatch  driverPatchL_{};

@@ -28,7 +28,7 @@
 
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\small\textbf{Teppanyaki (\texttt{v0.0.2})} --- Physical Kirchhoff-Love \& Von K\'arm\'an Plate Reverb Whitepaper}
+\fancyhead[L]{\small\textbf{Teppanyaki (\texttt{v0.0.4})} --- Physical Kirchhoff-Love \& Von K\'arm\'an Plate Reverb Whitepaper}
 \fancyhead[R]{\small\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 
@@ -40,7 +40,7 @@
 }
 \author{
     \textbf{Kijjaz and Gemini}\\
-    \small Technical Reference Manual \& DSP Whitepaper (\texttt{v0.0.2})
+    \small Technical Reference Manual \& DSP Whitepaper (\texttt{v0.0.4})
 }
 \date{December 2026}
 
@@ -50,7 +50,7 @@
 
 \begin{abstract}
 \noindent
-This paper presents the continuous-time elastodynamic formulation and discrete-time real-time digital signal processing (DSP) architecture of \textbf{Teppanyaki} (\texttt{v0.0.2}), a physical-modeling multi-alloy plate reverberator inspired by the 1957 Elektromesstechnik \texttt{EMT 140} cold-rolled steel sheet and the 1971 \texttt{EMT 240} rolled $24\text{k}$ gold foil. Unlike static linear convolution impulse responses (IRs) or conventional room feedback delay networks (FDNs), \textbf{Teppanyaki} integrates the fourth-order damped Kirchhoff-Love thin-plate partial differential equation (PDE) augmented with cubic F\"oppl--von K\'arm\'an geometric in-plane stretching directly on a two-dimensional Finite-Difference Time-Domain (FDTD) spatial mesh. We derive: (1) dispersive bending-wave kinematics and asymptotic Weyl modal density across four sheet-metal alloys (\texttt{Cold-Rolled Steel}, \texttt{24k Gold Foil}, \texttt{Ti-6Al-4V Aerospace Titanium}, and \texttt{C510 Phosphor Bronze}); (2) a strictly passive, energy-conserving nonlinear decomposition combining global Berger mean-field tension with a staggered half-grid conservative divergence operator evaluated via a $C^1$-continuous clamped Pad\'e $[3/2]$ rational SIMD kernel; (3) an exact quadratic Von Neumann spatial Nyquist stability bound incorporating worst-case porous pad damping and nonlinear tension headroom; (4) a fixed-internal-rate Topology-Preserving Transform (TPT) resampler and strain-coupled dispersive high-frequency air hybrid achieving $\le 0.03\text{ dB}$ broadband parity between $44.1\text{ kHz}$ and $96.0\text{ kHz}$; and (5) analytical two-dimensional Dirac delta and Parseval energy scaling yielding $0.0\text{ dB}$ unity-trim loudness calibration across all 18 factory presets.
+This paper presents the continuous-time elastodynamic formulation and discrete-time real-time digital signal processing (DSP) architecture of \textbf{Teppanyaki} (\texttt{v0.0.4}), a physical-modeling multi-alloy plate reverberator inspired by the 1957 Elektromesstechnik \texttt{EMT 140} cold-rolled steel sheet and the 1971 \texttt{EMT 240} rolled $24\text{k}$ gold foil. Unlike static linear convolution impulse responses (IRs) or conventional room feedback delay networks (FDNs), \textbf{Teppanyaki} integrates the fourth-order damped Kirchhoff-Love thin-plate partial differential equation (PDE) augmented with cubic F\"oppl--von K\'arm\'an geometric in-plane stretching and a $C^\infty$ Maxwell--Debye anelastic bass relaxation field directly on an L1-cache-resident two-dimensional Finite-Difference Time-Domain (FDTD) spatial mesh. We derive: (1) dispersive bending-wave kinematics and asymptotic Weyl modal density across four sheet-metal alloys (\texttt{Cold-Rolled Steel}, \texttt{24k Gold Foil}, \texttt{Ti-6Al-4V Aerospace Titanium}, and \texttt{C510 Phosphor Bronze}); (2) a bidirectional Lyapunov-passive Maxwell--Debye viscoelastic relaxation PDE field enabling low-frequency modes ($< 250\text{ Hz}$) to decay either faster or slower than midrange modes without $\nabla^4$ block-seam scattering, alongside FPUT-safe cryogenic \texttt{FREEZE} sustain; (3) an energy-conserving nonlinear decomposition combining Green's First Identity global Berger tension with a division-free cubic near-driver divergence zone; (4) an exact quadratic Von Neumann spatial Nyquist stability bound; and (5) hybrid piezoelectric velocity/curvature ($-\nabla^2 u_t$) readout, \texttt{EMT V54} vacuum-tube / \texttt{162} JFET preamplifiers, Zavalishin TPT crossovers achieving $\le 0.02\text{ dB}$ broadband parity between $44.1\text{ kHz}$ and $96.0\text{ kHz}$, and finite-phrase Parseval loudness scaling yielding $0.0\text{ dB}$ unity-trim calibration across all 24 factory presets.
 \end{abstract}
 
 \tableofcontents
@@ -71,14 +71,14 @@ Let $f_s$ denote the host DAW sample rate ($44.1\text{ kHz}$ to $192\text{ kHz}$
     \item A \textbf{Smart Tail Auto-Sleep Activity Gate} ($0.008\%$ idle CPU once tail energy decays below $-114\text{ dBFS}$), fractional-sample \textbf{Pre-Delay} line ($0\text{--}250\text{ ms}$), and first-order Zavalishin Topology-Preserving Transform (\textbf{TPT}) \textbf{Input Mud-Cut High-Pass Filter} ($f_{\text{cut}} \in [20, 600]\text{ Hz}$);
     \item \textbf{Path A (L1-Resident 2D Kirchhoff-Love + Von K\'arm\'an FDTD Core):} Anti-aliased via a two-pole TPT low-pass filter, fractionally coupled into an 8-wide SIMD-unrolled 2D spatial mesh with localized $9\times 9$ Gaussian moving-coil driver excitation (mono single coil or mirrored \textbf{Dual-Driver True Stereo}) and bilinear $2\times 2$ stereo piezoelectric velocity pickups $(v_L, v_R)$, then reconstructed via four-point Cubic Hermite interpolation;
     \item \textbf{Path B (Zone-3/4 Strain-Coupled $8\times 8$ Householder Dispersive FDN):} Bridges frequencies above $f_{\text{grid,max}}$ up to a matched $18.5\text{ kHz}$ TPT ceiling via (a) exact 2D geometric direct + four hinged-edge mirror early-whip taps from driver to pickups at $v_g = 2\sqrt{\kappa\omega}$, (b) cross-band cubic $v_{\text{plate}}^3$ Von K\'arm\'an sizzle up-conversion so dark inputs splash harmonics across $4\text{--}18\text{ kHz}$, (c) a six-stage Schroeder dispersive allpass chirp cascade, and (d) an $8\times 8$ Householder orthogonal FDN with continuous PDE $\gamma(\omega)$ seam-matched dual-band loop shelves and live Berger strain delay modulation;
-    \item A $22\text{ Hz}$ \textbf{Output Transformer DC-Blocking TPT High-Pass Filter}, \textbf{Mid/Side Stereo Width} matrix, gain-calibrated \textbf{Equal-Power Dry/Wet Mixer}, and \textbf{Master Unity Trim} ($0.0\text{ dB}$).
+    \item A $950\text{ Hz}$ \textbf{TPT Baxandall Tilt Shelf}, gain-matched \textbf{EMT V54 Vacuum Tube / 162 JFET Preamp Stage}, $12\text{ dB/oct}$ \textbf{TPT Butterworth High-Cut Filter} ($1.5\text{--}20\text{ kHz}$), $22\text{ Hz}$ \textbf{DC Blocker}, dry-sidechain \textbf{Auto-Ducker}, \textbf{Mid/Side Width}, \textbf{Equal-Power Dry/Wet Mixer}, and \textbf{Master Unity Trim} ($0.0\text{ dB}$).
 \end{enumerate}
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.96\textwidth]{figures/teppanyaki_v002_ui.png}
-    \caption{\textbf{Teppanyaki (\texttt{v0.0.2})} hardware user interface ($1120\times 700$), combining a 1960s German broadcast hammered-steel chassis with charred Japanese cedar cheeks, live bicubic 3D specular wavefield rendering across four macro sheet-metal alloys, an illuminated ballistic Von K\'arm\'an Strain \& Pitch-Shimmer meter, and an animated worm-gear porous damper carriage window.}
-    \label{fig:ui_v002}
+    \includegraphics[width=0.96\textwidth]{figures/teppanyaki_v004_ui.png}
+    \caption{\textbf{Teppanyaki (\texttt{v0.0.4})} resizable 4-card hardware console ($1120\times 700$ @ $80\text{--}140\%$), featuring 3D Blinn-Phong liquid-metal specular wavefield ripples, precision fluted Bakelite + spun-brass dials with click-to-type readouts and live modulation halos, calibrated peak-hold metering, 3-DoF Maxwell--Debye reverb time control, Abbey/EMT tone strip with crossfading \texttt{V54 Tube} \& \texttt{162 FET} preamps, and a calibrated \texttt{[MECH | CURVE]} dual-trace $RT_{60}(f)$ \& EQ broadcast screen.}
+    \label{fig:ui_v004}
 \end{figure}
 
 % ============================================================================
@@ -149,7 +149,16 @@ In the high-frequency bending regime ($k_w^2 \approx \omega / \kappa$), a mode a
     \sigma_0 = \frac{3\ln 10}{T_{60,\text{low}}}, \qquad
     \sigma_1 = \max\!\left(0, \; \left(\frac{3\ln 10}{T_{60,\text{high}}} - \sigma_0\right)\frac{\kappa}{\omega_{\text{ref}}}\right).
 \end{equation}
-When the user engages the \textbf{Mechanical Damper Brake} ($b_{\text{target}} \in \{0, 1\}$), an internal first-order contact envelope $b[n]$ ($\tau_{\text{clamp}} = 18\text{ ms}$) smoothly augments $\sigma_0(t) = \sigma_{0,\text{base}} + 85.0\,b(t)$, choking a $6.2\text{ s}$ cathedral tail by $> 115\text{ dB}$ within $250\text{ ms}$ (Figure~\ref{fig:schroeder}) without altering spatial grid stability.
+When the user engages the \textbf{Mechanical Damper Brake} ($b_{\text{target}} \in \{0, 1\}$), an internal first-order contact envelope $b[n]$ ($\tau_{\text{clamp}} = 18\text{ ms}$) smoothly augments $\sigma_0(t) = \sigma_{0,\text{base}} + 85.0\,b(t)$, choking a $6.4\text{ s}$ cathedral tail by $> 102\text{ dB}$ within $250\text{ ms}$ (Figure~\ref{fig:schroeder}) without altering spatial grid stability.
+
+\subsection{Bidirectional Smooth Maxwell--Debye Anelastic Bass Field \& Cryo Freeze}
+
+Because $\gamma(\omega) = \sigma_0 + \sigma_1 \frac{\omega}{\kappa}$ increases monotonically with $\omega$ when $\sigma_1 \ge 0$, standard two-parameter plate models cannot shorten low-frequency reverberation ($< 250\text{ Hz}$) relative to midrange ($1\text{ kHz}$) without cutting initial transient impact, whereas coarse spatial block projections introduce $C^0$ seam jumps amplified by $\nabla^4 u$. In \texttt{v0.0.3}, \textbf{Teppanyaki} couples transverse velocity $u_t(x,y,t)$ to an L1-resident first-order Zener/Maxwell--Debye relaxation field $q(x,y,t)$ ($\tau_b \dot{q} + q = u_t$, $\omega_b = \tau_b^{-1} = 2\pi \cdot 250\text{ rad/s}$). Letting $\gamma_{\text{mid},0} = \frac{3\ln 10}{T_{60,\text{mid}}}$ and $\gamma_{\text{low}} = \frac{3\ln 10}{\mu_{\text{low}} T_{60,\text{mid}}}$:
+\begin{itemize}
+    \item \textbf{Tight Bass Clearing ($\mu_{\text{low}} < 1 \implies \Delta\sigma_b = \gamma_{\text{low}} - \gamma_{\text{mid},0} > 0$, Debye Absorber):} Damping $-2\gamma_{\text{mid},0}u_t - 2\Delta\sigma_b q$ yields Lyapunov energy $E_{\text{tot}} = E_{\text{plate}} + \Delta\sigma_b \tau_b \|q\|_2^2$ satisfying $\dot{E}_{\text{tot}} = -2\gamma_{\text{mid},0}\|u_t\|_2^2 - 2\Delta\sigma_b\|q\|_2^2 \le 0$ and $\gamma(\omega) = \gamma_{\text{mid},0} + \frac{\Delta\sigma_b}{1 + (\omega/\omega_b)^2} + \sigma_1\frac{\omega}{\kappa}$.
+    \item \textbf{Extended Bass Bloom ($\mu_{\text{low}} > 1 \implies \Delta\sigma_m = \gamma_{\text{mid},0} - \gamma_{\text{low}} > 0$, Maxwell Dashpot):} Damping $-2\gamma_{\text{low}}u_t - 2\Delta\sigma_m(u_t - q)$ yields $E_{\text{tot}} = E_{\text{plate}} + \Delta\sigma_m \tau_b \|q\|_2^2$ satisfying $\dot{E}_{\text{tot}} = -2\gamma_{\text{low}}\|u_t\|_2^2 - 2\Delta\sigma_m \tau_b^2 \|\dot{q}\|_2^2 \le 0$ and $\gamma(\omega) = \gamma_{\text{low}} + \Delta\sigma_m\frac{(\omega/\omega_b)^2}{1 + (\omega/\omega_b)^2} + \sigma_1\frac{\omega}{\kappa}$.
+    \item \textbf{FPUT-Safe Cryogenic \texttt{FREEZE}:} Glides $(\gamma_{\text{low}}, \gamma_{\text{mid},0}) \to 0$, nonlinear flux $\to 0$, and $\sigma_1 \to 1.2\times 10^{-7}$ (preventing Fermi--Pasta--Ulam--Tsingou Nyquist thermalization) while locking the $8\times 8$ orthogonal Householder FDN at $g = 0.9999$.
+\end{itemize}
 
 % ============================================================================
 \section{Von K\'arm\'an \& Berger Nonlinear Geometric Stiffening}
@@ -243,16 +252,16 @@ Because $A > 0$ and $B > 0$ in Eq.~\eqref{eq:cfl_exact}, choosing any $h \ge 1.0
 
 \subsection{Component-Level Transducer Normalization (\texttt{0.0 dB} Unity Trim)}
 
-A normalized $9\times 9$ Gaussian voice-coil patch ($\sum_{p,q} w_{p,q} = 1$) represents a discretized 2D Dirac delta $\delta_h(x - x_d, y - y_d) = w_{p,q} / h^2$. Scaling the discrete excitation by $\kappa k^2 / h^2$ renders the internal displacement field $u(x,y,t) \sim \mathcal{O}(10^{-1})$ invariant across internal FDTD rates ($24\text{ kHz}$, $48\text{ kHz}$, $96\text{ kHz}$), while reading physical piezoelectric velocity $v = (u^{n+1} - u^n) / k$ normalized by plate area $(L_x L_y)^{0.47}$, reverberant integration time $T_{60,\text{mid}}^{-0.48}$, and nonlinear stiffening impedance $(1 + 0.125\,d_{\text{vk}})$ matches wet pickup RMS to dry input RMS across all alloys, plate sizes, and decay settings. Combined with an equal-power decorrelated mixing law ($g_{\text{dry}} = \cos(\frac{\pi}{2}m)$, $g_{\text{wet}} = \sin(\frac{\pi}{2}m)$, $g_{\text{dry}}^2 + g_{\text{wet}}^2 = 1$), all 18 factory presets achieve unity loudness within $\pm 0.43\text{ dB}$ of $-14.43\text{ dBFS}$ K-weighted musical program audio with master \texttt{Trim = 0.0 dB}.
+A normalized $9\times 9$ Gaussian voice-coil patch ($\sum_{p,q} w_{p,q} = 1$) represents a discretized 2D Dirac delta $\delta_h(x - x_d, y - y_d) = w_{p,q} / h^2$. Scaling the discrete excitation by $\kappa k^2 / h^2$ renders the internal displacement field $u(x,y,t) \sim \mathcal{O}(10^{-1})$ invariant across internal FDTD rates ($24\text{ kHz}$, $48\text{ kHz}$, $96\text{ kHz}$), while reading physical piezoelectric velocity $v = (u^{n+1} - u^n) / k$ normalized by plate area $(L_x L_y)^{0.47}$, reverberant integration time $T_{60,\text{mid}}^{-0.48}$, and nonlinear stiffening impedance $(1 + 0.125\,d_{\text{vk}})$ matches wet pickup RMS to dry input RMS across all alloys, plate sizes, and decay settings. Combined with hybrid piezoelectric velocity ($u_t$) and surface bending-curvature ($-\nabla^2 u_t$) readout, gain-matched \texttt{1957 V54} tube/iron and \texttt{1967 162} JFET preamplifiers ($0.02\text{ dB}$ parity), finite-phrase Parseval decay integration $T_{\text{int}}(T_{60}) = T_w(1 - e^{-T_{60}/T_w})$ across $[0.15, 20.0]\text{ s}$, and an equal-power mixing law ($g_{\text{dry}}^2 + g_{\text{wet}}^2 = 1$), all 24 factory presets achieve unity loudness within $\pm 0.45\text{ dB}$ of $-14.43\text{ dBFS}$ K-weighted musical program audio with master \texttt{Trim = 0.0 dB}.
 
 \subsection{44.1 kHz vs. 96.0 kHz Sample-Rate Invariance \& Real-Time CPU Benchmarks}
 
-Because Path A executes at a fixed physical rate $f_{\text{plate}}$ coupled via Zavalishin TPT bilinear anti-aliasing/anti-imaging filters ($g = \tan(\pi f_c / f_s)$) and Path B employs TPT crossovers capped at a matched $18.5\text{ kHz}$ ceiling, the automated C++ verification suite (\texttt{calibrate\_teppanyaki}, benchmarked on Apple M5 Max at $48\text{ kHz}$, 128-sample blocks with Von K\'arm\'an sizzle active) verifies across all four tiers:
+Because Path A executes at a fixed physical rate $f_{\text{plate}}$ coupled via Zavalishin TPT bilinear filters and Path B + Tone Strip employ exact TPT SVF/one-pole filters capped at a matched $18.5\text{ kHz}$ ceiling, the automated C++ verification suite (\texttt{calibrate\_teppanyaki}, benchmarked on Apple M5 Max at $48\text{ kHz}$, 128-sample blocks with Von K\'arm\'an sizzle, Maxwell--Debye bass field, and \texttt{V54 Tube} preamp all active) verifies across all four tiers:
 \begin{itemize}
-    \item \textbf{Eco ($12\text{ kHz}$ L1 Hybrid, $2{,}415$ cells):} $|\Delta_{\text{RMS,44.1/96k}}| = \mathbf{0.016\text{ dB}}$ (\texttt{PASS}), Real-Time CPU $= \mathbf{1.35\%}$ ($\approx 74$ active instances/core);
-    \item \textbf{Studio ($16\text{ kHz}$ L1 Hybrid Default, $4{,}704$ cells):} $|\Delta_{\text{RMS,44.1/96k}}| = \mathbf{0.019\text{ dB}}$ (\texttt{PASS}), Real-Time CPU $= \mathbf{3.29\%}$ ($\approx 30$ active instances/core);
-    \item \textbf{Ultra ($24\text{ kHz}$ Hybrid, $11{,}781$ cells):} $|\Delta_{\text{RMS,44.1/96k}}| = \mathbf{0.021\text{ dB}}$ (\texttt{PASS}), Real-Time CPU $= \mathbf{14.29\%}$ ($\approx 7$ active instances/core);
-    \item \textbf{Supreme ($48\text{ kHz}$ Full 2D PDE, $31{,}000$ cells):} $|\Delta_{\text{RMS,44.1/96k}}| = \mathbf{0.009\text{ dB}}$ (\texttt{PASS}), Real-Time CPU $= \mathbf{56.03\%}$ (Master Bus \& Auto Offline Bounce);
+    \item \textbf{Eco ($12\text{ kHz}$ L1 Hybrid, $2{,}415$ cells):} $|\Delta_{\text{RMS,44.1/96k}}| = \mathbf{0.017\text{ dB}}$ (\texttt{PASS}), Real-Time CPU $= \mathbf{1.59\%}$ ($\approx 63$ active instances/core);
+    \item \textbf{Studio ($16\text{ kHz}$ L1 Hybrid Default, $4{,}704$ cells):} $|\Delta_{\text{RMS,44.1/96k}}| = \mathbf{0.016\text{ dB}}$ (\texttt{PASS}), Real-Time CPU $= \mathbf{3.96\%}$ ($\approx 25\text{--}30$ active instances/core);
+    \item \textbf{Ultra ($24\text{ kHz}$ Hybrid, $11{,}781$ cells):} $|\Delta_{\text{RMS,44.1/96k}}| = \mathbf{0.012\text{ dB}}$ (\texttt{PASS}), Real-Time CPU $= \mathbf{16.6\%}$ ($\approx 6$ active instances/core);
+    \item \textbf{Supreme ($48\text{ kHz}$ Full 2D PDE, $31{,}000$ cells):} $|\Delta_{\text{RMS,44.1/96k}}| = \mathbf{0.001\text{ dB}}$ (\texttt{PASS}), Real-Time CPU $= \mathbf{66.5\%}$ (Master Bus \& Auto Offline Bounce);
     \item \textbf{Smart Idle Tail Auto-Sleep ($< -114\text{ dBFS}$):} Real-Time CPU $= \mathbf{0.008\%}$ (\texttt{PASS}).
 \end{itemize}
 
