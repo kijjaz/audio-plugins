@@ -21,25 +21,25 @@
     linkcolor=charcoal,
     citecolor=tofuGold,
     urlcolor=tofuGreen,
-    pdftitle={Fried Tofu Multiband v1.1.0: SR-Scaled Linear-Phase 3-Band Reactive WDF Whitepaper},
+    pdftitle={Fried Tofu Multiband v1.2.0: Dual-Mode 3-Band Reactive WDF Whitepaper},
     pdfauthor={Kijjaz Audio Systems}
 }
 
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\small\textbf{Fried Tofu Multiband (\texttt{v1.1.0})} --- Linear-Phase 3-Band Reactive WDF Whitepaper}
+\fancyhead[L]{\small\textbf{Fried Tofu Multiband (\texttt{v1.2.0})} --- Dual-Mode 3-Band Reactive WDF Whitepaper}
 \fancyhead[R]{\small\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 
 \title{
     \vspace{-0.8cm}
-    \textbf{\LARGE Fried Tofu Multiband (\texttt{v1.1.0}): Sample-Rate-Invariant Linear-Phase 3-Band Reactive WDF Diode Clipper}\\[0.45em]
-    \large Zero-Allocation Complementary FIR Tree, Per-Band Integer-PDC Oversampling,\\
-    Mid--Side Stereo Width Shaping, and Unity-Trim Calibration
+    \textbf{\LARGE Fried Tofu Multiband (\texttt{v1.2.0}): Dual-Mode 3-Band Reactive WDF Diode Clipper}\\[0.45em]
+    \large SR-Scaled Linear-Phase FIR \& Zero-Latency Minimum-Phase LR4 Crossovers,\\
+    Per-Band M/S Routing, Dynamic Envelope, Relative Band Linking, and Delta Audition
 }
 \author{
     \textbf{Kijjaz Audio Systems}\\
-    \small Technical Reference Manual \& Mathematical Whitepaper (\texttt{v1.1.0})
+    \small Technical Reference Manual \& Mathematical Whitepaper (\texttt{v1.2.0})
 }
 \date{December 2026}
 
@@ -48,7 +48,7 @@
 
 \begin{abstract}
 \noindent
-This technical whitepaper describes the DSP architecture and verification of \textbf{Fried Tofu Multiband} (\texttt{v1.1.0}), combining a zero-allocation, sample-rate-invariant complementary linear-phase FIR 3-band crossover tree with per-band oversampled reactive Wave Digital Filter (WDF) diode clippers ($R_s + C_j + C_p$) and per-band Mid--Side stereo width control ($0$--$200\%$). By scaling the odd Type-I Blackman--Harris FIR tap count proportionally to $f_s$ ($255$ taps at $44.1\text{ kHz}$, $277$ at $48\text{ kHz}$, $553$ at $96\text{ kHz}$), transition steepness from $60$--$1200\text{ Hz}$ stays locked across sample rates while maintaining a \textbf{$-150.51\text{ dB}$} float32 complementary reconstruction null residual. All 16 factory presets rest strictly at \texttt{0.00 dB} master trim.
+This technical whitepaper describes the DSP architecture and verification of \textbf{Fried Tofu Multiband} (\texttt{v1.2.0}), combining a dual-topology 3-band crossover (sample-rate-scaled complementary \textbf{Linear-Phase FIR} at $-150.51\text{ dB}$ null and zero-latency \textbf{Minimum-Phase LR4} with all-pass-matched dry reference at $-144.49\text{ dB}$ bypassed Delta null) with per-band oversampled 8-diode reactive Wave Digital Filter (WDF) clippers ($R_s + C_j + C_p$), per-band \texttt{Tone LP}, \texttt{Stereo / Mid Only / Side Only} routing, \texttt{Dynamic Env} ($-100\%$ to $+100\%$), \texttt{Stereo Width} ($0$--$200\%$), relative \texttt{LINK BANDS}, and \texttt{DELTA} ($y_{\mathrm{wet}} - y_{\mathrm{dry}}$) auditioning. All 20 factory presets rest strictly at \texttt{0.00 dB} master trim.
 \end{abstract}
 
 \tableofcontents
@@ -72,6 +72,8 @@ Summing algebraically cancels all filter transfer terms identically:
 \begin{equation}
 y_L(z) + y_M(z) + y_H(z) = z^{-\tau} y_{\mathrm{LM}}(z) + z^{-2\tau} x(z) - z^{-\tau} y_{\mathrm{LM}}(z) \equiv z^{-2\tau} x(z).
 \end{equation}
+
+For zero-latency live tracking, \texttt{v1.2.0} adds a 4th-order Linkwitz--Riley (\texttt{LR4}, $24\text{ dB/oct}$) Zavalishin TPT SVF mode ($k = \sqrt{2}$). Because $H_{\mathrm{LP}}^2(s) + H_{\mathrm{HP}}^2(s) = (1 + s^4)/(s^2 + \sqrt{2}s + 1)^2 \equiv H_{\mathrm{AP2}}(s)$, passing the low band through $H_{\mathrm{AP2}}(f_{c,2})$ and passing the parallel dry reference through $H_{\mathrm{AP2}}(f_{c,1})\,H_{\mathrm{AP2}}(f_{c,2})$ achieves exact $0.000\text{ dB}$ magnitude reconstruction ($0$ samples crossover latency) and a \textbf{$-144.49\text{ dB}$} bypassed \texttt{DELTA} null even at $4\times$ oversampling.
 
 \begin{figure}[H]
     \centering
@@ -103,14 +105,15 @@ The resizable $80$--$140\%$ UI implements the interactive \texttt{MultibandCross
 \begin{tabular}{@{}lccl@{}}
 \toprule
 \textbf{Verification Gate} & \textbf{Measured Result} & \textbf{Threshold} & \textbf{Status} \\ \midrule
-Complementary Null ($44.1 / 48 / 96\text{ kHz}$) & $-150.51\text{ dB}$ (all 3 rates) & $\le -120\text{ dB}$ & \textbf{PASS} \\
-16 Unity-Trim Presets (\texttt{0.00 dB} master trim) & $[-0.99,\,+0.35]\,\text{dB}$ & $\pm 1.25\,\text{dB}$ & \textbf{PASS} \\
+Complementary FIR Null ($44.1 / 48 / 96\text{ kHz}$) & $-150.51\text{ dB}$ (all 3 rates) & $\le -120\text{ dB}$ & \textbf{PASS} \\
+Min-Phase LR4 Latency \& Bypassed Delta Null & $0\text{ smp}$, $-144.49\text{ dB}$ & $\le -110\text{ dB}$ & \textbf{PASS} \\
+20 Unity-Trim Presets (\texttt{0.00 dB} master trim) & $[-0.99,\,+0.35]\,\text{dB}$ & $\pm 1.25\,\text{dB}$ & \textbf{PASS} \\
 44.1 vs. 96.0 kHz Program RMS Delta & $0.0000$--$0.0002\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
-44.1 vs. 96.0 kHz Log Sine Sweep Delta & $0.0060$--$0.0211\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
+44.1 vs. 96.0 kHz Log Sine Sweep Delta & $0.0060$--$0.0273\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
 JUCE 7-Bit ASCII Literal Scan & $0$ issues & $0$ issues & \textbf{PASS} \\
 Apple AU Validation (\texttt{aufx FtMB Kijj}) & \texttt{AU VALIDATION SUCCEEDED} & Pass & \textbf{PASS} \\ \bottomrule
 \end{tabular}
-\caption{Complete \texttt{v1.1.0} verification gate summary executed via \texttt{calibrate\_fried\_tofu\_multiband}.}
+\caption{Complete \texttt{v1.2.0} verification gate summary executed via \texttt{calibrate\_fried\_tofu\_multiband}.}
 \end{table}
 
 \end{document}

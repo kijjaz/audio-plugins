@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(FriedTofu VERSION 1.1.0 LANGUAGES CXX C)
+project(FriedTofu VERSION 1.2.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,7 +32,7 @@ endif()
 
 juce_add_plugin(FriedTofu
     COMPANY_NAME "Kijjaz"
-    VERSION "1.1.0"
+    VERSION "1.2.0"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE

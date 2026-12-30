@@ -86,6 +86,8 @@ private:
     std::atomic<float>* pAutoGain = nullptr;
     std::atomic<float>* pHqOffline = nullptr;
     std::atomic<float>* pSoftBypass = nullptr;
+    std::atomic<float>* pDynEnv = nullptr;
+    std::atomic<float>* pDeltaMode = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FriedTofuAudioProcessor)
 };

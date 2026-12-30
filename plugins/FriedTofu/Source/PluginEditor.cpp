@@ -42,7 +42,8 @@ FriedTofuAudioProcessorEditor::FriedTofuAudioProcessorEditor(FriedTofuAudioProce
     setupKnob(capSlider,      capLabel,      "SNUB CAP", " pF",   "capPf",    120.0,  capAtt);
     setupKnob(tightSlider,    tightLabel,    "TIGHT HP", " Hz",   "tightHz",  20.0,   tightAtt);
     setupKnob(toneSlider,     toneLabel,     "TONE LP",  " Hz",   "tone",     16500.0,toneAtt);
-    setupKnob(mixSlider,      mixLabel,      "MIX",      " %",    "mix",      100.0,  mixAtt);
+    setupKnob(dynSlider,      dynLabel,      "DYN ENV",  " %",    "dynEnv",   0.0,    dynAtt);
+    setupKnob(mixSlider,      mixLabel,      "WET/DRY",  " %",    "mix",      100.0,  mixAtt);
     setupKnob(trimSlider,     trimLabel,     "TRIM",     " dB",   "trim",     0.0,    trimAtt);
 
     // Selectors
@@ -71,6 +72,8 @@ FriedTofuAudioProcessorEditor::FriedTofuAudioProcessorEditor(FriedTofuAudioProce
 
     content.addAndMakeVisible(autoGainBtn);
     autoGainAtt = std::make_unique<BtnAtt>(apvts, "autoGain", autoGainBtn);
+    content.addAndMakeVisible(deltaBtn);
+    deltaAtt = std::make_unique<BtnAtt>(apvts, "deltaMode", deltaBtn);
 
     // Preset Browser + Header Controls
     const auto& presets = FriedTofuDSP::getFactoryPresets();
@@ -188,7 +191,7 @@ void FriedTofuAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawText("FRIED TOFU", 18, 9, 170, 22, juce::Justification::left);
 
     const auto& eng = audioProcessor.getEngine();
-    const juce::String sub = "v1.1 | REACTIVE WDF (Rs+Cp) | "
+    const juce::String sub = "v1.2 | REACTIVE WDF (Rs+Cp) | "
                            + juce::String(eng.getActiveOversampleFactor()) + "x OS ("
                            + juce::String(eng.getLatencySamples()) + " smp)";
     g.setFont(juce::Font(9.5f, juce::Font::bold));
@@ -280,18 +283,19 @@ void FriedTofuAudioProcessorEditor::resized()
     routingLabel.setBounds(542, 112, 110, 14);
     routingCombo.setBounds(542, 127, 120, 24);
 
-    autoGainBtn.setBounds(682, 127, 110, 24);
+    autoGainBtn.setBounds(674, 127, 96, 24);
+    deltaBtn.setBounds(776, 127, 76, 24);
 
-    // 7 Rotary Knobs Row (Y: 174)
-    juce::Slider* ks[7] = { &driveSlider, &networkZSlider, &capSlider, &tightSlider, &toneSlider, &mixSlider, &trimSlider };
-    juce::Label*  ls[7] = { &driveLabel,  &networkZLabel,  &capLabel,  &tightLabel,  &toneLabel,  &mixLabel,  &trimLabel };
-    const int cardX = 28, cardW = kBaseWidth - 56;
-    const int colW = cardW / 7;
-    for (int i = 0; i < 7; ++i)
+    // 8 Rotary Knobs Row (Y: 174)
+    juce::Slider* ks[8] = { &driveSlider, &networkZSlider, &capSlider, &tightSlider, &toneSlider, &dynSlider, &mixSlider, &trimSlider };
+    juce::Label*  ls[8] = { &driveLabel,  &networkZLabel,  &capLabel,  &tightLabel,  &toneLabel,  &dynLabel,  &mixLabel,  &trimLabel };
+    const int cardX = 24, cardW = kBaseWidth - 48;
+    const int colW = cardW / 8;
+    for (int i = 0; i < 8; ++i)
     {
         const int cx = cardX + i * colW + colW / 2;
-        ls[i]->setBounds(cx - 46, 174, 92, 14);
-        ks[i]->setBounds(cx - 44, 190, 88, 98);
+        ls[i]->setBounds(cx - 42, 174, 84, 14);
+        ks[i]->setBounds(cx - 42, 190, 84, 98);
     }
 
     // Visualizers (Y: 342, H: 218)

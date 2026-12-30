@@ -1,43 +1,31 @@
-# Fried Tofu Multiband (VST3 / AU / Standalone)
+# Fried Tofu Multiband v1.2.0 (VST3 / AU / Standalone)
 
-**Fried Tofu Multiband** is an analog-modeled multiband diode-clipping and saturation audio plugin. Built alongside **Fried Tofu**, it processes audio across three independent frequency bands (Low, Mid, High) separated by a **complementary linear-phase FIR crossover network** that guarantees exact mathematical reconstruction ($\approx -300\,\text{dB}$ null) with zero phase distortion.
+**Fried Tofu Multiband** is a 3-band reactive Wave Digital Filter (WDF) diode-clipping and Mid-Side saturation console with switchable **Linear-Phase FIR** and **0-Latency Minimum-Phase `LR4`** crossovers.
 
----
-
-## Key Features
-
-- **Linear-Phase Complementary FIR Crossover**:
-  - Exact mathematical nulling: $H_{\text{Low}}(z) + H_{\text{Mid}}(z) + H_{\text{High}}(z) = z^{-\tau_{\text{total}}}$
-  - Avoids phase smearing and comb-filtering artifacts across band transition boundaries when saturating individual frequency ranges.
-  - Automatic latency compensation reported to DAW hosts (`setLatencySamples`).
-  - Delay-aligned dry path for transparent master Dry/Wet blending.
-- **Wave Digital Filter (WDF) Diode Engine Per Band**:
-  - Independent diode network per band with damped Newton–Raphson solver in double precision.
-  - Independent band controls:
-    - **Drive**: $-12\,\text{dB}$ to $+36\,\text{dB}$
-    - **Network Impedance ($R$)**: $200\,\Omega$ to $22\,\text{k}\Omega$
-    - **Path A (+) Diode**: Si 1N4148, Ge 1N34A, BAT41 Schottky, Red LED
-    - **Path B (−) Diode**: Si 1N4148, Ge 1N34A, BAT41 Schottky, Red LED
-    - **Mute, Solo, and Bypass** toggles per band
-    - **Band Level Trim**: $-24\,\text{dB}$ to $+12\,\text{dB}$
-- **Master Stage**:
-  - Crossover Low-Mid cutoff ($60\,\text{Hz} - 1200\,\text{Hz}$)
-  - Crossover Mid-High cutoff ($1.2\,\text{kHz} - 12\,\text{kHz}$)
-  - Master Drive, Master Trim, and Master Dry/Wet Mix
-- **Visualizers**:
-  - **Phosphor Green Oscilloscope**: Audio-thread lock-free FIFO display of the output waveform.
-  - **Dynamic Transfer Curve**: Real-time $V_{\text{out}}$ vs $V_{\text{in}}$ curve for the currently inspected band.
+📄 **[Mathematical Whitepaper (`docs/FriedTofuMultiband_Whitepaper.pdf`)](docs/FriedTofuMultiband_Whitepaper.pdf)**
 
 ---
 
-## Building Locally
+## Key Features (v1.2.0)
+
+- **Dual Crossover Topologies (`XOVER MODE`)**:
+  - **Linear Phase**: Sample-rate-scaled Type-I Blackman-Harris complementary FIR tree (`255 / 277 / 553` taps @ `44.1 / 48 / 96 kHz`) achieving a **`-150.51 dB`** reconstruction null across all sample rates.
+  - **Minimum Phase (0-Lat)**: Zero-latency 4th-order Linkwitz-Riley (`LR4`, `24 dB/oct`) TPT SVF crossover with `AP2` inter-band and parallel-dry all-pass phase matching (**`-144.49 dB`** bypassed Delta null @ 4x OS, `0` samples total latency at `1x` OS).
+- **Per-Band 8-Diode Reactive WDF & M/S Shaping**:
+  - Independent `PATH A (+)` / `PATH B (-)` across **8 SPICE diode models** (`Si 1N4148`, `Ge 1N34A`, `Schottky BAT41`, `Red LED`, `Blue LED Hi-Fi`, `Zener 3.3V Rail`, `Triode Grid Soft`, `MOSFET Velvet`).
+  - Per-band `Drive`, `Net Z`, `Snub Cap` ($C_p$), `Tone LP` (`700–20000 Hz`), `Dyn Env` (`-100%..+100%`), `Routing` (`Stereo / Mid Only / Side Only`), `Stereo Width` (`0–200%`), `Level`, `Mute`, `Solo`, and integer-delay-matched `Bypass`.
+- **Relative Band Linking (`LINK BANDS`) & `DELTA` Audition**:
+  - `LINK BANDS` applies relative knob deltas across all 3 bands simultaneously while preserving inter-band offsets.
+  - `DELTA` auditions the exact phase-aligned `Wet - Dry * Trim` harmonic difference in both Linear-Phase and Minimum-Phase modes.
+- **Interactive Visualizers & Presets**:
+  - Draggable 3-band crossover analyzer, dual-trace `WET/DRY` oscilloscope, live per-band reactive WDF hysteresis loop, `A/B` compare, resizable `80%–140%` UI, and **20 factory presets calibrated at `0.0 dB` master trim**.
+
+---
+
+## Building & Verifying Locally
 
 ```bash
-# Configure
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-
-# Build Standalone, VST3, and AU
-cmake --build build --config Release --target FriedTofuMultiband_Standalone FriedTofuMultiband_VST3 FriedTofuMultiband_AU --parallel
+cmake -S plugins/FriedTofuMultiband -B build_ftmb -DCMAKE_BUILD_TYPE=Release
+cmake --build build_ftmb --config Release --parallel 4
+./build_ftmb/calibrate_fried_tofu_multiband
 ```
-
-Binaries will be placed in `build/FriedTofuMultiband_artefacts/Release/`.

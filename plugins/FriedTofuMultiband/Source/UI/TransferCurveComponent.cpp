@@ -43,8 +43,8 @@ void TransferCurveComponent::timerCallback()
         lastNetworkZ = z;
         lastBand = currentBand;
         updateCurveData();
-        repaint();
     }
+    repaint();
 }
 
 void TransferCurveComponent::updateCurveData()
@@ -111,6 +111,28 @@ void TransferCurveComponent::paint(juce::Graphics& g)
     }
 
     g.strokePath(curvePath, juce::PathStrokeType(2.0f));
+
+    // Live reactive WDF dynamic trajectory for selected band
+    std::array<FriedTofuDSP::MultibandEngine::TrajectoryPoint, FriedTofuDSP::MultibandEngine::kTrajectoryPoints> traj {};
+    audioProcessor.getEngine().copyBandTrajectory(editor.getSelectedBand(), traj);
+    juce::Path livePath;
+    float lastX = bounds.getCentreX(), lastY = bounds.getCentreY();
+    for (size_t i = 0; i < traj.size(); ++i)
+    {
+        const float inNorm  = (std::clamp(traj[i].vIn,  -maxVin,  maxVin)  / maxVin)  * 0.5f + 0.5f;
+        const float outNorm = (std::clamp(traj[i].vOut, -maxVout, maxVout) / maxVout) * 0.5f + 0.5f;
+        const float px = bounds.getX() + inNorm * bounds.getWidth();
+        const float py = bounds.getBottom() - outNorm * bounds.getHeight();
+        if (i == 0) livePath.startNewSubPath(px, py);
+        else        livePath.lineTo(px, py);
+        lastX = px;
+        lastY = py;
+    }
+    g.setColour(FriedTofuLookAndFeel::phosphorGreen.withAlpha(0.35f));
+    g.strokePath(livePath, juce::PathStrokeType(2.5f));
+    g.setColour(FriedTofuLookAndFeel::phosphorGreen);
+    g.strokePath(livePath, juce::PathStrokeType(1.3f));
+    g.fillEllipse(lastX - 2.5f, lastY - 2.5f, 5.0f, 5.0f);
 
     // Outer amber border
     g.setColour(juce::Colour(0x44d29922));

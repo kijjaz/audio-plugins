@@ -14,6 +14,10 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-macos:
     name: Build macOS VST3/AU/Standalone & Verify
@@ -181,21 +185,21 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: friedtofu-multiband-v1.1.0
-          name: "Fried Tofu Multiband v1.1.0 — SR-Scaled Linear-Phase 3-Band Reactive WDF"
+          tag_name: friedtofu-multiband-v1.2.0
+          name: "Fried Tofu Multiband v1.2.0 — Linear/Min-Phase 3-Band Reactive WDF, M/S & Band Link"
           body: |
-            ### Fried Tofu Multiband v1.1.0 — 3-Band Linear-Phase Reactive WDF Diode Clipper
+            ### Fried Tofu Multiband v1.2.0 — Dual-Mode 3-Band Reactive WDF Diode Clipper
 
             #### 📦 Direct 1-Click Downloads:
-            - **[FriedTofuMultiband-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.1.0/FriedTofuMultiband-macOS-Universal.zip)** — VST3, AU (Component), and Standalone App for macOS (Universal arm64 & x86_64).
-            - **[FriedTofuMultiband-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.1.0/FriedTofuMultiband-Windows-x64.zip)** — VST3 64-bit for Windows.
-            - **[FriedTofuMultiband-Linux-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.1.0/FriedTofuMultiband-Linux-x64.zip)** — VST3 64-bit for Linux.
+            - **[FriedTofuMultiband-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.2.0/FriedTofuMultiband-macOS-Universal.zip)** — VST3, AU (Component), and Standalone App for macOS (Universal arm64 & x86_64).
+            - **[FriedTofuMultiband-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.2.0/FriedTofuMultiband-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FriedTofuMultiband-Linux-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-multiband-v1.2.0/FriedTofuMultiband-Linux-x64.zip)** — VST3 64-bit for Linux.
 
-            #### 🌟 Highlights in v1.1.0:
-            - Sample-rate-scaled zero-allocation linear-phase FIR 3-band crossover (`255/277/553` taps @ `44.1/48/96 kHz`, **`-150.51 dB`** complementary null residual across all rates).
-            - Per-band **oversampled reactive WDF** ($R_s + C_j + C_p$, `1x/2x/4x/8x` + `HQ 8x` auto offline bounce) and per-band Mid-Side **Stereo Width** (`0%–200%`).
-            - Interactive draggable crossover display with live per-band level/clip-GR bars, `[M]/[S]/[BYP]` badges, resizable `80%–140%` UI, `A/B` compare, and always-ticking PDC-aligned dry/wet mix.
-            - **16 Factory Presets at `0.0 dB` master trim** (`<= 0.02 dB` 44.1/96 kHz invariance verified in CI).
+            #### 🌟 Highlights in v1.2.0:
+            - **Dual Crossover Topologies**: SR-scaled complementary **Linear-Phase FIR** (`-150.51 dB` null) + **0-Latency Minimum-Phase `LR4`** with all-pass-matched dry reference (`-144.49 dB` bypassed Delta null @ 4x OS).
+            - **8 SPICE Diode Models + Per-Band Tone LP, M/S Routing (`Stereo / Mid Only / Side Only`), Dynamic Envelope (`-100%..+100%`), & Stereo Width (`0%–200%`)**.
+            - **Relative Band Linking (`LINK BANDS`)**, **`DELTA` (`Wet - Dry`) Audition**, dual-trace `WET/DRY` oscilloscope, and **live per-band reactive WDF hysteresis loop visualization**.
+            - **20 Factory Presets at `0.0 dB` master trim** (`<= 0.028 dB` 44.1/96 kHz invariance verified in CI).
           files: |
             release_pkgs/FriedTofuMultiband-macOS-Universal.zip
             release_pkgs/FriedTofuMultiband-Windows-x64.zip

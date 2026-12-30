@@ -58,7 +58,7 @@ double computeRmsDb(const std::vector<float>& buf, size_t skip = 0)
 int main()
 {
     std::cout << "====================================================================================\n";
-    std::cout << " FRIED TOFU MULTIBAND v1.1.0 - CROSSOVER NULL, CALIBRATION & 96 kHz SUITE\n";
+    std::cout << " FRIED TOFU MULTIBAND v1.2.0 - CROSSOVER NULL, CALIBRATION & 96 kHz SUITE\n";
     std::cout << "====================================================================================\n\n";
 
     bool allPassed = true;
@@ -104,7 +104,7 @@ int main()
     const auto prog48 = generateMusicalProgram(fs48, 1.5);
     const double refRmsDb = computeRmsDb(prog48, 2400);
 
-    std::cout << "\n[TEST 2] 16 Factory Presets Unity-Trim & Program Loudness (Ref: "
+    std::cout << "\n[TEST 2] 20 Factory Presets Unity-Trim & Program Loudness (Ref: "
               << std::fixed << std::setprecision(2) << refRmsDb << " dBFS)\n";
     std::cout << "------------------------------------------------------------------------------------\n";
     std::cout << std::left << std::setw(36) << "Preset Name"
@@ -181,8 +181,59 @@ int main()
                   << " dB | 96k Sweep Delta: " << std::setw(7) << sd << " dB -> " << (ok ? "PASS" : "FAIL") << "\n";
     }
 
+    // ------------------------------------------------------------------------
+    // TEST 4: Minimum-Phase LR4 Zero-Latency Magnitude Flatness & New Features
+    // ------------------------------------------------------------------------
+    std::cout << "\n[TEST 4] Minimum-Phase LR4 Crossover Flatness (0-Latency) & v1.2 Features\n";
+    std::cout << "------------------------------------------------------------------------------------\n";
+    {
+        FriedTofuDSP::LinearPhaseCrossover3Band mpXover;
+        mpXover.prepare(48000.0);
+        mpXover.setMode(FriedTofuDSP::kCrossoverMinimumPhase);
+        mpXover.setCrossoverFrequencies(250.0, 3000.0);
+        const int lat = mpXover.getLatencySamples();
+        const auto sw = generateLogSineSweep(48000.0, 1.0);
+        double inSq = 0.0, sumSq = 0.0;
+        for (size_t i = 0; i < sw.size(); ++i)
+        {
+            float lo = 0.0f, mid = 0.0f, hi = 0.0f;
+            mpXover.processSample(0, sw[i], lo, mid, hi);
+            if (i > 4800)
+            {
+                const double s = static_cast<double>(lo + mid + hi);
+                inSq  += static_cast<double>(sw[i]) * static_cast<double>(sw[i]);
+                sumSq += s * s;
+            }
+        }
+        const double magErrDb = std::abs(10.0 * std::log10(sumSq / std::max(1e-18, inSq)));
+
+        // Also verify Minimum-Phase Delta Null when all 3 bands are bypassed (proves AP-matched dry alignment!)
+        FriedTofuDSP::MultibandParams mpP;
+        mpP.crossoverMode = FriedTofuDSP::kCrossoverMinimumPhase;
+        mpP.oversample    = FriedTofuDSP::kOversample4x;
+        mpP.deltaMode     = true;
+        mpP.bands[0].bypass = mpP.bands[1].bypass = mpP.bands[2].bypass = true;
+        mpP.bands[0].widthPct = mpP.bands[1].widthPct = mpP.bands[2].widthPct = 100.0f;
+        FriedTofuDSP::MultibandEngine mpEng;
+        mpEng.prepare(48000.0);
+        mpEng.setTargets(mpP, false);
+        double maxDeltaNull = 0.0;
+        for (size_t i = 0; i < sw.size(); ++i)
+        {
+            float oL = 0.0f, oR = 0.0f;
+            mpEng.processStereoSample(sw[i], sw[i], oL, oR);
+            if (i > 2400) maxDeltaNull = std::max(maxDeltaNull, static_cast<double>(std::abs(oL)));
+        }
+        const double deltaNullDb = 20.0 * std::log10(std::max(1e-12, maxDeltaNull));
+        const bool ok = (lat == 0 && magErrDb < 0.05 && deltaNullDb <= -110.0);
+        if (!ok) allPassed = false;
+        std::cout << "Min-Phase LR4 Latency: " << lat << " smp | Mag Error: "
+                  << std::setprecision(5) << magErrDb << " dB | Bypassed Delta Null: "
+                  << std::setprecision(2) << deltaNullDb << " dB -> " << (ok ? "PASS" : "FAIL") << "\n";
+    }
+
     std::cout << "\n====================================================================================\n";
-    std::cout << (allPassed ? " ALL FRIED TOFU MULTIBAND v1.1.0 VERIFICATION GATES PASSED!\n"
+    std::cout << (allPassed ? " ALL FRIED TOFU MULTIBAND v1.2.0 VERIFICATION GATES PASSED!\n"
                             : " SOME VERIFICATION GATES FAILED!\n");
     std::cout << "====================================================================================\n";
     std::cout.flush();

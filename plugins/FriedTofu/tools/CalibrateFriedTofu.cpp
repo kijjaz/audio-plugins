@@ -59,7 +59,7 @@ double computeRmsDb(const std::vector<float>& bufL, const std::vector<float>& bu
 int main()
 {
     std::cout << "====================================================================================\n";
-    std::cout << " FRIED TOFU v1.1.0 - REACTIVE WDF CALIBRATION, PDC & 96 kHz INVARIANCE SUITE\n";
+    std::cout << " FRIED TOFU v1.2.0 - REACTIVE WDF CALIBRATION, PDC & 96 kHz INVARIANCE SUITE\n";
     std::cout << "====================================================================================\n\n";
 
     bool allPassed = true;
@@ -75,7 +75,7 @@ int main()
         progR[i] = (i >= 14) ? (0.88f * progL[i - 14] + 0.12f * progL[i]) : progL[i];
 
     const double refRmsDb = computeRmsDb(progL, progR, 2400);
-    std::cout << "[TEST 1] 16 Factory Presets Unity-Trim & Program Loudness (Ref Input: "
+    std::cout << "[TEST 1] 20 Factory Presets Unity-Trim & Program Loudness (Ref Input: "
               << std::fixed << std::setprecision(2) << refRmsDb << " dBFS)\n";
     std::cout << "------------------------------------------------------------------------------------\n";
     std::cout << std::left << std::setw(36) << "Preset Name"
@@ -205,8 +205,49 @@ int main()
                   << " dB -> " << (ok ? "PASS" : "FAIL") << "\n";
     }
 
+    // ------------------------------------------------------------------------
+    // TEST 4: All 8 Diode Models (96 kHz), Dynamic Env & Delta Audition
+    // ------------------------------------------------------------------------
+    std::cout << "\n[TEST 4] 8 Diode Models @ 96 kHz, Dynamic Env & Delta Audition\n";
+    std::cout << "------------------------------------------------------------------------------------\n";
+    for (int d = 0; d < FriedTofuDSP::NumDiodeTypes; ++d)
+    {
+        FriedTofuDSP::FriedTofuParams p;
+        p.diodeA = d; p.diodeB = d;
+        p.driveDb = 18.0f;
+        p.dynEnv = (d % 2 == 0) ? 75.0f : -60.0f;
+        p.deltaMode = false;
+        FriedTofuDSP::FriedTofuEngine eng;
+        eng.prepare(96000.0);
+        eng.setTargets(p, false);
+        double maxAbs = 0.0;
+        for (int n = 0; n < 4096; ++n)
+        {
+            const float x = 0.5f * static_cast<float>(std::sin(2.0 * kPi * 440.0 * n / 96000.0));
+            float yL = 0.0f, yR = 0.0f;
+            eng.processStereoSample(x, x, yL, yR);
+            if (!std::isfinite(yL) || !std::isfinite(yR)) allPassed = false;
+            maxAbs = std::max(maxAbs, static_cast<double>(std::abs(yL)));
+        }
+        p.deltaMode = true;
+        eng.setTargets(p, false);
+        double deltaRms = 0.0;
+        for (int n = 0; n < 2048; ++n)
+        {
+            const float x = 0.5f * static_cast<float>(std::sin(2.0 * kPi * 440.0 * n / 96000.0));
+            float yL = 0.0f, yR = 0.0f;
+            eng.processStereoSample(x, x, yL, yR);
+            if (!std::isfinite(yL)) allPassed = false;
+            if (n > 512) deltaRms += static_cast<double>(yL) * static_cast<double>(yL);
+        }
+        const bool ok = (maxAbs > 0.01 && deltaRms > 1e-6);
+        if (!ok) allPassed = false;
+        std::cout << "Diode " << d << " (" << std::setw(18) << std::left << FriedTofuDSP::AvailableDiodes[d].name << std::right
+                  << ") | Peak=" << std::setprecision(3) << maxAbs << " | DeltaRMS>0 -> " << (ok ? "PASS" : "FAIL") << "\n";
+    }
+
     std::cout << "\n====================================================================================\n";
-    std::cout << (allPassed ? " ALL FRIED TOFU v1.1.0 VERIFICATION GATES PASSED!\n"
+    std::cout << (allPassed ? " ALL FRIED TOFU v1.2.0 VERIFICATION GATES PASSED!\n"
                             : " SOME VERIFICATION GATES FAILED!\n");
     std::cout << "====================================================================================\n";
     std::cout.flush();

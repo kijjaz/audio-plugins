@@ -15,7 +15,7 @@ inline void evalShockleyBranch(double u, double is, double n, double vt, double&
         outI = -is;
         outG = 0.0;
     }
-    else if (arg <= 32.0)
+    else if (arg <= 64.0)
     {
         const double e = std::exp(arg);
         outI = is * (e - 1.0);
@@ -23,11 +23,11 @@ inline void evalShockleyBranch(double u, double is, double n, double vt, double&
     }
     else
     {
-        // Linear tangent continuation above ~1.45V junction voltage (hundreds of amps)
-        const double e32 = std::exp(32.0);
-        const double gMax = is * invNVt * e32;
-        const double i32  = is * (e32 - 1.0);
-        outI = i32 + gMax * (arg - 32.0) * (n * vt);
+        // Linear tangent continuation above arg = 64 (exp(64) ~ 6.23e27 << DBL_MAX, covers 3.3V GaN/Zener)
+        const double e64 = std::exp(64.0);
+        const double gMax = is * invNVt * e64;
+        const double i64  = is * (e64 - 1.0);
+        outI = i64 + gMax * (arg - 64.0) * (n * vt);
         outG = gMax;
     }
 }

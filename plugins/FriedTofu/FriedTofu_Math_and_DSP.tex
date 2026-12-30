@@ -20,25 +20,25 @@
     linkcolor=charcoal,
     citecolor=tofuGold,
     urlcolor=tofuGold,
-    pdftitle={Fried Tofu v1.1.0: Reactive One-Port WDF Diode Clipper Whitepaper},
+    pdftitle={Fried Tofu v1.2.0: 8-Diode Reactive One-Port WDF Clipper Whitepaper},
     pdfauthor={Kijjaz Audio Systems}
 }
 
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\small\textbf{Fried Tofu (\texttt{v1.1.0})} --- Reactive One-Port WDF Diode Clipper Whitepaper}
+\fancyhead[L]{\small\textbf{Fried Tofu (\texttt{v1.2.0})} --- 8-Diode Reactive WDF \& Dynamic Envelope Whitepaper}
 \fancyhead[R]{\small\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 
 \title{
     \vspace{-0.8cm}
-    \textbf{\LARGE Fried Tofu (\texttt{v1.1.0}): Reactive One-Port Wave Digital Filter Diode Clipper}\\[0.45em]
-    \large SPICE Bulk Resistance ($R_s$) \& Capacitive Snubber Memory ($C_j + C_p$),\\
-    Integer-PDC Oversampling, Mid--Side Routing, and AC-Coupled Loudness Calibration
+    \textbf{\LARGE Fried Tofu (\texttt{v1.2.0}): Reactive One-Port Wave Digital Filter Diode Clipper}\\[0.45em]
+    \large 8-Model SPICE Bulk Resistance ($R_s$) \& Capacitive Snubber Memory ($C_j + C_p$),\\
+    Envelope-Reactive Dynamic Drive, Delta Audition, and Unity-Trim Calibration
 }
 \author{
     \textbf{Kijjaz Audio Systems}\\
-    \small Technical Reference Manual \& Mathematical Whitepaper (\texttt{v1.1.0})
+    \small Technical Reference Manual \& Mathematical Whitepaper (\texttt{v1.2.0})
 }
 \date{December 2026}
 
@@ -47,7 +47,7 @@
 
 \begin{abstract}
 \noindent
-This paper presents the circuit-physics derivation, Wave Digital Filter (WDF) discretization, and empirical verification of \textbf{Fried Tofu} (\texttt{v1.1.0}). Extending the original resistive Shockley diode clipper, \texttt{v1.1.0} integrates full SPICE ohmic bulk series resistances ($R_{s,A}, R_{s,B}$) and reactive parallel junction/snubber capacitance ($C_{\mathrm{tot}} = C_{j,A} + C_{j,B} + C_p$) via an exact trapezoidal WDF parallel adaptor with $C^1$-continuous tangent continuation. Furthermore, it eliminates all real-time heap allocations, introduces integer-PDC linear-phase half-band oversampling ($1\times/2\times/4\times/8\times$ plus automatic \texttt{HQ 8x} offline bounce), adds a phase-coherent \texttt{Pre-Tight HP} sub-bass bypass and \texttt{Stereo / Mid Only / Side Only} routing, and delivers 16 DAW-exposed factory presets calibrated via AC-coupled 16-point quadrature RMS normalization at \texttt{0.00 dB} trim.
+This paper presents the circuit-physics derivation, Wave Digital Filter (WDF) discretization, and empirical verification of \textbf{Fried Tofu} (\texttt{v1.2.0}). Extending the resistive Shockley diode clipper, \texttt{v1.2.0} models 8 physical SPICE semiconductor junctions with ohmic bulk series resistances ($R_{s,A}, R_{s,B}$) and reactive parallel junction/snubber capacitance ($C_{\mathrm{tot}} = C_{j,A} + C_{j,B} + C_p$) via an exact trapezoidal WDF parallel adaptor with $C^1$-continuous tangent continuation at $u/(N V_t) = 64$. Furthermore, \texttt{v1.2.0} introduces a sample-rate-invariant envelope-reactive dynamic drive modulator (\texttt{DYN ENV}, $-100\%$ to $+100\%$) with nominal auto-gain compensation, PDC-aligned \texttt{DELTA} ($y_{\mathrm{wet}} - y_{\mathrm{dry}}$) difference auditioning, \texttt{Pre-Tight HP} sub-bass bypass, \texttt{Stereo / Mid Only / Side Only} routing, and 20 DAW-exposed factory presets calibrated at \texttt{0.00 dB} trim.
 \end{abstract}
 
 \tableofcontents
@@ -70,12 +70,12 @@ V_{\mathrm{th}}[n] = R_{\mathrm{eq}} \left(G_{\mathrm{net}}\,V_{\mathrm{in}}[n] 
 where $b_C[n] = a_C[n-1]$ is the stored reflected wave of the capacitor port.
 
 \section{Shockley Junction Solver with Bulk Resistance $R_s$}
-Each semiconductor branch obeys the Shockley equation in internal junction voltage $u$, with $C^1$-continuous linear tangent continuation above $u/(N V_t) = 32$ ($V_t = 25.864\text{ mV}$ at $300\text{ K}$) preventing IEEE-754 floating-point overflow under $+40\text{ dB}$ spikes:
+Each semiconductor branch obeys the Shockley equation in internal junction voltage $u$, with $C^1$-continuous linear tangent continuation above $u/(N V_t) = 64$ ($V_t = 25.864\text{ mV}$ at $300\text{ K}$, $\exp(64) \approx 6.23\times 10^{27} \ll \text{DBL\_MAX}$) accurately resolving wide-bandgap $2.75$--$3.3\text{ V}$ GaN/Zener knees while preventing IEEE-754 overflow under $+40\text{ dB}$ spikes:
 \begin{equation}
 I_D(u) = \begin{cases}
 -I_s, & u/(N V_t) \le -40, \\
-I_s\bigl(\exp(u/(N V_t)) - 1\bigr), & -40 < u/(N V_t) \le 32, \\
-I_{32} + g_{32}\,\bigl(u - 32 N V_t\bigr), & u/(N V_t) > 32.
+I_s\bigl(\exp(u/(N V_t)) - 1\bigr), & -40 < u/(N V_t) \le 64, \\
+I_{64} + g_{64}\,\bigl(u - 64 N V_t\bigr), & u/(N V_t) > 64.
 \end{cases}
 \end{equation}
 Let $R_{\mathrm{tot},A} = R_{\mathrm{eq}} + R_{s,A}$ and $R_{\mathrm{tot},B} = R_{\mathrm{eq}} + R_{s,B}$. Damped Newton--Raphson ($\Delta u \in [-0.35, +0.35]\text{ V}$) solves the strictly monotonic residual:
@@ -94,12 +94,16 @@ b_C[n+1] = 2\,V_{\mathrm{term}}[n] - b_C[n].
 \begin{tabular}{@{}lccccl@{}}
 \toprule
 \textbf{Diode Model} & $I_s$ (A) & $N$ & $R_s$ ($\Omega$) & $C_{j0}$ (pF) & \textbf{Sonic Character} \\ \midrule
-Si 1N4148 (Crisp) & $2.52\times 10^{-9}$  & 1.752 & 0.568 & 4.0  & Crisp fast knee ($\approx 0.62\text{ V}$) \\
-Ge 1N34A (Silky)  & $2.00\times 10^{-10}$ & 2.190 & 0.084 & 1.2  & Velvety early compression ($\approx 0.28\text{ V}$) \\
-Schottky BAT41    & $2.00\times 10^{-8}$  & 1.050 & 1.200 & 2.0  & Low-barrier sizzly fuzz ($\approx 0.32\text{ V}$) \\
-Red LED (Deep)    & $9.30\times 10^{-19}$ & 1.840 & 3.500 & 18.0 & High-headroom punch ($\approx 1.75\text{ V}$) \\ \bottomrule
+Si 1N4148 (Crisp)  & $2.52\times 10^{-9}$  & 1.752 & 0.568  & 4.0  & Crisp fast knee ($\approx 0.62\text{ V}$) \\
+Ge 1N34A (Silky)   & $2.00\times 10^{-10}$ & 2.190 & 0.084  & 1.2  & Velvety early compression ($\approx 0.28\text{ V}$) \\
+Schottky BAT41     & $2.00\times 10^{-8}$  & 1.050 & 1.200  & 2.0  & Low-barrier sizzly fuzz ($\approx 0.32\text{ V}$) \\
+Red LED (Deep)     & $9.30\times 10^{-19}$ & 1.840 & 3.500  & 18.0 & High-headroom punch ($\approx 1.85\text{ V}$) \\
+Blue LED (Hi-Fi)   & $1.50\times 10^{-21}$ & 2.550 & 4.200  & 22.0 & Wide-bandgap mastering ceiling ($\approx 2.75\text{ V}$) \\
+Zener 3.3V (Rail)  & $1.00\times 10^{-26}$ & 2.350 & 0.350  & 35.0 & Sharp low-$R_s$ modern rail clamp ($\approx 3.30\text{ V}$) \\
+Triode Grid (Soft) & $8.00\times 10^{-6}$  & 6.200 & 12.000 & 4.5  & Gentle logarithmic tube-grid curve \\
+MOSFET (Velvet)    & $1.20\times 10^{-7}$  & 2.850 & 1.800  & 85.0 & Creamy high-$C_j$ body-diode slew \\ \bottomrule
 \end{tabular}
-\caption{Physical SPICE diode parameters in \texttt{DiodeModels.h} (indices $0$--$3$ preserved).}
+\caption{Physical SPICE diode parameters in \texttt{DiodeModels.h} (indices $0$--$3$ preserved, $4$--$7$ added in \texttt{v1.2.0}).}
 \end{table}
 
 \begin{figure}[H]
@@ -133,14 +137,14 @@ A pre-allocated dry delay line and clean sub-bass bypass line match the integer 
 \begin{tabular}{@{}lccl@{}}
 \toprule
 \textbf{Verification Gate} & \textbf{Measured Result} & \textbf{Threshold} & \textbf{Status} \\ \midrule
-16 Unity-Trim Presets (\texttt{0.00 dB} trim) & $[-0.67,\,+0.80]\,\text{dB}$ & $\pm 1.15\,\text{dB}$ & \textbf{PASS} \\
-44.1 vs. 96.0 kHz Program RMS Delta & $0.0010$--$0.0015\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
-44.1 vs. 96.0 kHz Log Sine Sweep Delta & $0.0000$--$0.0010\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
+20 Unity-Trim Presets (\texttt{0.00 dB} trim) & $[-0.77,\,+0.80]\,\text{dB}$ & $\pm 1.15\,\text{dB}$ & \textbf{PASS} \\
+8-Diode 44.1 vs. 96.0 kHz Program Delta & $0.0007$--$0.0015\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
+8-Diode 44.1 vs. 96.0 kHz 96k Sweep Delta & $0.0000$--$0.0011\,\text{dB}$ & $\le 0.20\,\text{dB}$ & \textbf{PASS} \\
 10 kHz 50\% Parallel Mix Phase Error & $0.0002\,\text{dB}$ & $< 0.25\,\text{dB}$ & \textbf{PASS} \\
 JUCE 7-Bit ASCII Literal Scan & $0$ issues & $0$ issues & \textbf{PASS} \\
 Apple AU Validation (\texttt{aufx FrTf Kijj}) & \texttt{AU VALIDATION SUCCEEDED} & Pass & \textbf{PASS} \\ \bottomrule
 \end{tabular}
-\caption{Complete \texttt{v1.1.0} verification gate summary executed via \texttt{calibrate\_fried\_tofu}.}
+\caption{Complete \texttt{v1.2.0} verification gate summary executed via \texttt{calibrate\_fried\_tofu}.}
 \end{table}
 
 \end{document}

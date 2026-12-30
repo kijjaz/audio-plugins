@@ -14,6 +14,10 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-macos:
     name: Build macOS VST3/AU/Standalone & Verify
@@ -181,21 +185,21 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: friedtofu-v1.1.0
-          name: "Fried Tofu v1.1.0 — Reactive WDF Diode Clipper (Rs + Cp)"
+          tag_name: friedtofu-v1.2.0
+          name: "Fried Tofu v1.2.0 — 8-Diode Reactive WDF, Dynamic Envelope & Delta Suite"
           body: |
-            ### Fried Tofu v1.1.0 — Reactive One-Port WDF Diode Clipper & Analog Saturation
+            ### Fried Tofu v1.2.0 — Reactive One-Port WDF Diode Clipper & Dynamic Saturation
 
             #### 📦 Direct 1-Click Downloads:
-            - **[FriedTofu-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.1.0/FriedTofu-macOS-Universal.zip)** — VST3, AU (Component), and Standalone App for macOS (Universal arm64 & x86_64).
-            - **[FriedTofu-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.1.0/FriedTofu-Windows-x64.zip)** — VST3 64-bit for Windows.
-            - **[FriedTofu-Linux-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.1.0/FriedTofu-Linux-x64.zip)** — VST3 64-bit for Linux.
+            - **[FriedTofu-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.2.0/FriedTofu-macOS-Universal.zip)** — VST3, AU (Component), and Standalone App for macOS (Universal arm64 & x86_64).
+            - **[FriedTofu-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.2.0/FriedTofu-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[FriedTofu-Linux-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/friedtofu-v1.2.0/FriedTofu-Linux-x64.zip)** — VST3 64-bit for Linux.
 
-            #### 🌟 Highlights in v1.1.0:
-            - Full SPICE ohmic series resistance ($R_s$) & reactive junction/snubber capacitance ($C_j + C_p$) WDF parallel adaptor with damped Newton-Raphson solver.
-            - Integer-PDC linear-phase oversampling (`1x/2x/4x/8x` + `HQ 8x` auto offline bounce), `0.0002 dB` 10 kHz `50%` parallel mix phase coherence, `Pre-Tight HP`, and `Stereo / Mid Only / Side Only` routing.
-            - Zero-mojibake pure ASCII resizable `80%–140%` Copper-Carbon UI with dual-trace scope, live reactive WDF loop trajectory, `A/B` compare, soft bypass, and peak-hold meter bridge.
-            - **16 DAW-exposed factory presets calibrated at `0.0 dB` unity trim** (`<= 0.0015 dB` 44.1/96 kHz invariance).
+            #### 🌟 Highlights in v1.2.0:
+            - **8 SPICE Semiconductor Models** (`Si 1N4148`, `Ge 1N34A`, `Schottky BAT41`, `Red LED`, `Blue LED Hi-Fi`, `Zener 3.3V Rail`, `Triode Grid Soft`, `MOSFET Velvet`) with extended `arg <= 64` Shockley range ($R_s + C_j + C_p$).
+            - **Envelope-Reactive Dynamic Drive (`DYN ENV`, `-100%..+100%`)** with auto-calibrated nominal loudness compensation (`+` transient bloom / `-` transient protect).
+            - **Delta (`Wet - Dry`) Audition** & PDC-coherent `WET/DRY` parallel mix (`0.0002 dB` phase coherence @ 10 kHz), `Pre-Tight HP`, `Stereo / Mid Only / Side Only` routing, and `1x–8x` oversampling (`HQ 8x` offline bounce).
+            - **20 DAW-exposed factory presets calibrated at `0.0 dB` unity trim** (`<= 0.0015 dB` 44.1/96 kHz invariance).
           files: |
             release_pkgs/FriedTofu-macOS-Universal.zip
             release_pkgs/FriedTofu-Windows-x64.zip

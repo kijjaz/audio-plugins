@@ -12,10 +12,13 @@ FriedTofuMBAudioProcessor::FriedTofuMBAudioProcessor()
     pMasterMix   = apvts.getRawParameterValue("masterMix");
     pXoverLow    = apvts.getRawParameterValue("crossoverLow");
     pXoverHigh   = apvts.getRawParameterValue("crossoverHigh");
-    pOversample  = apvts.getRawParameterValue("oversample");
-    pHqOffline   = apvts.getRawParameterValue("hqOffline");
-    pAutoGain    = apvts.getRawParameterValue("autoGain");
-    pSoftBypass  = apvts.getRawParameterValue("softBypass");
+    pOversample    = apvts.getRawParameterValue("oversample");
+    pCrossoverMode = apvts.getRawParameterValue("crossoverMode");
+    pHqOffline     = apvts.getRawParameterValue("hqOffline");
+    pAutoGain      = apvts.getRawParameterValue("autoGain");
+    pSoftBypass    = apvts.getRawParameterValue("softBypass");
+    pDeltaMode     = apvts.getRawParameterValue("deltaMode");
+    pBandLink      = apvts.getRawParameterValue("bandLink");
 
     const juce::String prefixes[3] = { "low_", "mid_", "high_" };
     for (int b = 0; b < 3; ++b)
@@ -27,6 +30,9 @@ FriedTofuMBAudioProcessor::FriedTofuMBAudioProcessor()
         bandParams[b].diodeB   = apvts.getRawParameterValue(prefixes[b] + "diodeB");
         bandParams[b].gain     = apvts.getRawParameterValue(prefixes[b] + "gain");
         bandParams[b].width    = apvts.getRawParameterValue(prefixes[b] + "width");
+        bandParams[b].tone     = apvts.getRawParameterValue(prefixes[b] + "tone");
+        bandParams[b].routing  = apvts.getRawParameterValue(prefixes[b] + "routing");
+        bandParams[b].dynEnv   = apvts.getRawParameterValue(prefixes[b] + "dynEnv");
         bandParams[b].mute     = apvts.getRawParameterValue(prefixes[b] + "mute");
         bandParams[b].solo     = apvts.getRawParameterValue(prefixes[b] + "solo");
         bandParams[b].bypass   = apvts.getRawParameterValue(prefixes[b] + "bypass");
@@ -60,16 +66,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout FriedTofuMBAudioProcessor::c
         juce::ParameterID { "crossoverHigh", 1 }, "Crossover Mid-High",
         juce::NormalisableRange<float>(1200.0f, 12000.0f, 1.0f, 0.35f), 3000.0f));
 
-    // New v1.1.0 Master controls
+    // New v1.1.0+ Master controls
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { "oversample", 1 }, "Oversampling",
         juce::StringArray { "1x (Raw)", "2x", "4x (Clean)", "8x (Studio)" }, 2));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { "crossoverMode", 1 }, "Crossover Mode",
+        juce::StringArray { "Linear Phase", "Minimum Phase (0-Lat)" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "hqOffline", 1 }, "HQ 8x Offline", true));
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "autoGain", 1 }, "Auto Gain", true));
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "softBypass", 1 }, "Soft Bypass", false));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { "deltaMode", 1 }, "Delta", false));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { "bandLink", 1 }, "Band Link", false));
 
     juce::StringArray diodeChoices;
     for (int i = 0; i < FriedTofuDSP::NumDiodeTypes; ++i)
@@ -104,6 +117,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout FriedTofuMBAudioProcessor::c
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { prefixes[b] + "width", 1 }, names[b] + " Stereo Width",
             juce::NormalisableRange<float>(0.0f, 200.0f, 1.0f), defW[b]));
+        params.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { prefixes[b] + "tone", 1 }, names[b] + " Tone LP",
+            juce::NormalisableRange<float>(700.0f, 20000.0f, 1.0f, 0.30f), 20000.0f));
+        params.push_back(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { prefixes[b] + "routing", 1 }, names[b] + " Routing",
+            juce::StringArray { "Stereo", "Mid Only", "Side Only" }, 0));
+        params.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { prefixes[b] + "dynEnv", 1 }, names[b] + " Dynamic Env",
+            juce::NormalisableRange<float>(-100.0f, 100.0f, 1.0f), 0.0f));
         params.push_back(std::make_unique<juce::AudioParameterBool>(
             juce::ParameterID { prefixes[b] + "mute", 1 }, names[b] + " Mute", false));
         params.push_back(std::make_unique<juce::AudioParameterBool>(
@@ -123,10 +145,13 @@ FriedTofuDSP::MultibandParams FriedTofuMBAudioProcessor::readParamsFromApvts() c
     if (pMasterMix)   p.masterMixPct  = pMasterMix->load();
     if (pXoverLow)    p.xoverLowHz    = pXoverLow->load();
     if (pXoverHigh)   p.xoverHighHz   = pXoverHigh->load();
-    if (pOversample)  p.oversample    = static_cast<int>(pOversample->load());
-    if (pHqOffline)   p.hqOffline     = pHqOffline->load() > 0.5f;
-    if (pAutoGain)    p.autoGain      = pAutoGain->load() > 0.5f;
-    if (pSoftBypass)  p.softBypass    = pSoftBypass->load() > 0.5f;
+    if (pOversample)    p.oversample    = static_cast<int>(pOversample->load());
+    if (pCrossoverMode) p.crossoverMode = static_cast<int>(pCrossoverMode->load());
+    if (pHqOffline)     p.hqOffline     = pHqOffline->load() > 0.5f;
+    if (pAutoGain)      p.autoGain      = pAutoGain->load() > 0.5f;
+    if (pSoftBypass)    p.softBypass    = pSoftBypass->load() > 0.5f;
+    if (pDeltaMode)     p.deltaMode     = pDeltaMode->load() > 0.5f;
+    if (pBandLink)      p.bandLink      = pBandLink->load() > 0.5f;
 
     for (int b = 0; b < 3; ++b)
     {
@@ -138,6 +163,9 @@ FriedTofuDSP::MultibandParams FriedTofuMBAudioProcessor::readParamsFromApvts() c
         if (bandParams[b].diodeB)   bs.diodeB   = static_cast<int>(bandParams[b].diodeB->load());
         if (bandParams[b].gain)     bs.gainDb   = bandParams[b].gain->load();
         if (bandParams[b].width)    bs.widthPct = bandParams[b].width->load();
+        if (bandParams[b].tone)     bs.toneHz   = bandParams[b].tone->load();
+        if (bandParams[b].routing)  bs.routing  = static_cast<int>(bandParams[b].routing->load());
+        if (bandParams[b].dynEnv)   bs.dynEnv   = bandParams[b].dynEnv->load();
         if (bandParams[b].mute)     bs.mute     = bandParams[b].mute->load() > 0.5f;
         if (bandParams[b].solo)     bs.solo     = bandParams[b].solo->load() > 0.5f;
         if (bandParams[b].bypass)   bs.bypass   = bandParams[b].bypass->load() > 0.5f;
@@ -169,6 +197,7 @@ void FriedTofuMBAudioProcessor::loadPreset(int index)
     setF("crossoverHigh", p.xoverHighHz);
     setB("autoGain", p.autoGain);
     setB("softBypass", false);
+    setB("deltaMode", false);
 
     const juce::String prefixes[3] = { "low_", "mid_", "high_" };
     for (int b = 0; b < 3; ++b)
@@ -181,6 +210,9 @@ void FriedTofuMBAudioProcessor::loadPreset(int index)
         setC(prefixes[b] + "diodeB", bs.diodeB);
         setF(prefixes[b] + "gain", bs.gainDb);
         setF(prefixes[b] + "width", bs.widthPct);
+        setF(prefixes[b] + "tone", bs.toneHz);
+        setC(prefixes[b] + "routing", bs.routing);
+        setF(prefixes[b] + "dynEnv", bs.dynEnv);
         setB(prefixes[b] + "mute", bs.mute);
         setB(prefixes[b] + "solo", bs.solo);
         setB(prefixes[b] + "bypass", bs.bypass);
@@ -227,6 +259,7 @@ void FriedTofuMBAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPe
     lastReportedLatency = mbEngine.getLatencySamples();
     setLatencySamples(lastReportedLatency);
     scopeBuffer.fill(0.0f);
+    dryScopeBuffer.fill(0.0f);
     scopeFifo.reset();
 }
 
@@ -260,6 +293,26 @@ void FriedTofuMBAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
         setLatencySamples(curLat);
     }
 
+    int start1, size1, start2, size2;
+    scopeFifo.prepareToWrite(numSamples, start1, size1, start2, size2);
+    int scopeWritten = 0;
+    auto writeScope = [&](float dryS, float wetS)
+    {
+        if (scopeWritten < size1)
+        {
+            dryScopeBuffer[static_cast<size_t>(start1 + scopeWritten)] = dryS;
+            scopeBuffer[static_cast<size_t>(start1 + scopeWritten)]    = wetS;
+            ++scopeWritten;
+        }
+        else if (scopeWritten < size1 + size2)
+        {
+            const int idx2 = start2 + (scopeWritten - size1);
+            dryScopeBuffer[static_cast<size_t>(idx2)] = dryS;
+            scopeBuffer[static_cast<size_t>(idx2)]    = wetS;
+            ++scopeWritten;
+        }
+    };
+
     if (totalIn == 1)
     {
         float* ch0 = buffer.getWritePointer(0);
@@ -268,6 +321,7 @@ void FriedTofuMBAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
             float yL = 0.0f, yR = 0.0f;
             mbEngine.processStereoSample(ch0[i], ch0[i], yL, yR);
             ch0[i] = yL;
+            writeScope(mbEngine.getLastDryL(), yL);
         }
     }
     else
@@ -280,23 +334,27 @@ void FriedTofuMBAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
             mbEngine.processStereoSample(chL[i], chR[i], yL, yR);
             chL[i] = yL;
             chR[i] = yR;
+            writeScope(mbEngine.getLastDryL(), yL);
         }
     }
 
-    const float* outData = buffer.getReadPointer(0);
-    int start1, size1, start2, size2;
-    scopeFifo.prepareToWrite(numSamples, start1, size1, start2, size2);
-    if (size1 > 0) std::copy(outData, outData + size1, scopeBuffer.data() + start1);
-    if (size2 > 0) std::copy(outData + size1, outData + size1 + size2, scopeBuffer.data() + start2);
     scopeFifo.finishedWrite(size1 + size2);
 }
 
-void FriedTofuMBAudioProcessor::getScopeSamples(float* destBuffer, int numSamples)
+void FriedTofuMBAudioProcessor::getScopeSamples(float* wetDst, float* dryDst, int numSamples)
 {
     int start1, size1, start2, size2;
     scopeFifo.prepareToRead(numSamples, start1, size1, start2, size2);
-    if (size1 > 0) std::copy(scopeBuffer.data() + start1, scopeBuffer.data() + start1 + size1, destBuffer);
-    if (size2 > 0) std::copy(scopeBuffer.data() + start2, scopeBuffer.data() + start2 + size2, destBuffer + size1);
+    if (size1 > 0)
+    {
+        std::copy(scopeBuffer.data() + start1, scopeBuffer.data() + start1 + size1, wetDst);
+        if (dryDst) std::copy(dryScopeBuffer.data() + start1, dryScopeBuffer.data() + start1 + size1, dryDst);
+    }
+    if (size2 > 0)
+    {
+        std::copy(scopeBuffer.data() + start2, scopeBuffer.data() + start2 + size2, wetDst + size1);
+        if (dryDst) std::copy(dryScopeBuffer.data() + start2, dryScopeBuffer.data() + start2 + size2, dryDst + size1);
+    }
     scopeFifo.finishedRead(size1 + size2);
 }
 

@@ -21,6 +21,8 @@ FriedTofuAudioProcessor::FriedTofuAudioProcessor()
     pAutoGain   = apvts.getRawParameterValue("autoGain");
     pHqOffline  = apvts.getRawParameterValue("hqOffline");
     pSoftBypass = apvts.getRawParameterValue("softBypass");
+    pDynEnv     = apvts.getRawParameterValue("dynEnv");
+    pDeltaMode  = apvts.getRawParameterValue("deltaMode");
 
     loadPreset(0);
     slotStates[0] = apvts.copyState();
@@ -96,6 +98,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout FriedTofuAudioProcessor::cre
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID("softBypass", 1), "Soft Bypass", false));
 
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID("dynEnv", 1), "Dynamic Env",
+        juce::NormalisableRange<float>(-100.0f, 100.0f, 1.0f), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel("%")));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID("deltaMode", 1), "Delta", false));
+
     return { params.begin(), params.end() };
 }
 
@@ -116,6 +126,8 @@ FriedTofuDSP::FriedTofuParams FriedTofuAudioProcessor::readParamsFromApvts() con
     if (pAutoGain)   p.autoGain   = pAutoGain->load() > 0.5f;
     if (pHqOffline)  p.hqOffline  = pHqOffline->load() > 0.5f;
     if (pSoftBypass) p.softBypass = pSoftBypass->load() > 0.5f;
+    if (pDynEnv)     p.dynEnv     = pDynEnv->load();
+    if (pDeltaMode)  p.deltaMode  = pDeltaMode->load() > 0.5f;
     return p;
 }
 
@@ -150,6 +162,8 @@ void FriedTofuAudioProcessor::loadPreset(int index)
     setC("routing", p.routing);
     setB("autoGain", p.autoGain);
     setB("softBypass", false);
+    setF("dynEnv", p.dynEnv);
+    setB("deltaMode", false);
 }
 
 void FriedTofuAudioProcessor::switchSlot(int slot)

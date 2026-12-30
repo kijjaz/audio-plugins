@@ -47,7 +47,7 @@ public:
     void setUiZoomPercent(int z) noexcept { uiZoomPercent = juce::jlimit(80, 140, z); }
 
     static constexpr int ScopeBufferSize = 1024;
-    void getScopeSamples(float* destBuffer, int numSamples);
+    void getScopeSamples(float* wetDst, float* dryDst, int numSamples);
 
     int getBandDiodeA(int band) const noexcept;
     int getBandDiodeB(int band) const noexcept;
@@ -72,16 +72,20 @@ private:
 
     juce::AbstractFifo scopeFifo { ScopeBufferSize };
     std::array<float, ScopeBufferSize> scopeBuffer {};
+    std::array<float, ScopeBufferSize> dryScopeBuffer {};
 
     std::atomic<float>* pMasterDrive = nullptr;
     std::atomic<float>* pMasterTrim  = nullptr;
     std::atomic<float>* pMasterMix   = nullptr;
     std::atomic<float>* pXoverLow    = nullptr;
     std::atomic<float>* pXoverHigh   = nullptr;
-    std::atomic<float>* pOversample  = nullptr;
-    std::atomic<float>* pHqOffline   = nullptr;
-    std::atomic<float>* pAutoGain    = nullptr;
-    std::atomic<float>* pSoftBypass  = nullptr;
+    std::atomic<float>* pOversample    = nullptr;
+    std::atomic<float>* pCrossoverMode = nullptr;
+    std::atomic<float>* pHqOffline     = nullptr;
+    std::atomic<float>* pAutoGain      = nullptr;
+    std::atomic<float>* pSoftBypass    = nullptr;
+    std::atomic<float>* pDeltaMode     = nullptr;
+    std::atomic<float>* pBandLink      = nullptr;
 
     struct BandParams
     {
@@ -92,6 +96,9 @@ private:
         std::atomic<float>* diodeB   = nullptr;
         std::atomic<float>* gain     = nullptr;
         std::atomic<float>* width    = nullptr;
+        std::atomic<float>* tone     = nullptr;
+        std::atomic<float>* routing  = nullptr;
+        std::atomic<float>* dynEnv   = nullptr;
         std::atomic<float>* mute     = nullptr;
         std::atomic<float>* solo     = nullptr;
         std::atomic<float>* bypass   = nullptr;

@@ -49,22 +49,23 @@ private:
     juce::TextButton pillAsym { "Si+Ge ASYM" };
     juce::TextButton pillLed  { "LED Stack" };
 
-    // Rotary Controls (7 knobs)
-    juce::Slider driveSlider, networkZSlider, capSlider, tightSlider, toneSlider, mixSlider, trimSlider;
-    juce::Label  driveLabel, networkZLabel, capLabel, tightLabel, toneLabel, mixLabel, trimLabel;
+    // Rotary Controls (8 knobs)
+    juce::Slider driveSlider, networkZSlider, capSlider, tightSlider, toneSlider, dynSlider, mixSlider, trimSlider;
+    juce::Label  driveLabel, networkZLabel, capLabel, tightLabel, toneLabel, dynLabel, mixLabel, trimLabel;
 
     // Selectors
     juce::ComboBox diodeACombo, diodeBCombo, oversampleCombo, routingCombo;
     juce::Label diodeALabel, diodeBLabel, oversampleLabel, routingLabel;
     juce::ToggleButton autoGainBtn { "AUTO GAIN" };
+    juce::ToggleButton deltaBtn { "DELTA" };
 
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAtt  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     using BtnAtt    = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
-    std::unique_ptr<SliderAtt> driveAtt, zAtt, capAtt, tightAtt, toneAtt, mixAtt, trimAtt;
+    std::unique_ptr<SliderAtt> driveAtt, zAtt, capAtt, tightAtt, toneAtt, dynAtt, mixAtt, trimAtt;
     std::unique_ptr<ComboAtt> diodeAAtt, diodeBAtt, osAtt, routingAtt;
-    std::unique_ptr<BtnAtt> autoGainAtt, hqAtt, bypassAtt;
+    std::unique_ptr<BtnAtt> autoGainAtt, deltaAtt, hqAtt, bypassAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FriedTofuAudioProcessorEditor)
 };

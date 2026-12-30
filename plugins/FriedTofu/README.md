@@ -1,63 +1,40 @@
-# Fried Tofu (VST3 / AU / Standalone)
+# Fried Tofu v1.2.0 (VST3 / AU / Standalone)
 
-**Fried Tofu** is an analog-modeled diode-clipper audio plugin reproducing the circuit acoustics of an anti-parallel semiconductor diode clipping network. Built with JUCE and modern C++17, it features a one-port Wave Digital Filter (WDF) root topology, damped Newton–Raphson numerical solver, and polyphase anti-aliasing oversampling.
+**Fried Tofu** is a reactive one-port Wave Digital Filter (WDF) diode-clipper and dynamic analog saturation plugin built with JUCE 8 and C++17. It models an anti-parallel semiconductor diode network with SPICE ohmic bulk series resistance ($R_s$) and parallel junction/snubber capacitance ($C_j + C_p$).
 
-![Fried Tofu UI Concept](FriedTofu_Math_and_DSP.pdf)
-
----
-
-## Features
-
-- **Wave Digital Filter (WDF) Diode Core**:
-  - One-port non-linear network driven through a variable source impedance $R$ ($200\,\Omega$ to $22\,\text{k}\Omega$).
-  - Shockley diode equations solved per-sample via a damped Newton–Raphson root-finder in double precision with warm-start memory.
-- **4 Diode Flavors**:
-  - **Si 1N4148 (Crisp)**: $I_s = 2.52\,\text{nA}, N = 1.752$ — sharp conduction knee, bright upper harmonics.
-  - **Ge 1N34A (Silky)**: $I_s = 200\,\text{pA}, N = 2.190$ — soft knee, warm compression, velvety saturation.
-  - **Schottky BAT41 (Flash Fried)**: $I_s = 20\,\text{nA}, N = 1.050$ — low barrier ($\approx 0.32\,\text{V}$), fast conduction, aggressive fuzz.
-  - **Red LED (Deep Fried)**: $I_s = 9.3\times 10^{-19}\,\text{A}, N = 1.840$ — high forward headroom ($\approx 1.75\,\text{V}$), open dynamic valve punch.
-- **Asymmetric Harmonization**:
-  - Path A (+) and Path B (−) diode selectors can be mixed independently. Pairing Silicon with Germanium yields rich second-order even harmonics ($H_2$ at $-26.8\,\text{dBc}$) characteristic of single-ended tube triodes.
-- **Oversampling**:
-  - 1x (Raw), 2x, and 4x (Crisp Clean) polyphase half-band IIR filter engine eliminating aliasing foldback.
-- **Real-Time Visualizers**:
-  - Phosphor green time-domain oscilloscope streaming from an audio-thread lock-free ring buffer.
-  - Interactive static transfer curve ($V_{\text{out}}$ vs $V_{\text{in}}$) dynamically updated with diode selection and series impedance.
-- **Tone Stage & Output**:
-  - 2nd-order Butterworth low-pass filter ($700\,\text{Hz}$ to $20\,\text{kHz}$), dry/wet mix blend, and output level trim.
+📄 **[Mathematical Whitepaper (`FriedTofu_Math_and_DSP.pdf`)](FriedTofu_Math_and_DSP.pdf)**
 
 ---
 
-## Multi-Platform GitHub Actions CI/CD
+## Features (v1.2.0)
 
-This repository includes a multi-platform GitHub Actions build pipeline ([`.github/workflows/build_vst3.yml`](.github/workflows/build_vst3.yml)) that automatically compiles and uploads release artifacts for:
-- **macOS**: Universal Binary (`arm64` + `x86_64`) VST3, AU (`.component`), and Standalone App with ad-hoc signing.
-- **Windows**: `x64` VST3 plugin and Standalone `.exe`.
-- **Linux**: `x64` VST3 plugin and Standalone binary with ALSA/JACK/X11 headers.
+- **Reactive One-Port WDF Diode Core**:
+  - Variable network impedance $R_{\text{net}}$ (`200 Ohms` to `22 kOhms`) and parallel snubber capacitor $C_p$ (`0` to `15000 pF`).
+  - Damped Newton-Raphson Shockley solver in `double` precision with warm-start memory and extended `arg <= 64` linear tangent continuation.
+- **8 SPICE Semiconductor Flavors** (mixable independently on `PATH A (+)` and `PATH B (-)`):
+  - `0` **Si 1N4148 (Crisp)**: Fast silicon switching diode ($\approx 0.62\,\text{V}$).
+  - `1` **Ge 1N34A (Silky)**: Soft point-contact germanium ($\approx 0.28\,\text{V}$).
+  - `2` **Schottky BAT41**: Low-barrier metal-semiconductor sizzle ($\approx 0.32\,\text{V}$).
+  - `3` **Red LED (Deep)**: High-headroom GaAsP valve-style punch ($\approx 1.85\,\text{V}$).
+  - `4` **Blue LED (Hi-Fi)**: Wide-bandgap GaN ultra-high headroom ($\approx 2.75\,\text{V}$).
+  - `5` **Zener 3.3V (Rail)**: Sharp modern clipper wall ($\approx 3.30\,\text{V}$, $R_s = 0.35\,\Omega$).
+  - `6` **Triode Grid (Soft)**: Gentle exponential/logarithmic tube-grid knee ($N = 6.20$).
+  - `7` **MOSFET (Velvet)**: Creamy high-capacitance MOSFET body diode ($C_{j0} = 85\,\text{pF}$).
+- **Envelope-Reactive Dynamic Drive (`DYN ENV`, `-100%..+100%`)**:
+  - Sample-rate-invariant `2 ms` attack / `65 ms` release envelope follower with nominal auto-gain compensation.
+  - Positive values produce dynamic transient bloom; negative values protect transients while saturating sustain.
+- **Studio Routing, Oversampling & Auditioning**:
+  - `Stereo`, `Mid Only`, and `Side Only` M/S saturation routing.
+  - `Pre-Tight HP` (`20–350 Hz`, phase-coherently restored post-clip) & Zavalishin TPT Butterworth `Tone LP` (`700–20000 Hz`).
+  - `1x / 2x / 4x / 8x` integer-PDC linear-phase half-band oversampling + `HQ 8x` automatic offline bounce.
+  - **`DELTA` (`Wet - Dry`)** difference auditioning, PDC-coherent `WET/DRY` mix, `A/B` compare, soft bypass, and **20 factory presets at `0.0 dB` unity trim**.
 
 ---
 
-## Local Building
+## Building & Verifying Locally
 
-### Prerequisites
-- CMake $\ge 3.22$
-- C++17 compatible compiler (Clang / GCC / MSVC)
-- Git (JUCE will be fetched automatically via CMake `FetchContent` if not present locally)
-
-### Build Commands
 ```bash
-# Configure
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-
-# Compile VST3, AU, and Standalone
-cmake --build build --config Release --target FriedTofu_VST3 FriedTofu_Standalone --parallel
+cmake -S plugins/FriedTofu -B build_ft -DCMAKE_BUILD_TYPE=Release
+cmake --build build_ft --config Release --parallel 4
+./build_ft/calibrate_fried_tofu
 ```
-
-Built binaries will appear in `build/FriedTofu_artefacts/Release/`.
-
----
-
-## Documentation & Measurements
-
-- [FriedTofu_Math_and_DSP.tex](FriedTofu_Math_and_DSP.tex): Formal LaTeX article detailing the WDF derivations, Kirchhoff wave port formulas, Shockley equations, and Newton-Raphson quadratic convergence proofs.
-- [FriedTofu_Math_and_DSP.pdf](FriedTofu_Math_and_DSP.pdf): Two-page publication document with diode physical characteristics and empirical harmonic distortion benchmarks.

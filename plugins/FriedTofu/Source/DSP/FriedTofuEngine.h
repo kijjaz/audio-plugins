@@ -38,13 +38,15 @@ struct FriedTofuParams
     float trimDb = 0.0f;        // -24 .. +12 dB (MUST be 0.0 dB on all factory presets)
     int   oversample = kOversample4x;
 
-    // New v1.1.0 reactive WDF & studio parameters
+    // New v1.1.0+ reactive WDF & studio parameters
     float capPf = 120.0f;       // 0 .. 15000 pF reactive parallel WDF capacitor
     float tightHz = 20.0f;      // 20 .. 350 Hz pre-clip bass tightener (restored post-clip)
     int   routing = kRoutingStereo;
     bool  autoGain = true;      // Component-level diode knee & drive calibration
     bool  hqOffline = true;     // Auto 8x on DAW offline bounce
     bool  softBypass = false;
+    float dynEnv = 0.0f;        // -100 .. +100 % envelope-reactive drive (+ = bloom, - = transient protect)
+    bool  deltaMode = false;    // Audition Wet - Dry difference signal
 };
 
 // ============================================================================
@@ -291,9 +293,12 @@ public:
     void prepare(double sampleRate)
     {
         fs = std::max(8000.0, sampleRate);
-        smoothAlpha = 1.0 - std::exp(-1.0 / (0.012 * fs));
-        meterDecay  = static_cast<float>(std::exp(-1.0 / (0.160 * fs)));
-        maxDelay    = 128;
+        smoothAlpha     = 1.0 - std::exp(-1.0 / (0.012 * fs));
+        envAttackAlpha  = 1.0 - std::exp(-1.0 / (0.002 * fs));
+        envReleaseAlpha = 1.0 - std::exp(-1.0 / (0.065 * fs));
+        envFollower     = 0.0;
+        meterDecay      = static_cast<float>(std::exp(-1.0 / (0.160 * fs)));
+        maxDelay        = 128;
 
         for (int ch = 0; ch < 2; ++ch)
         {
@@ -343,6 +348,8 @@ public:
             curMix      = p.mixPercent * 0.01;
             curTrimLin  = std::pow(10.0, static_cast<double>(p.trimDb) / 20.0);
             curBypass   = p.softBypass ? 1.0 : 0.0;
+            curDynEnv   = static_cast<double>(p.dynEnv) * 0.01;
+            curDelta    = p.deltaMode ? 1.0 : 0.0;
             firstSet    = true;
             updateDynamicCoeffs();
         }
@@ -381,6 +388,8 @@ public:
         const double tgtTrimLin  = std::pow(10.0, static_cast<double>(target.trimDb) / 20.0);
         const double tgtMix      = static_cast<double>(target.mixPercent) * 0.01;
         const double tgtByp      = target.softBypass ? 1.0 : 0.0;
+        const double tgtDyn      = static_cast<double>(target.dynEnv) * 0.01;
+        const double tgtDelta    = target.deltaMode ? 1.0 : 0.0;
 
         curDriveLin += smoothAlpha * (tgtDriveLin                          - curDriveLin);
         curNetZ     += smoothAlpha * (static_cast<double>(target.networkZ) - curNetZ);
@@ -390,6 +399,12 @@ public:
         curMix      += smoothAlpha * (tgtMix                               - curMix);
         curTrimLin  += smoothAlpha * (tgtTrimLin                           - curTrimLin);
         curBypass   += smoothAlpha * (tgtByp                               - curBypass);
+        curDynEnv   += smoothAlpha * (tgtDyn                               - curDynEnv);
+        curDelta    += smoothAlpha * (tgtDelta                             - curDelta);
+
+        const double peakIn = static_cast<double>(std::max(std::abs(inL), std::abs(inR)));
+        const double envAlpha = (peakIn > envFollower) ? envAttackAlpha : envReleaseAlpha;
+        envFollower += envAlpha * (peakIn - envFollower);
 
         if ((++coeffTick & 31) == 0)
             updateDynamicCoeffs();
@@ -415,7 +430,16 @@ public:
 
         float procOut[2] = { 0.0f, 0.0f };
         float lastDriven = 0.0f, lastClipped = 0.0f;
-        const float driveF = static_cast<float>(curDriveLin);
+        double dynScale = 1.0;
+        if (std::abs(curDynEnv) > 0.005)
+        {
+            const double envNorm = std::min(1.5, envFollower * 2.2);
+            if (curDynEnv > 0.0)
+                dynScale = 1.0 + curDynEnv * 1.4 * envNorm;
+            else
+                dynScale = 1.0 / (1.0 + (-curDynEnv) * 1.4 * envNorm);
+        }
+        const float driveF = static_cast<float>(curDriveLin * dynScale);
         const bool tightActive = (curTightHz > 22.0);
 
         for (int ch = 0; ch < 2; ++ch)
@@ -480,19 +504,25 @@ public:
             wetR = procOut[0] - procOut[1];
         }
 
-        // Apply Trim, PDC-coherent Dry/Wet Mix & Soft Bypass
-        const float trimF = static_cast<float>(curTrimLin);
-        const float mixF  = static_cast<float>(curMix);
-        const float bypF  = static_cast<float>(curBypass);
+        // Apply Trim, PDC-coherent Dry/Wet Mix, Delta Audition & Soft Bypass
+        const float trimF  = static_cast<float>(curTrimLin);
+        const float mixF   = static_cast<float>(curMix);
+        const float bypF   = static_cast<float>(curBypass);
+        const float deltaF = static_cast<float>(curDelta);
 
         wetL *= trimF;
         wetR *= trimF;
 
         const float mixedL = dryL * (1.0f - mixF) + wetL * mixF;
         const float mixedR = dryR * (1.0f - mixF) + wetR * mixF;
+        const float deltaL = wetL - dryL * trimF;
+        const float deltaR = wetR - dryR * trimF;
 
-        outL = dryL * bypF + mixedL * (1.0f - bypF);
-        outR = dryR * bypF + mixedR * (1.0f - bypF);
+        const float activeL = mixedL * (1.0f - deltaF) + deltaL * deltaF;
+        const float activeR = mixedR * (1.0f - deltaF) + deltaR * deltaF;
+
+        outL = dryL * bypF + activeL * (1.0f - bypF);
+        outR = dryR * bypF + activeR * (1.0f - bypF);
 
         meterOutL = std::max(std::abs(outL), meterOutL * meterDecay);
         meterOutR = std::max(std::abs(outR), meterOutR * meterDecay);
@@ -536,8 +566,15 @@ private:
 
         if (target.autoGain)
         {
+            double nomDyn = 1.0;
+            if (std::abs(curDynEnv) > 0.005)
+            {
+                constexpr double kNomEnv = 0.44;
+                nomDyn = (curDynEnv > 0.0) ? (1.0 + curDynEnv * 1.4 * kNomEnv)
+                                           : (1.0 / (1.0 + (-curDynEnv) * 1.4 * kNomEnv));
+            }
             cachedAutoMakeup = WDFDiodeClipper::computeAutoMakeupGain(
-                static_cast<float>(curDriveLin), curNetZ, target.diodeA, target.diodeB);
+                static_cast<float>(curDriveLin * nomDyn), curNetZ, target.diodeA, target.diodeB);
             // Compensate energy loss when post-Tone LPF rolls off dark (< 4 kHz)
             if (curToneHz < 4500.0)
                 cachedAutoMakeup *= static_cast<float>(1.0 + 0.22 * ((4500.0 - curToneHz) / 3800.0));
@@ -552,6 +589,7 @@ private:
 
     double fs = 44100.0;
     double smoothAlpha = 0.001;
+    double envAttackAlpha = 0.01, envReleaseAlpha = 0.0003, envFollower = 0.0;
     bool firstSet = false;
     int coeffTick = 0;
 
@@ -560,6 +598,7 @@ private:
 
     double curDriveLin = 3.98, curNetZ = 2200.0, curCapPf = 120.0;
     double curToneHz = 14000.0, curTightHz = 20.0, curMix = 1.0, curTrimLin = 1.0, curBypass = 0.0;
+    double curDynEnv = 0.0, curDelta = 0.0;
     float cachedAutoMakeup = 1.0f;
 
     WDFDiodeClipper clippers[2];
