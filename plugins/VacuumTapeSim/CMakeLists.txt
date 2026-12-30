@@ -1,12 +1,16 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VacuumTapeSim VERSION 1.1.0 LANGUAGES CXX C)
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment target" FORCE)
+    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")
+endif()
+
+project(VacuumTapeSim VERSION 1.2.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(APPLE)
-    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")
     set(FORMATS VST3 AU Standalone)
 elseif(WIN32)
     set(FORMATS VST3 Standalone)
@@ -32,7 +36,7 @@ endif()
 
 juce_add_plugin(VacuumTapeSim
     COMPANY_NAME "Kijjaz"
-    VERSION "1.1.0"
+    VERSION "1.2.0"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE

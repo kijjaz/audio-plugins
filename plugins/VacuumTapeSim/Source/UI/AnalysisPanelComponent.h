@@ -11,6 +11,8 @@ class AnalysisPanelComponent : public juce::Component
 public:
     explicit AnalysisPanelComponent(StereoTapeEngine* enginePtr) : engine(enginePtr) {}
 
+    void setTargetCeilingDb(float ceilDb) noexcept { ceilingDb = ceilDb; }
+
     void paint(juce::Graphics& g) override
     {
         auto bounds = getLocalBounds().toFloat();
@@ -37,9 +39,9 @@ public:
         auto inner = bounds.reduced(10.0f, 8.0f);
         const float totalW = inner.getWidth();
 
-        auto freqArea     = inner.removeFromLeft(totalW * 0.34f).reduced(4.0f, 2.0f);
-        auto hystArea     = inner.removeFromLeft(totalW * 0.28f).reduced(4.0f, 2.0f);
-        auto orbitArea    = inner.removeFromLeft(totalW * 0.18f).reduced(4.0f, 2.0f);
+        auto freqArea     = inner.removeFromLeft(totalW * 0.32f).reduced(4.0f, 2.0f);
+        auto hystArea     = inner.removeFromLeft(totalW * 0.25f).reduced(4.0f, 2.0f);
+        auto orbitArea    = inner.removeFromLeft(totalW * 0.17f).reduced(4.0f, 2.0f);
         auto dynamicsArea = inner.reduced(4.0f, 2.0f);
 
         // Vertical dividers
@@ -51,17 +53,31 @@ public:
         drawFrequencyResponse(g, freqArea);
         drawHysteresisLoop(g, hystArea);
         drawFlutterOrbit(g, orbitArea);
-        drawDynamicsMeters(g, dynamicsArea);
+        drawMasteringMeters(g, dynamicsArea);
     }
 
 private:
     StereoTapeEngine* engine = nullptr;
+    float ceilingDb = -1.0f;
 
     void drawFrequencyResponse(juce::Graphics& g, juce::Rectangle<float> area)
     {
+        auto headerRow = area.removeFromTop(16.0f);
         g.setColour(juce::Colour(0xffd4af37));
-        g.setFont(juce::Font(10.5f, juce::Font::bold));
-        g.drawText("HEAD BUMP & WALLACE RESPONSE", area.removeFromTop(16.0f), juce::Justification::centredLeft);
+        g.setFont(juce::Font(10.2f, juce::Font::bold));
+        g.drawText("IRON, HEAD BUMP & REPRO", headerRow, juce::Justification::centredLeft);
+
+        // Vector legend: dashed REC EMPH vs solid NET (pure 7-bit ASCII + Graphics primitives)
+        g.setFont(juce::Font(8.0f, juce::Font::bold));
+        const float legRight = headerRow.getRight();
+        g.setColour(juce::Colour(0xffff9d3b).withAlpha(0.75f));
+        g.drawLine(legRight - 92.0f, headerRow.getCentreY(), legRight - 87.0f, headerRow.getCentreY(), 1.3f);
+        g.drawLine(legRight - 84.0f, headerRow.getCentreY(), legRight - 79.0f, headerRow.getCentreY(), 1.3f);
+        g.drawText("REC", juce::roundToInt(legRight - 76.0f), juce::roundToInt(headerRow.getY()), 24, 16, juce::Justification::centredLeft);
+
+        g.setColour(juce::Colour(0xfff5e7b2));
+        g.drawLine(legRight - 48.0f, headerRow.getCentreY(), legRight - 36.0f, headerRow.getCentreY(), 1.8f);
+        g.drawText("NET", juce::roundToInt(legRight - 33.0f), juce::roundToInt(headerRow.getY()), 32, 16, juce::Justification::centredLeft);
 
         if (engine == nullptr || area.getWidth() < 10.0f) return;
 
@@ -72,7 +88,7 @@ private:
         g.setColour(juce::Colours::white.withAlpha(0.18f));
         g.drawHorizontalLine(juce::roundToInt(zeroY), plot.getX(), plot.getRight());
 
-        juce::Path curve, fillP;
+        juce::Path preCurve, curve, fillP;
         const float minF = 20.0f, maxF = 20000.0f;
         const int steps = std::max(32, static_cast<int>(plot.getWidth() * 0.5f));
 
@@ -81,6 +97,12 @@ private:
             const float norm = static_cast<float>(i) / static_cast<float>(steps);
             const float px = plot.getX() + norm * plot.getWidth();
             const double freq = static_cast<double>(minF) * std::pow(static_cast<double>(maxF / minF), static_cast<double>(norm));
+
+            const float preMag = engine->getPreEmphasisMagnitudeAt(freq);
+            const float preDb = juce::Decibels::gainToDecibels(std::max(1e-4f, preMag));
+            const float preYNorm = juce::jmap(preDb, -15.0f, 12.0f, 1.0f, 0.0f);
+            const float prePy = juce::jlimit(plot.getY(), plot.getBottom(), plot.getY() + preYNorm * plot.getHeight());
+
             const float mag = engine->getMagnitudeAtFrequency(freq);
             const float db = juce::Decibels::gainToDecibels(std::max(1e-4f, mag));
             const float yNorm = juce::jmap(db, -15.0f, 12.0f, 1.0f, 0.0f);
@@ -88,18 +110,26 @@ private:
 
             if (i == 0)
             {
+                preCurve.startNewSubPath(px, prePy);
                 curve.startNewSubPath(px, py);
                 fillP.startNewSubPath(px, zeroY);
                 fillP.lineTo(px, py);
             }
             else
             {
+                preCurve.lineTo(px, prePy);
                 curve.lineTo(px, py);
                 fillP.lineTo(px, py);
             }
         }
         fillP.lineTo(plot.getRight(), zeroY);
         fillP.closeSubPath();
+
+        juce::Path dashedPre;
+        const float dashLengths[2] = { 4.0f, 3.5f };
+        juce::PathStrokeType(1.25f).createDashedStroke(dashedPre, preCurve, dashLengths, 2);
+        g.setColour(juce::Colour(0xffff9d3b).withAlpha(0.55f));
+        g.fillPath(dashedPre);
 
         juce::ColourGradient fillGrad(juce::Colour(0xffd4af37).withAlpha(0.22f), plot.getCentreX(), plot.getY(),
                                       juce::Colour(0xffd4af37).withAlpha(0.01f), plot.getCentreX(), plot.getBottom(), false);
@@ -119,7 +149,7 @@ private:
     void drawHysteresisLoop(juce::Graphics& g, juce::Rectangle<float> area)
     {
         g.setColour(juce::Colour(0xffd4af37));
-        g.setFont(juce::Font(10.5f, juce::Font::bold));
+        g.setFont(juce::Font(10.2f, juce::Font::bold));
         g.drawText("JILES-ATHERTON B-H LOOP", area.removeFromTop(16.0f), juce::Justification::centredLeft);
 
         if (engine == nullptr) return;
@@ -129,7 +159,6 @@ private:
         g.drawHorizontalLine(juce::roundToInt(plot.getCentreY()), plot.getX(), plot.getRight());
         g.drawVerticalLine(juce::roundToInt(plot.getCentreX()), plot.getY(), plot.getBottom());
 
-        // Static anhysteretic reference backbone
         juce::Path anhyst;
         const int N = 48;
         for (int i = 0; i <= N; ++i)
@@ -145,7 +174,6 @@ private:
         g.setColour(juce::Colour(0xffd4af37).withAlpha(0.45f));
         g.strokePath(anhyst, juce::PathStrokeType(1.4f));
 
-        // Live stateful ferromagnetic B-H hysteresis loop trajectory
         std::array<StereoTapeEngine::HysteresisPoint, StereoTapeEngine::kHysteresisTracePoints> trace {};
         engine->copyHysteresisTrace(trace);
 
@@ -166,7 +194,6 @@ private:
         g.setColour(juce::Colour(0xffff9d3b).withAlpha(0.82f));
         g.strokePath(loopPath, juce::PathStrokeType(1.6f));
 
-        // Live glowing magnetic domain head marker
         g.setColour(juce::Colour(0xffff9d3b).withAlpha(0.32f));
         g.fillEllipse(lastPx - 6.0f, lastPy - 6.0f, 12.0f, 12.0f);
         g.setColour(juce::Colours::white);
@@ -181,7 +208,7 @@ private:
     void drawFlutterOrbit(juce::Graphics& g, juce::Rectangle<float> area)
     {
         g.setColour(juce::Colour(0xffd4af37));
-        g.setFont(juce::Font(10.5f, juce::Font::bold));
+        g.setFont(juce::Font(10.2f, juce::Font::bold));
         g.drawText("CAPSTAN ORBIT", area.removeFromTop(16.0f), juce::Justification::centredLeft);
 
         if (engine == nullptr) return;
@@ -196,8 +223,9 @@ private:
         g.drawLine(c.x, c.y - r, c.x, c.y + r, 1.0f);
 
         const float wow = engine->getLiveWow();
-        const float angle = static_cast<float>(juce::Time::getMillisecondCounter() % 6283) * 0.002f;
-        const float orbR = r * (0.35f + juce::jlimit(-0.55f, 0.55f, wow * 4.5f));
+        const float capSpeed = engine->getLiveCapstanSpeed();
+        const float angle = static_cast<float>(juce::Time::getMillisecondCounter() % 6283) * 0.002f * capSpeed;
+        const float orbR = r * (0.35f + juce::jlimit(-0.55f, 0.55f, wow * 4.5f)) * capSpeed;
         const float ox = c.x + orbR * std::cos(angle);
         const float oy = c.y + orbR * std::sin(angle);
 
@@ -214,19 +242,21 @@ private:
                    juce::roundToInt(area.getWidth()), 12, juce::Justification::centred);
     }
 
-    void drawDynamicsMeters(juce::Graphics& g, juce::Rectangle<float> area)
+    void drawMasteringMeters(juce::Graphics& g, juce::Rectangle<float> area)
     {
+        auto hdr = area.removeFromTop(16.0f);
         g.setColour(juce::Colour(0xffd4af37));
-        g.setFont(juce::Font(10.5f, juce::Font::bold));
-        g.drawText("TUBE & OXIDE METERS", area.removeFromTop(16.0f), juce::Justification::centredLeft);
+        g.setFont(juce::Font(10.2f, juce::Font::bold));
+        g.drawText("LUFS, dBTP & MASTERING", hdr, juce::Justification::centredLeft);
 
         if (engine == nullptr) return;
 
-        const float gap = 6.0f;
-        const float colW = (area.getWidth() - 3.0f * gap) / 4.0f;
+        const float gap = 5.0f;
+        const float colW = (area.getWidth() - 4.0f * gap) / 5.0f;
         const float barH = area.getHeight() - 26.0f;
 
-        auto drawBar = [&](int idx, float normVal, juce::Colour cTop, juce::Colour cBot, const char* lbl, const juce::String& valTxt)
+        auto drawUnipolarBar = [&](int idx, float normVal, float tickNorm, juce::Colour tickCol,
+                                   juce::Colour cTop, juce::Colour cBot, const char* lbl, const juce::String& valTxt)
         {
             const float bx = area.getX() + static_cast<float>(idx) * (colW + gap);
             const juce::Rectangle<float> barRect(bx, area.getY() + 2.0f, colW, barH);
@@ -242,8 +272,15 @@ private:
             g.setGradientFill(grad);
             g.fillRect(fill);
 
-            g.setFont(juce::Font(8.5f, juce::Font::bold));
-            g.setColour(juce::Colours::white.withAlpha(0.8f));
+            if (tickNorm >= 0.0f && tickNorm <= 1.0f)
+            {
+                const float ty = barRect.getBottom() - barRect.getHeight() * tickNorm;
+                g.setColour(tickCol);
+                g.drawHorizontalLine(juce::roundToInt(ty), barRect.getX() + 1.0f, barRect.getRight() - 1.0f);
+            }
+
+            g.setFont(juce::Font(8.2f, juce::Font::bold));
+            g.setColour(juce::Colours::white.withAlpha(0.82f));
             g.drawText(lbl, juce::roundToInt(bx - 3.0f), juce::roundToInt(area.getBottom() - 21.0f),
                        juce::roundToInt(colW + 6.0f), 10, juce::Justification::centred);
             g.setColour(juce::Colour(0xfff5e7b2));
@@ -251,17 +288,75 @@ private:
                        juce::roundToInt(colW + 10.0f), 10, juce::Justification::centred);
         };
 
-        const float inPeak = std::max(engine->getLiveInputPeakL(), engine->getLiveInputPeakR());
-        const float outPeak = std::max(engine->getLiveOutputPeakL(), engine->getLiveOutputPeakR());
-        const float inDb = juce::Decibels::gainToDecibels(std::max(1e-4f, inPeak));
-        const float outDb = juce::Decibels::gainToDecibels(std::max(1e-4f, outPeak));
+        const float lufsS = engine->getLiveShortTermLufs();
+        const float lufsM = engine->getLiveMomentaryLufs();
+        const float tpMax = std::max(engine->getLiveTruePeakL(), engine->getLiveTruePeakR());
+        const float tpDb  = juce::Decibels::gainToDecibels(std::max(1e-4f, tpMax));
         const float sagDb = engine->getLiveSagDb();
-        const float satPct = juce::jlimit(0.0f, 100.0f, engine->getLiveTHD() * 180.0f);
+        const float limGr = engine->getLiveLimiterGrDb();
+        const float corr  = engine->getLiveStereoCorr();
 
-        drawBar(0, juce::jmap(inDb, -42.0f, 3.0f, 0.0f, 1.0f),  juce::Colour(0xfff5e7b2), juce::Colour(0xff9e7b1c), "IN",  juce::String(inDb, 0));
-        drawBar(1, juce::jmap(sagDb, 0.0f, -12.0f, 0.0f, 1.0f), juce::Colour(0xffff5533), juce::Colour(0xffaa3300), "SAG", juce::String(sagDb, 1));
-        drawBar(2, satPct * 0.01f,                              juce::Colour(0xffffb347), juce::Colour(0xffcc6600), "SAT", juce::String(juce::roundToInt(satPct)) + "%");
-        drawBar(3, juce::jmap(outDb, -42.0f, 3.0f, 0.0f, 1.0f), juce::Colour(0xff6fe6a0), juce::Colour(0xff238855), "OUT", juce::String(outDb, 0));
+        const float lufsNorm  = juce::jmap(lufsS, -36.0f, 0.0f, 0.0f, 1.0f);
+        const float lufsMNorm = (lufsM > -65.0f) ? juce::jlimit(0.0f, 1.0f, juce::jmap(lufsM, -36.0f, 0.0f, 0.0f, 1.0f)) : -1.0f;
+        const juce::String lufsTxt = (lufsS > -65.0f) ? juce::String(lufsS, 1) : juce::String("--");
+
+        const float tpNorm   = juce::jmap(tpDb, -36.0f, 3.0f, 0.0f, 1.0f);
+        const float ceilNorm = juce::jlimit(0.0f, 1.0f, juce::jmap(ceilingDb, -36.0f, 3.0f, 0.0f, 1.0f));
+        const juce::String tpTxt = (tpDb > -59.0f) ? juce::String(tpDb, 1) : juce::String("--");
+
+        drawUnipolarBar(0, lufsNorm, lufsMNorm, juce::Colours::white.withAlpha(0.85f),
+                        juce::Colour(0xfff5e7b2), juce::Colour(0xff9e7b1c), "LUFS", lufsTxt);
+        // -14 LUFS streaming reference tick on LUFS bar
+        {
+            const float bx0 = area.getX();
+            const float ref14Y = (area.getY() + 2.0f) + barH * (1.0f - juce::jmap(-14.0f, -36.0f, 0.0f, 0.0f, 1.0f));
+            g.setColour(juce::Colour(0xff6fe6a0).withAlpha(0.75f));
+            g.drawHorizontalLine(juce::roundToInt(ref14Y), bx0 + 1.0f, bx0 + colW - 1.0f);
+        }
+
+        drawUnipolarBar(1, tpNorm, ceilNorm, juce::Colour(0xffff6644),
+                        juce::Colour(0xff6fe6a0), juce::Colour(0xff238855), "dBTP", tpTxt);
+        drawUnipolarBar(2, juce::jmap(sagDb, 0.0f, -12.0f, 0.0f, 1.0f), -1.0f, juce::Colours::transparentBlack,
+                        juce::Colour(0xffff5533), juce::Colour(0xffaa3300), "SAG", juce::String(sagDb, 1));
+        drawUnipolarBar(3, juce::jmap(limGr, 0.0f, -9.0f, 0.0f, 1.0f), -1.0f, juce::Colours::transparentBlack,
+                        juce::Colour(0xffffb347), juce::Colour(0xffcc6600), "TP GR", juce::String(limGr, 1));
+
+        // Column 4: Bipolar Stereo Phase Correlation (-1 .. 0 .. +1)
+        {
+            const float bx = area.getX() + 4.0f * (colW + gap);
+            const juce::Rectangle<float> barRect(bx, area.getY() + 2.0f, colW, barH);
+            g.setColour(juce::Colours::black.withAlpha(0.55f));
+            g.fillRoundedRectangle(barRect, 2.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.14f));
+            g.drawRoundedRectangle(barRect, 2.0f, 1.0f);
+
+            const float midY = barRect.getCentreY();
+            g.setColour(juce::Colours::white.withAlpha(0.28f));
+            g.drawHorizontalLine(juce::roundToInt(midY), barRect.getX() + 1.0f, barRect.getRight() - 1.0f);
+
+            const float cClamp = juce::jlimit(-1.0f, 1.0f, corr);
+            const float halfH = barRect.getHeight() * 0.5f;
+            if (cClamp >= 0.0f)
+            {
+                const float fh = halfH * cClamp;
+                g.setColour(juce::Colour(0xff6fe6a0));
+                g.fillRect(barRect.getX() + 1.0f, midY - fh, barRect.getWidth() - 2.0f, fh);
+            }
+            else
+            {
+                const float fh = halfH * (-cClamp);
+                g.setColour(juce::Colour(0xffff5544));
+                g.fillRect(barRect.getX() + 1.0f, midY, barRect.getWidth() - 2.0f, fh);
+            }
+
+            g.setFont(juce::Font(8.2f, juce::Font::bold));
+            g.setColour(juce::Colours::white.withAlpha(0.82f));
+            g.drawText("CORR", juce::roundToInt(bx - 3.0f), juce::roundToInt(area.getBottom() - 21.0f),
+                       juce::roundToInt(colW + 6.0f), 10, juce::Justification::centred);
+            g.setColour(cClamp >= 0.0f ? juce::Colour(0xfff5e7b2) : juce::Colour(0xffff8877));
+            g.drawText(juce::String(cClamp, 2), juce::roundToInt(bx - 5.0f), juce::roundToInt(area.getBottom() - 11.0f),
+                       juce::roundToInt(colW + 10.0f), 10, juce::Justification::centred);
+        }
     }
 };
 

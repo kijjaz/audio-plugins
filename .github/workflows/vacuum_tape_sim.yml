@@ -46,7 +46,7 @@ jobs:
     - uses: actions/checkout@v7
 
     - name: Configure CMake
-      run: cmake -S plugins/VacuumTapeSim -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      run: cmake -S plugins/VacuumTapeSim -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0"
 
     - name: Build
       run: cmake --build build --config Release --parallel
@@ -129,20 +129,20 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: vacuumtapesim-v1.1.0
-          name: "VacuumTapeSim v1.1.0 — RK4 Jiles-Atherton Tape & B+ Sag Console"
+          tag_name: vacuumtapesim-v1.2.0
+          name: "VacuumTapeSim v1.2.0 — Mix-Bus Iron, M/S Mastering Matrix, BS.1770-4 LUFS & 4x True-Peak Console"
           body: |
-            ### VacuumTapeSim v1.1.0 — Physical Jiles-Atherton Magnetic Tape & B+ Sag Tube Console
+            ### VacuumTapeSim v1.2.0 — Mix-Bus & Mastering Transfer Console (Jiles-Atherton Tape, Faraday Iron, M/S, LUFS & 4x True-Peak)
 
             #### 📦 Direct 1-Click Downloads:
-            - **[VacuumTapeSim-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/vacuumtapesim-v1.1.0/VacuumTapeSim-macOS-Universal.zip)** — VST3, AU (Component), and Standalone App for macOS (Universal arm64 & x86_64).
-            - **[VacuumTapeSim-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/vacuumtapesim-v1.1.0/VacuumTapeSim-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[VacuumTapeSim-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/vacuumtapesim-v1.2.0/VacuumTapeSim-macOS-Universal.zip)** — VST3, AU (Component), and Standalone App for macOS 11.0+ (Universal arm64 & x86_64).
+            - **[VacuumTapeSim-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/vacuumtapesim-v1.2.0/VacuumTapeSim-Windows-x64.zip)** — VST3 64-bit for Windows.
 
-            #### 🌟 Highlights in v1.1.0:
-            - Stateful **RK4 Jiles-Atherton** magnetic hysteresis with 4 oxide formulations (`456 Grand`, `GP9 Modern`, `250 Vintage`, `Fe2O3 Cassette`) and live B-H hysteresis loop visualization.
-            - Integer-PDC linear-phase half-band oversampling (`1x/2x/4x/8x` + `HQ 8x` auto offline bounce) and zero-allocation Zavalishin TPT emphasis/Wallace/head-bump filters.
-            - Stereo-linked dual-capacitor tube B+ rail sag, Ornstein-Uhlenbeck capstan drift, `3.1 kHz` scrape flutter, transformer/head crosstalk, `A/B` compare, soft bypass, and resizable `80%–140%` Carbon-Gold hardware UI.
-            - **16 Factory Presets calibrated at `0.0 dB` unity trim** with `<= 0.03 dB` 44.1/96 kHz sample-rate invariance verified in CI.
+            #### 🌟 What's New in v1.2.0:
+            - **ITU-R BS.1770-4 K-Weighted `LUFS` Metering & `4x` Inter-Sample True-Peak (`dBTP`) Limiting**: Multi-rate pre-warped K-weighted **Short-Term (`3.0 s`) & Momentary (`400 ms`) LUFS** meter, **4x Polyphase Kaiser-Sinc True-Peak (`dBTP`)** detector, bipolar **Phase Correlation (`CORR`)** meter, and switchable True-Peak Finalizer (**`TP: OFF`**, **`TP: LIMIT`** `1.5 ms` lookahead brickwall with exact DAW PDC, or **`TP: SOFT`** `0`-latency inter-sample-aware oxide soft-clipper, **`CEILING: -3.0 .. 0.0 dBTP`**).
+            - **Mix-Bus Iron & Bass-Thrust `SAG HPF`**: Selectable **`Servo Direct` | `Steel Bus` | `Nickel Master`** Faraday transformer core saturation (`IRON`), **`SAG HPF` (`20–250 Hz`)** B+ detector high-pass so 808s/sub-bass punch un-pumped, dynamic HF self-erasure, **`HEAD BUMP` (`0–200%`)**, and post-tape ATR **`HF REPRO` (`-4.5..+4.5 dB`)** calibration shelf.
+            - **Mid-Side (`M/S`) Mastering Matrix & Elliptical `MONO BASS`**: `[L/R | M/S]` tape routing with **`SIDE DRV` (`-6..+6 dB`)** bias, **`WIDTH` (`0–200%`)**, vinyl/mastering **Elliptical `MONO Hz` (`20–220 Hz`)** Side-only HPF (`0.000 dB` center bass transparency), and **`MON: [ST | MID | SIDE | MONO]`** auditioning with automatic **Offline-Bounce Safety Guard**.
+            - **Two-Deck `[TZF]`, Interactive `[TAPE STOP]` & 9 Automated CI Gates**: Clickable spinning reels for inertial braking, `[MIX LOCK]`, `[DELTA]` audition, and **20 Factory Presets calibrated at `0.00 dB` unity trim** (`<= 0.038 dB` 44.1/96 kHz invariance).
           files: |
             release_pkgs/VacuumTapeSim-macOS-Universal.zip
             release_pkgs/VacuumTapeSim-Windows-x64.zip

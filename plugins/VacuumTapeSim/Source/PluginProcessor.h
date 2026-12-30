@@ -36,13 +36,16 @@ public:
 
     void loadPreset(int index);
 
-    // A/B State Comparison & Persisted UI Zoom
+    // A/B State Comparison, Mix Lock & Persisted UI Zoom
     int getActiveSlot() const noexcept { return activeSlot; }
     void switchSlot(int newSlot);
     void copyActiveToOtherSlot();
 
     int getUiZoomPercent() const noexcept { return uiZoomPercent; }
     void setUiZoomPercent(int zoomPct) noexcept { uiZoomPercent = juce::jlimit(80, 140, zoomPct); }
+
+    bool isMixLocked() const noexcept { return mixLocked; }
+    void setMixLocked(bool locked) noexcept { mixLocked = locked; }
 
     juce::AudioProcessorValueTreeState apvts;
     vts::StereoTapeEngine tapeEngine;
@@ -55,6 +58,7 @@ private:
     int activeSlot = 0; // 0 = A, 1 = B
     juce::ValueTree slotStates[2];
     int uiZoomPercent = 100;
+    bool mixLocked = false;
     int lastReportedLatency = -1;
 
     // Cached atomic parameter pointers (zero string lookup on RT audio thread)
@@ -77,6 +81,23 @@ private:
     std::atomic<float>* pScrape = nullptr;
     std::atomic<float>* pCrosstalk = nullptr;
     std::atomic<float>* pSoftBypass = nullptr;
+    std::atomic<float>* pHeadBump = nullptr;
+    std::atomic<float>* pTzFlange = nullptr;
+    std::atomic<float>* pTapeStop = nullptr;
+    std::atomic<float>* pDeltaListen = nullptr;
+
+    // v1.2.0 Mix-Bus & Mastering Console parameters
+    std::atomic<float>* pIronMode = nullptr;
+    std::atomic<float>* pIronDrive = nullptr;
+    std::atomic<float>* pSagHpf = nullptr;
+    std::atomic<float>* pHfRepro = nullptr;
+    std::atomic<float>* pMatrixMode = nullptr;
+    std::atomic<float>* pSideDrive = nullptr;
+    std::atomic<float>* pStereoWidth = nullptr;
+    std::atomic<float>* pMonoBass = nullptr;
+    std::atomic<float>* pMonitorMode = nullptr;
+    std::atomic<float>* pTpMode = nullptr;
+    std::atomic<float>* pTpCeiling = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(VacuumTapeSimAudioProcessor)
 };

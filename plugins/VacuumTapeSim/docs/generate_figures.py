@@ -206,15 +206,17 @@ def make_fig3():
     ax1.grid(True, alpha=0.25)
     ax1.legend(loc="lower right")
 
-    # Panel 2: 16 factory presets unity-trim verification scatter
-    presets_delta = [-0.59, -0.08, 0.41, -0.42, -0.05, 0.14, 0.11, 0.42,
-                      0.05, 0.54, 0.07, 0.16, -0.06, -0.42, 0.33, 0.54]
-    idx = np.arange(1, 17)
+    # Panel 2: 20 factory presets unity-trim verification scatter (v1.2.0)
+    presets_delta = [-0.63, -0.23, 0.31, -0.36, -0.15, 0.06, -0.14, 0.43,
+                     -0.04, 0.53, 0.07, 0.18, -0.01, -0.38, 0.29, 0.44,
+                     -0.17, 0.04, 0.23, -0.23]
+    idx = np.arange(1, 21)
     ax2.axhspan(-0.75, 0.75, color="#3b7a8c", alpha=0.12, label="Target Band ($\\pm 0.75$ dB)")
     ax2.axhline(0.0, color="#222", lw=0.8, ls="--")
-    ax2.bar(idx, presets_delta, color="#d4a028", edgecolor="#333", width=0.62)
-    ax2.set_title("16 Factory Presets Delta @ 0.00 dB Output Trim")
-    ax2.set_xlabel("Preset Index")
+    cols = ["#d4a028"] * 16 + ["#3b7a8c"] * 4
+    ax2.bar(idx, presets_delta, color=cols, edgecolor="#333", width=0.64)
+    ax2.set_title("20 Factory Presets Delta @ 0.00 dB Output Trim (v1.2.0)")
+    ax2.set_xlabel("Preset Index (17–20 = Mastering & Mix-Bus Suite)")
     ax2.set_ylabel("Out RMS $-$ Ref RMS (dB)")
     ax2.set_xticks(idx)
     ax2.set_ylim(-1.1, 1.1)
@@ -224,8 +226,110 @@ def make_fig3():
     fig.savefig(FIG_DIR / "fig3_bplus_sag_calibration.pdf")
     plt.close(fig)
 
+def make_fig4():
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 3.8))
+
+    # Panel 1: Two-Deck Through-Zero Flanging Comb Response at dt = 0.0, 0.25, 0.80 ms
+    freqs = np.logspace(np.log10(40.0), np.log10(18000.0), 600)
+    for dt_ms, col, ls, lbl in [
+        (0.05, "#b85d34", "-",  "$\\Delta\\tau = +0.05$ ms (Near Zero Crossing)"),
+        (0.25, "#d4a028", "--", "$\\Delta\\tau = +0.25$ ms (Jet-Plane Comb Sweep)"),
+        (0.80, "#3b7a8c", "-.", "$\\Delta\\tau = +0.80$ ms (Outer Excursion)"),
+    ]:
+        tau = dt_ms * 1e-3
+        mag = np.abs(0.5 + 0.5 * np.exp(-1j * 2.0 * np.pi * freqs * tau))
+        ax1.semilogx(freqs, 20.0 * np.log10(np.maximum(mag, 1e-3)), lw=1.8, color=col, ls=ls, label=lbl)
+    ax1.set_ylim(-36, 3)
+    ax1.set_title("Two-Deck Through-Zero Flanging Comb Trajectory")
+    ax1.set_xlabel("Frequency (Hz)")
+    ax1.set_ylabel("50/50 Summed Magnitude (dB)")
+    ax1.grid(True, which="both", alpha=0.25)
+    ax1.legend(loc="lower left")
+
+    # Panel 2: Inertial Capstan Tape-Stop & Spin-Up Dynamics
+    fs = 48000.0
+    N = int(1.6 * fs)
+    t = np.arange(N) / fs
+    decay_mul = math.exp(-1.0 / (0.195 * fs))
+    coulomb = 0.16 / fs
+    acc_alpha = 1.0 - math.exp(-1.0 / (0.135 * fs))
+    omega = np.zeros(N)
+    faraday = np.zeros(N)
+    w = 1.0
+    for i in range(N):
+        stop_on = (0.15 <= t[i] <= 0.90)
+        if stop_on:
+            w = max(0.0, w * decay_mul - coulomb)
+        elif w < 1.0:
+            w = min(1.0, w + acc_alpha * (1.04 - w))
+        omega[i] = w
+        faraday[i] = w ** 0.65
+    ax2.axvspan(150, 900, color="#b85d34", alpha=0.10, label="Brake Engaged")
+    ax2.plot(t[::48] * 1000.0, omega[::48], lw=2.0, color="#3b7a8c", label="Capstan Velocity $\\omega(t)$")
+    ax2.plot(t[::48] * 1000.0, faraday[::48], lw=1.8, ls="--", color="#d4a028", label="Faraday Gain $\\omega(t)^{0.65}$")
+    ax2.set_title("Inertial Capstan Tape-Stop & Motor Spin-Up")
+    ax2.set_xlabel("Time (ms)")
+    ax2.set_ylabel("Normalized Ratio")
+    ax2.set_ylim(-0.05, 1.10)
+    ax2.grid(True, alpha=0.25)
+    ax2.legend(loc="lower right")
+    plt.tight_layout()
+    fig.savefig(FIG_DIR / "fig4_tzf_tapestop.pdf")
+    plt.close(fig)
+
+def make_fig5():
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 3.8))
+
+    # Panel 1: Multi-rate TPT ITU-R BS.1770-4 K-Weighting Response (44.1 kHz vs 96.0 kHz)
+    freqs = np.logspace(np.log10(20.0), np.log10(20000.0), 500)
+    Vh = 10.0 ** (3.999843853973347 / 20.0)
+    Vb = math.sqrt(Vh)
+    Q1 = 0.7071752369554196
+    k1 = 1.0 / Q1
+    for sr, col, ls in [(44100.0, "#b85d34", "-"), (96000.0, "#3b7a8c", "--")]:
+        g1 = math.tan(math.pi * 1681.974450955533 / sr)
+        st1 = tpt_svf_mag(freqs, g1, k1, Vh, k1 * (Vb - Vh), 1.0 - Vh, sr)
+        st2 = svf_hp_mag(freqs, 38.135470876, 0.500327037, sr)
+        k_db = 20.0 * np.log10(np.maximum(st1 * st2, 1e-4))
+        ax1.semilogx(freqs, k_db, lw=1.9, color=col, ls=ls, label=f"TPT K-Weighting @ {sr/1000:.1f} kHz")
+    ax1.axhline(0.0, color="#666", lw=0.7, ls=":")
+    ax1.axvline(997.0, color="#d4a028", lw=1.0, ls=":", label="997 Hz Cal (+0.691 dB)")
+    ax1.set_ylim(-18, 6)
+    ax1.set_title("Multi-Rate TPT ITU-R BS.1770-4 K-Weighting Curve")
+    ax1.set_xlabel("Frequency (Hz)")
+    ax1.set_ylabel("Magnitude (dB)")
+    ax1.grid(True, which="both", alpha=0.25)
+    ax1.legend(loc="lower right")
+
+    # Panel 2: 4x Inter-Sample Peak Reconstruction vs Sample Peak on fs/4 45-deg Waveform
+    n = np.arange(0, 12)
+    t_cont = np.linspace(0, 11, 441)
+    amp = 0.89125  # -1.0 dBTP clamped amplitude (samples sit at -4.01 dBFS!)
+    x_unclamped = 1.25 * np.cos(0.5 * np.pi * t_cont + 0.25 * np.pi)
+    s_unclamped = 1.25 * np.cos(0.5 * np.pi * n + 0.25 * np.pi)
+    x_clamped = amp * np.cos(0.5 * np.pi * t_cont + 0.25 * np.pi)
+    s_clamped = amp * np.cos(0.5 * np.pi * n + 0.25 * np.pi)
+
+    ax2.plot(t_cont, x_unclamped, lw=1.3, ls="--", color="#b85d34", alpha=0.75, label="Unclamped DAC ISP (+1.94 dBTP)")
+    ax2.scatter(n, s_unclamped, color="#b85d34", s=18, alpha=0.75)
+    ax2.plot(t_cont, x_clamped, lw=1.9, color="#3b7a8c", label="TP LIMIT Reconstructed (-1.00 dBTP)")
+    ax2.scatter(n, s_clamped, color="#3b7a8c", s=22, zorder=4, label="Clamped Digital Samples")
+    ax2.axhline(amp, color="#d4a028", lw=1.2, ls="-.", label="Ceiling = -1.0 dBTP (0.891)")
+    ax2.axhline(-amp, color="#d4a028", lw=1.2, ls="-.")
+    ax2.set_ylim(-1.45, 1.45)
+    ax2.set_title("4x Polyphase Inter-Sample True-Peak Brickwall")
+    ax2.set_xlabel("Sample Index $n$ ($f = f_s / 4$, $\\phi = 45^\\circ$)")
+    ax2.set_ylabel("Linear Amplitude")
+    ax2.grid(True, alpha=0.25)
+    ax2.legend(loc="upper right", fontsize=7.0)
+    plt.tight_layout()
+    fig.savefig(FIG_DIR / "fig5_mastering_lufs_truepeak.pdf")
+    plt.close(fig)
+
 if __name__ == "__main__":
     make_fig1()
     make_fig2()
     make_fig3()
-    print("Generated VacuumTapeSim figures in", FIG_DIR)
+    make_fig4()
+    make_fig5()
+    print("Generated VacuumTapeSim v1.2.0 figures in", FIG_DIR)
