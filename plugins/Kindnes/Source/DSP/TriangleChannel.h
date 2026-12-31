@@ -56,24 +56,33 @@ public:
             sampleRate_ = 44100.0f;
     }
 
+    void setRegionPAL(bool isPal) noexcept
+    {
+        cpuClockHz_ = isPal ? 1662607.0f : 1789773.0f;
+    }
+
+    void setQuantizeToHardwareTimer(bool quantize) noexcept
+    {
+        quantizeToTimer_ = quantize;
+    }
+
     void setFrequency(float freqHz) noexcept
     {
         frequency_ = std::max(5.0f, std::min(freqHz, sampleRate_ * 0.49f));
-        constexpr float fCPU = 1789773.0f;
         // f = fCPU / (32 * (t + 1)) => t = (fCPU / (32 * f)) - 1
-        float t = (fCPU / (32.0f * frequency_)) - 1.0f;
+        float t = (cpuClockHz_ / (32.0f * frequency_)) - 1.0f;
         timerPeriod_ = std::clamp(static_cast<int>(std::round(t)), 0, 2047);
     }
 
     void setTimerPeriod(int period) noexcept
     {
         timerPeriod_ = std::clamp(period, 0, 2047);
-        constexpr float fCPU = 1789773.0f;
-        frequency_ = fCPU / (32.0f * static_cast<float>(timerPeriod_ + 1));
+        frequency_ = cpuClockHz_ / (32.0f * static_cast<float>(timerPeriod_ + 1));
     }
 
     [[nodiscard]] int getTimerPeriod() const noexcept { return timerPeriod_; }
     [[nodiscard]] float getFrequency() const noexcept { return frequency_; }
+    [[nodiscard]] bool isCurrentlyActive() const noexcept { return enabled_ && (linearCounter_ > 0) && (timerPeriod_ >= 2); }
 
     void setLinearCounter(bool controlFlag, int reloadValue) noexcept
     {
@@ -150,7 +159,13 @@ public:
             return static_cast<float>(currentStepOutput_);
         }
 
-        float dt = frequency_ / sampleRate_;
+        float effFreq = quantizeToTimer_
+            ? (cpuClockHz_ / (32.0f * static_cast<float>(timerPeriod_ + 1)))
+            : frequency_;
+        if (effFreq > sampleRate_ * 0.49f)
+            return static_cast<float>(currentStepOutput_);
+
+        float dt = effFreq / sampleRate_;
         phase_ += dt;
         if (phase_ >= 1.0f)
             phase_ -= std::floor(phase_);
@@ -183,6 +198,8 @@ public:
 
 private:
     float sampleRate_{ 44100.0f };
+    float cpuClockHz_{ 1789773.0f };
+    bool quantizeToTimer_{ false };
     float phase_{ 0.0f };
     float frequency_{ 220.0f };
     int timerPeriod_{ 0 };

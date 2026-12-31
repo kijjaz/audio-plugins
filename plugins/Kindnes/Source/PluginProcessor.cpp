@@ -4,7 +4,12 @@
 KindnesAudioProcessor::KindnesAudioProcessor()
     : AudioProcessor(BusesProperties()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
-          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+          .withOutput("Main Out", juce::AudioChannelSet::stereo(), true)
+          .withOutput("Pulse 1", juce::AudioChannelSet::stereo(), false)
+          .withOutput("Pulse 2", juce::AudioChannelSet::stereo(), false)
+          .withOutput("Triangle", juce::AudioChannelSet::stereo(), false)
+          .withOutput("Noise", juce::AudioChannelSet::stereo(), false)
+          .withOutput("DPCM", juce::AudioChannelSet::stereo(), false)),
       apvts_(*this, nullptr, "Parameters", createParameterLayout())
 {
     loadPreset(0);
@@ -57,6 +62,15 @@ bool KindnesAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) c
      && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
         return false;
 
+    for (int b = 1; b < layouts.outputBuses.size(); ++b)
+    {
+        const auto& auxSet = layouts.outputBuses.getReference(b);
+        if (!auxSet.isDisabled()
+         && auxSet != juce::AudioChannelSet::mono()
+         && auxSet != juce::AudioChannelSet::stereo())
+            return false;
+    }
+
     if (layouts.getMainInputChannelSet() != juce::AudioChannelSet::disabled()
      && layouts.getMainInputChannelSet() != juce::AudioChannelSet::mono()
      && layouts.getMainInputChannelSet() != juce::AudioChannelSet::stereo())
@@ -69,6 +83,25 @@ void KindnesAudioProcessor::updateEngineParameters()
 {
     auto playMode = static_cast<int>(*apvts_.getRawParameterValue("playMode"));
     engine_.setPlayMode(static_cast<KindnesDSP::KindnesEngine::PlayMode>(playMode));
+
+    const bool nesMode = *apvts_.getRawParameterValue("nesMode") > 0.5f;
+    const bool isPal   = static_cast<int>(*apvts_.getRawParameterValue("nesRegion")) == 1;
+    engine_.setNesRegionPAL(isPal);
+    engine_.setNesHardwareMode(nesMode);
+
+    const bool hwEnv   = *apvts_.getRawParameterValue("hwEnvMode") > 0.5f;
+    const int hwPeriod = static_cast<int>(*apvts_.getRawParameterValue("hwEnvPeriod"));
+    engine_.setHardwareEnvelopeMode(hwEnv, hwPeriod, false);
+
+    const int p1SwShift = static_cast<int>(*apvts_.getRawParameterValue("p1SweepShift"));
+    const bool p1SwNeg  = *apvts_.getRawParameterValue("p1SweepNeg") > 0.5f;
+    engine_.setPulse1Sweep(p1SwShift > 0, 2, p1SwShift, p1SwNeg);
+
+    const int p2SwShift = static_cast<int>(*apvts_.getRawParameterValue("p2SweepShift"));
+    const bool p2SwNeg  = *apvts_.getRawParameterValue("p2SweepNeg") > 0.5f;
+    engine_.setPulse2Sweep(p2SwShift > 0, 2, p2SwShift, p2SwNeg);
+
+    engine_.setTriangleKickAttack(*apvts_.getRawParameterValue("triKickAttack"));
 
     engine_.setAuthenticDAC(*apvts_.getRawParameterValue("authenticDac") > 0.5f);
     engine_.setAnalogFilterEnabled(*apvts_.getRawParameterValue("analogFilter") > 0.5f);
@@ -189,6 +222,38 @@ void KindnesAudioProcessor::updateEngineParameters()
     float echoVol = *apvts_.getRawParameterValue("pseudoEchoVol");
     engine_.setPseudoEcho(pseudoEcho, echoDelay, echoVol, 0);
 
+    // Dual NES LFOs (Square LFO & Triangle LFO)
+    engine_.setSquareLfoParameters(
+        static_cast<int>(*apvts_.getRawParameterValue("sqLfoWave")),
+        static_cast<int>(*apvts_.getRawParameterValue("sqLfoSync")),
+        *apvts_.getRawParameterValue("sqLfoRate"),
+        *apvts_.getRawParameterValue("sqLfoPitch"),
+        *apvts_.getRawParameterValue("sqLfoDuty"),
+        *apvts_.getRawParameterValue("sqLfoDelay"),
+        static_cast<int>(*apvts_.getRawParameterValue("sqLfoTarget")),
+        currentBpm);
+
+    engine_.setTriangleLfoParameters(
+        static_cast<int>(*apvts_.getRawParameterValue("triLfoWave")),
+        static_cast<int>(*apvts_.getRawParameterValue("triLfoSync")),
+        *apvts_.getRawParameterValue("triLfoRate"),
+        *apvts_.getRawParameterValue("triLfoPitch"),
+        *apvts_.getRawParameterValue("triLfoDelay"),
+        currentBpm);
+
+    // 2-Oscillator Artificial Echo (Pulse 1 -> Pulse 2)
+    engine_.setTwoOscEchoParameters(
+        pseudoEcho,
+        static_cast<int>(*apvts_.getRawParameterValue("echoSyncMode")),
+        static_cast<int>(*apvts_.getRawParameterValue("echoNoteDiv")),
+        *apvts_.getRawParameterValue("echoTimeMs"),
+        currentBpm,
+        echoVol,
+        static_cast<int>(*apvts_.getRawParameterValue("echoRepeats")),
+        static_cast<int>(*apvts_.getRawParameterValue("echoDuty")),
+        static_cast<int>(*apvts_.getRawParameterValue("echoPitchSemi")),
+        *apvts_.getRawParameterValue("echoDetune"));
+
     // 1-Bit DPCM Expansions
     bool drumPads = *apvts_.getRawParameterValue("dpcmDrumPads") > 0.5f;
     engine_.setDpcmDrumPadMode(drumPads);
@@ -255,20 +320,70 @@ void KindnesAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     juce::ScopedNoDenormals noDenormals;
     auto totalNumInputChannels = getTotalNumInputChannels();
     auto totalNumOutputChannels = getTotalNumOutputChannels();
+    const int numSamples = buffer.getNumSamples();
 
     for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
-        buffer.clear(i, 0, buffer.getNumSamples());
+        buffer.clear(i, 0, numSamples);
 
     updateEngineParameters();
 
-    int numSamples = buffer.getNumSamples();
-    float* channelL = buffer.getWritePointer(0);
-    float* channelR = (totalNumOutputChannels > 1) ? buffer.getWritePointer(1) : channelL;
+    auto mainOutBus = getBusBuffer(buffer, false, 0);
+    if (mainOutBus.getNumChannels() == 0 || numSamples <= 0)
+        return;
 
-    const float* inL = (totalNumInputChannels > 0) ? buffer.getReadPointer(0) : nullptr;
-    const float* inR = (totalNumInputChannels > 1) ? buffer.getReadPointer(1) : inL;
+    KindnesDSP::KindnesEngine::MultiOutBuffers baseOuts;
+    baseOuts.mainL = mainOutBus.getWritePointer(0);
+    baseOuts.mainR = (mainOutBus.getNumChannels() > 1) ? mainOutBus.getWritePointer(1) : baseOuts.mainL;
 
-    // Sample-accurate sub-block MIDI slicing to eliminate dropped/missing notes
+    bool anyAuxConnected = false;
+    const int numOutBuses = getBusCount(false);
+    for (int v = 0; v < KindnesDSP::KindnesEngine::kNumNesVoices && (v + 1) < numOutBuses; ++v)
+    {
+        auto* bus = getBus(false, v + 1);
+        if (bus != nullptr && bus->isEnabled())
+        {
+            auto auxBuf = getBusBuffer(buffer, false, v + 1);
+            if (auxBuf.getNumChannels() > 0)
+            {
+                auxBuf.clear();
+                const size_t u = static_cast<size_t>(v);
+                baseOuts.auxConnected[u] = true;
+                baseOuts.auxL[u] = auxBuf.getWritePointer(0);
+                baseOuts.auxR[u] = (auxBuf.getNumChannels() > 1) ? auxBuf.getWritePointer(1) : baseOuts.auxL[u];
+                anyAuxConnected = true;
+            }
+        }
+    }
+
+    const float* inL = nullptr;
+    const float* inR = nullptr;
+    if (getBusCount(true) > 0 && getBus(true, 0) != nullptr && getBus(true, 0)->isEnabled())
+    {
+        auto inBus = getBusBuffer(buffer, true, 0);
+        if (inBus.getNumChannels() > 0)
+        {
+            inL = inBus.getReadPointer(0);
+            inR = (inBus.getNumChannels() > 1) ? inBus.getReadPointer(1) : inL;
+        }
+    }
+
+    auto makeSubOuts = [&](int offset) noexcept
+    {
+        auto sub = baseOuts;
+        sub.mainL += offset;
+        sub.mainR += offset;
+        for (size_t u = 0; u < KindnesDSP::KindnesEngine::kNumNesVoices; ++u)
+        {
+            if (sub.auxConnected[u])
+            {
+                sub.auxL[u] += offset;
+                sub.auxR[u] += offset;
+            }
+        }
+        return sub;
+    };
+
+    // Sample-accurate sub-block MIDI slicing across all 6 output buses & MIDI channels 1..16
     int timePos = 0;
     for (const auto metadata : midiMessages)
     {
@@ -279,18 +394,19 @@ void KindnesAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         {
             const float* subInL = (inL != nullptr) ? (inL + timePos) : nullptr;
             const float* subInR = (inR != nullptr) ? (inR + timePos) : nullptr;
-            engine_.processBlock(subInL, subInR, channelL + timePos, channelR + timePos, samplesToProcess);
+            engine_.processBlockMultiOut(subInL, subInR, makeSubOuts(timePos), samplesToProcess);
             timePos = msgSample;
         }
 
         const auto msg = metadata.getMessage();
+        const int midiCh = msg.getChannel(); // 1..16
         if (msg.isNoteOn())
         {
-            engine_.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
+            engine_.noteOn(midiCh, msg.getNoteNumber(), msg.getFloatVelocity());
         }
         else if (msg.isNoteOff())
         {
-            engine_.noteOff(msg.getNoteNumber());
+            engine_.noteOff(midiCh, msg.getNoteNumber());
         }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
         {
@@ -299,13 +415,13 @@ void KindnesAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         else if (msg.isPitchWheel())
         {
             float semitones = (static_cast<float>(msg.getPitchWheelValue() - 8192) / 8192.0f) * 2.0f;
-            engine_.setPitchBend(semitones);
+            engine_.setPitchBend(midiCh, semitones);
         }
         else if (msg.isController())
         {
             if (msg.getControllerNumber() == 64) // Sustain pedal
             {
-                engine_.setSustainPedal(msg.getControllerValue() >= 64);
+                engine_.setSustainPedal(midiCh, msg.getControllerValue() >= 64);
             }
             else if (msg.getControllerNumber() == 120 || msg.getControllerNumber() == 123)
             {
@@ -319,10 +435,10 @@ void KindnesAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         const int remaining = numSamples - timePos;
         const float* subInL = (inL != nullptr) ? (inL + timePos) : nullptr;
         const float* subInR = (inR != nullptr) ? (inR + timePos) : nullptr;
-        engine_.processBlock(subInL, subInR, channelL + timePos, channelR + timePos, remaining);
+        engine_.processBlockMultiOut(subInL, subInR, makeSubOuts(timePos), remaining);
     }
 
-    // Master Trim (default 0.0 dB)
+    // Master Trim (default 0.0 dB) applied across Main Out and any enabled Aux Stems
     float trimDb = *apvts_.getRawParameterValue("masterTrim");
     float trimLinear = juce::Decibels::decibelsToGain(trimDb);
 
@@ -333,7 +449,30 @@ void KindnesAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
 
     if (auto* editor = dynamic_cast<KindnesAudioProcessorEditor*>(getActiveEditor()))
     {
-        editor->pushScopeSamples(channelL, numSamples);
+        if (!anyAuxConnected)
+        {
+            editor->pushScopeSamples(baseOuts.mainL, numSamples);
+        }
+        else
+        {
+            // Sum Main + active Aux stems for CRT oscilloscope display so visual feedback stays alive in Multi-Out
+            std::array<float, 256> scopeChunk{};
+            int pos = 0;
+            while (pos < numSamples)
+            {
+                const int chunk = std::min(256, numSamples - pos);
+                for (int k = 0; k < chunk; ++k)
+                {
+                    float s = baseOuts.mainL[pos + k];
+                    for (size_t u = 0; u < KindnesDSP::KindnesEngine::kNumNesVoices; ++u)
+                        if (baseOuts.auxConnected[u] && baseOuts.auxL[u] != nullptr)
+                            s += baseOuts.auxL[u][pos + k];
+                    scopeChunk[static_cast<size_t>(k)] = s;
+                }
+                editor->pushScopeSamples(scopeChunk.data(), chunk);
+                pos += chunk;
+            }
+        }
     }
 }
 
@@ -422,6 +561,42 @@ void KindnesAudioProcessor::loadPreset(int index)
     setParam("unisonDetune", p.unisonDetune);
     setParam("stereoSpread", p.stereoSpread);
 
+    // v0.0.5 NES Hardware Mode, Dual NES LFOs, & 2-Oscillator Echo
+    setParam("nesMode", p.nesMode ? 1.0f : 0.0f);
+    setParam("nesRegion", static_cast<float>(p.nesRegion));
+    setParam("hwEnvMode", p.hwEnvMode ? 1.0f : 0.0f);
+    setParam("hwEnvPeriod", static_cast<float>(p.hwEnvPeriod));
+    setParam("p1SweepShift", static_cast<float>(p.p1SweepShift));
+    setParam("p1SweepNeg", p.p1SweepNeg ? 1.0f : 0.0f);
+    setParam("p2SweepShift", static_cast<float>(p.p2SweepShift));
+    setParam("p2SweepNeg", p.p2SweepNeg ? 1.0f : 0.0f);
+    setParam("triKickAttack", p.triKickAttack);
+
+    setParam("sqLfoWave", static_cast<float>(p.sqLfoWave));
+    setParam("sqLfoSync", static_cast<float>(p.sqLfoSync));
+    setParam("sqLfoRate", p.sqLfoRate);
+    setParam("sqLfoPitch", p.sqLfoPitch);
+    setParam("sqLfoDuty", p.sqLfoDuty);
+    setParam("sqLfoDelay", p.sqLfoDelay);
+    setParam("sqLfoTarget", static_cast<float>(p.sqLfoTarget));
+
+    setParam("triLfoWave", static_cast<float>(p.triLfoWave));
+    setParam("triLfoSync", static_cast<float>(p.triLfoSync));
+    setParam("triLfoRate", p.triLfoRate);
+    setParam("triLfoPitch", p.triLfoPitch);
+    setParam("triLfoDelay", p.triLfoDelay);
+
+    const float resolvedEchoMs = (p.echoTimeMs >= 10.0f)
+        ? p.echoTimeMs
+        : std::clamp(static_cast<float>(p.pseudoEchoDelay) * (1000.0f / 60.0988f), 10.0f, 1000.0f);
+    setParam("echoSyncMode", static_cast<float>(p.echoSyncMode));
+    setParam("echoNoteDiv", static_cast<float>(p.echoNoteDiv));
+    setParam("echoTimeMs", resolvedEchoMs);
+    setParam("echoRepeats", static_cast<float>(p.echoRepeats));
+    setParam("echoDuty", static_cast<float>(p.echoDuty));
+    setParam("echoPitchSemi", static_cast<float>(p.echoPitchSemi));
+    setParam("echoDetune", p.echoDetune);
+
     // MANDATORY STANDARD: Master trim strictly 0.0 dB
     setParam("masterTrim", 0.0f);
     setParam("drumMidiMode", 0.0f);
@@ -437,7 +612,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout KindnesAudioProcessor::creat
 
     // Modes & Switches
     params.push_back(std::make_unique<juce::AudioParameterChoice>("playMode", "Play Mode",
-        juce::StringArray{ "Classic APU", "Polyphonic", "Unison Stereo" }, 1));
+        juce::StringArray{ "Classic APU (Mono)", "Polyphonic", "Unison Stereo", "5-Voice NES (Ch 1-5)" }, 1));
 
     params.push_back(std::make_unique<juce::AudioParameterBool>("authenticDac", "Authentic 2A03 DAC", true));
     params.push_back(std::make_unique<juce::AudioParameterBool>("analogFilter", "Motherboard Filter", true));
@@ -643,6 +818,67 @@ juce::AudioProcessorValueTreeState::ParameterLayout KindnesAudioProcessor::creat
     params.push_back(std::make_unique<juce::AudioParameterFloat>("drumDpcmBlend", "Synth vs DPCM Blend",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.50f));
     params.push_back(std::make_unique<juce::AudioParameterInt>("drumDpcmVoice", "DPCM Paired ROM Voice", 0, 31, 0));
+
+    // =========================================================================
+    // v0.0.5: Pure NES Hardware Mode, Dual NES LFOs & 2-Oscillator Echo
+    // =========================================================================
+    params.push_back(std::make_unique<juce::AudioParameterBool>("nesMode", "Pure NES Hardware Mode", false));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("nesRegion", "NES Console Region",
+        juce::StringArray{ "NTSC 60Hz (2A03)", "PAL 50Hz (2A07)" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterBool>("hwEnvMode", "2A03 240Hz Hardware Decay", false));
+    params.push_back(std::make_unique<juce::AudioParameterInt>("hwEnvPeriod", "2A03 Decay Period", 0, 15, 6));
+    params.push_back(std::make_unique<juce::AudioParameterInt>("p1SweepShift", "Pulse 1 Hardware Sweep", 0, 7, 0));
+    params.push_back(std::make_unique<juce::AudioParameterBool>("p1SweepNeg", "Pulse 1 Sweep Up", false));
+    params.push_back(std::make_unique<juce::AudioParameterInt>("p2SweepShift", "Pulse 2 Hardware Sweep", 0, 7, 0));
+    params.push_back(std::make_unique<juce::AudioParameterBool>("p2SweepNeg", "Pulse 2 Sweep Up", false));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("triKickAttack", "Triangle Kick Attack",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.0f));
+
+    // Square NES LFO (Shared by Pulse 1 & Pulse 2)
+    const juce::StringArray kNesLfoWaves{
+        "NES Stepped Tri", "Square Trill (+)", "Square (+/-)", "NES Saw Fall", "LFSR Glitch S&H", "Smooth Sine"
+    };
+    const juce::StringArray kNesLfoSyncs{
+        "Free Hz", "2f Trill (30Hz)", "4f Fast (15Hz)", "8f Vib (7.5Hz)", "12f Med (5Hz)",
+        "1/4 Beat", "1/8 Beat", "1/8T Beat", "1/16 Beat", "1/16T Beat", "1/32 Beat"
+    };
+
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("sqLfoWave", "Square LFO Wave", kNesLfoWaves, 0));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("sqLfoSync", "Square LFO Sync", kNesLfoSyncs, 0));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("sqLfoRate", "Square LFO Rate",
+        juce::NormalisableRange<float>(0.1f, 30.0f, 0.1f, 0.5f), 6.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("sqLfoPitch", "Square LFO Pitch Depth",
+        juce::NormalisableRange<float>(0.0f, 1200.0f, 1.0f, 0.4f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("sqLfoDuty", "Square LFO Duty Mod",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("sqLfoDelay", "Square LFO Delay",
+        juce::NormalisableRange<float>(0.0f, 1000.0f, 1.0f, 0.5f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("sqLfoTarget", "Square LFO Target",
+        juce::StringArray{ "P1 + P2", "P1 Only", "P2 Only", "P1 + P2 Inv" }, 0));
+
+    // Triangle NES LFO
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("triLfoWave", "Triangle LFO Wave", kNesLfoWaves, 0));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("triLfoSync", "Triangle LFO Sync", kNesLfoSyncs, 0));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("triLfoRate", "Triangle LFO Rate",
+        juce::NormalisableRange<float>(0.1f, 30.0f, 0.1f, 0.5f), 5.5f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("triLfoPitch", "Triangle LFO Pitch Depth",
+        juce::NormalisableRange<float>(0.0f, 1200.0f, 1.0f, 0.4f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("triLfoDelay", "Triangle LFO Delay",
+        juce::NormalisableRange<float>(0.0f, 1000.0f, 1.0f, 0.5f), 0.0f));
+
+    // 2-Oscillator Artificial Echo (Pulse 1 -> Pulse 2)
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("echoSyncMode", "Echo Sync Mode",
+        juce::StringArray{ "Tempo Sync", "Time (ms)" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("echoNoteDiv", "Echo Note Value",
+        juce::StringArray{ "1/64", "1/32T", "1/32", "1/16T", "1/16", "1/16D", "1/8T", "1/8", "1/8D", "1/4T", "1/4" }, 8));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("echoTimeMs", "Echo Time (ms)",
+        juce::NormalisableRange<float>(10.0f, 1000.0f, 1.0f, 0.45f), 180.0f));
+    params.push_back(std::make_unique<juce::AudioParameterInt>("echoRepeats", "Echo Repeats", 1, 4, 2));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>("echoDuty", "Echo Pulse 2 Duty",
+        juce::StringArray{ "Match P1", "12.5% Thin", "25.0%", "50.0%", "75.0%" }, 1));
+    params.push_back(std::make_unique<juce::AudioParameterInt>("echoPitchSemi", "Echo Pitch Offset", -12, 12, 0));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("echoDetune", "Echo Detune Cents",
+        juce::NormalisableRange<float>(-25.0f, 25.0f, 0.1f), 3.0f));
 
     return { params.begin(), params.end() };
 }

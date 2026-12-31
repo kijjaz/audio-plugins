@@ -59,13 +59,11 @@ public:
                 tndOut = 159.79f / ((1.0f / tndDenom) + 100.0f);
             }
 
-            // In 2A03 hardware, maximum theoretical output is approx 1.0 when all channels are pegged.
+            // In 2A03 hardware, resting DPCM counter is 64 when idle; subtracting exact resting TND
+            // bias eliminates startup DC thumps and guarantees 0.0f silence when voices are idle or routed to Aux.
+            constexpr float kIdleRestOut = 159.79f / ((1.0f / (64.0f / 22638.0f)) + 100.0f);
             float total = pulseOut + tndOut;
-            if (total <= 0.00001f)
-                return 0.0f;
-
-            // Center active audio around zero
-            return (total - 0.28f) * 1.8f;
+            return (total - kIdleRestOut) * 1.8f;
         }
         else
         {
@@ -78,6 +76,68 @@ public:
             float linSum = 0.40f * pNorm + 0.30f * tNorm + 0.20f * nNorm + 0.25f * dNorm;
             return linSum * 0.65f;
         }
+    }
+
+    /**
+     * Isolated per-voice stem transfer curves for Multi-Output DAW buses (Pulse 1, Pulse 2, Triangle, Noise, DPCM).
+     * Preserves authentic 2A03 non-linear compression curve per channel while returning AC-ready waveforms
+     * scaled to match Main Out nominal loudness.
+     */
+    static inline float stemPulse(float p, bool authenticDacMode = true) noexcept
+    {
+        if (p <= 0.0001f)
+            return 0.0f;
+        if (authenticDacMode)
+        {
+            const float out = 95.88f / ((8128.0f / p) + 100.0f);
+            return out * 1.8f;
+        }
+        return (p / 15.0f) * 0.20f * 0.65f * 2.0f;
+    }
+
+    static inline float stemTriangle(float tri, bool authenticDacMode = true) noexcept
+    {
+        if (tri <= 0.0001f)
+            return 0.0f;
+        if (authenticDacMode)
+        {
+            const float denom = tri / 8227.0f;
+            const float out = 159.79f / ((1.0f / denom) + 100.0f);
+            return out * 1.8f;
+        }
+        return (tri / 15.0f) * 0.30f * 0.65f * 2.0f;
+    }
+
+    static inline float stemNoise(float noise, bool authenticDacMode = true) noexcept
+    {
+        if (noise <= 0.0001f)
+            return 0.0f;
+        if (authenticDacMode)
+        {
+            const float denom = noise / 12241.0f;
+            const float out = 159.79f / ((1.0f / denom) + 100.0f);
+            return out * 1.8f;
+        }
+        return (noise / 15.0f) * 0.20f * 0.65f * 2.0f;
+    }
+
+    static inline float stemDpcm(float dmc, bool authenticDacMode = true) noexcept
+    {
+        if (std::abs(dmc - 64.0f) <= 0.001f)
+            return 0.0f;
+        if (authenticDacMode)
+        {
+            const float restDenom = 64.0f / 22638.0f;
+            const float restOut = 159.79f / ((1.0f / restDenom) + 100.0f);
+            float out = 0.0f;
+            if (dmc > 0.001f)
+            {
+                const float denom = dmc / 22638.0f;
+                out = 159.79f / ((1.0f / denom) + 100.0f);
+            }
+            return (out - restOut) * 1.8f;
+        }
+        return ((dmc - 64.0f) / 64.0f) * 0.25f * 0.65f;
     }
 };
 

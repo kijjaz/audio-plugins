@@ -1,4 +1,4 @@
-# Kindnes (v0.0.4): High-Fidelity 8-Bit 2A03 APU, FDS 2C33, VRC6 Synth & Advanced Drum Designer
+# Kindnes (v0.0.5): 5-Voice Multi-Out 2A03 NES Sound Module, Dual NES LFOs, FDS 2C33, VRC6 & Drum Designer
 
 **Kindnes** is an authentic and extended recreation of the classic **8-Bit 2A03 / 2A07 APU** (Audio Processing Unit) and vintage expansion audio hardware (**FDS 2C33** & **VRC6**), incorporating hardware-accurate synthesis mechanisms modeled after **Dn-FamiTracker** (`nsfplay` & `Mesen` cores). It bridges cycle-accurate vintage chiptune silicon with modern sound design tools—supporting Polyphonic APU chords, continuous PWM, tracker-style 60Hz/50Hz frame-rate macros with fixed-note transients (`@note`), drag-and-drop 1-bit DPCM sample encoding, and resonant ZDF filtering.
 
@@ -6,14 +6,33 @@
 
 ## 📦 Direct Downloads (GitHub Releases — 1-Click, No Login Required)
 
-* 🍎 **[Download Kindnes-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.4/Kindnes-macOS-Universal.zip)** *(Universal binary: Apple Silicon arm64 & Intel x86_64 — VST3, AU, Standalone App)*
-* 🪟 **[Download Kindnes-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.4/Kindnes-Windows-x64.zip)** *(Windows 64-bit VST3)*
+* 🍎 **[Download Kindnes-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.5/Kindnes-macOS-Universal.zip)** *(Universal binary: Apple Silicon arm64 & Intel x86_64 — VST3, AU, Standalone App)*
+* 🪟 **[Download Kindnes-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.5/Kindnes-Windows-x64.zip)** *(Windows 64-bit VST3)*
 * 🎛️ **[Download Kindnes-SFZ-Pack-96k-24bit.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.4/Kindnes-SFZ-Pack-96k-24bit.zip)** *(Complete 96kHz 24-bit SFZ Sample Pack: 11 basic waveforms, 61 chromatic drum/SFX voices, and 36 vintage arcade speech voices)*
 * 📦 **[All GitHub Releases](https://github.com/kijjaz/audio-plugins/releases)**
 
 ---
 
-## 🌟 What's New in v0.0.4: Multi-Curve Pitch Engine, Transient Clicks & Chromatic Drum Synth
+## 🌟 What's New in v0.0.5: 5-Voice Multi-Out NES Sound Module, Dual NES LFOs, Pure NES Mode & 2-Osc Echo
+
+* **5-Voice Monophonic NES Sound Module & Multi-Output DAW Stems (`5-Voice NES (Ch 1-5)`)**:
+  * **Strict Multi-Timbral MIDI Ch 1–5 Routing**: `MIDI Ch 1 = Pulse 1`, `MIDI Ch 2 = Pulse 2`, `MIDI Ch 3 = Triangle`, `MIDI Ch 4 = 15-Bit LFSR Noise` (16 hardware shift periods mapped chromatically across keys; Mode 0 White below `C4`, Mode 1 93-Step Metallic from `C4` up), and `MIDI Ch 5 = 1-Bit DPCM / 32-Voice ROM`.
+  * **6 Named Output Buses (`Main Out` + `Pulse 1`, `Pulse 2`, `Triangle`, `Noise`, `DPCM`)**: Whenever a voice's dedicated Aux output bus (`Out 2..6`) is enabled in your DAW, that voice is **automatically removed from `Main Out`** and routed as an isolated, analog-conditioned stem!
+
+* **Dedicated NES-Style LFOs for Square & Triangle**:
+  * **Square LFO (Shared by Pulse 1 & Pulse 2)**: 6 waveforms (`NES Stepped Tri`, `Square Trill (+)`, `Square (+/-)`, `NES Saw Fall`, `LFSR Glitch S&H`, `Smooth Sine`), VBlank frame dividers (`2f Trill`, `4f Fast`, `8f Vib`, `12f Med`), host BPM sync, onset delay, discrete 4-step 2A03 duty cycling (or continuous PWM), and `P1+P2 / P1 / P2 / P1+P2 Inverted` phase routing.
+  * **Triangle LFO (Dedicated)**: Independent pitch vibrato & interval trills for Triangle so lead vibrato never wobbles a bassline (or vice versa).
+
+* **1-Click `PURE 2A03 NES MODE` (`NTSC 60Hz` / `PAL 50Hz`) & Hardware Extras**:
+  * Always-accessible top-bar mode controls enforcing 11-bit CPU timer quantization (`1.789773 MHz` NTSC / `1.662607 MHz` PAL), `60 Hz` / `50 Hz` frame-tick modulation latching, `240 Hz` / `120 Hz` APU Frame Sequencer hardware envelopes & `$4001`/`$4005` pitch sweeps, binary-gated 4-bit Triangle staircase, and 1-channel **`Tri Kick -> Bass`** attack transients.
+  * **Live 5-Voice Console Strip**: Real-time 4-bit LED meters (`CH1..CH5`), per-voice `M` (Mute) & `S` (Solo) toggles, and `MAIN` vs `OUT 2..6` routing badges.
+
+* **True 2-Oscillator Artificial Echo (`Pulse 1 -> Pulse 2`)**:
+  * Decouples Pulse 2 into a sample-accurate monophonic echo channel supporting **Tempo-Synced Note Values** (`1/64` to `1/4`, dotted & triplet) or **Milliseconds (`10–1000 ms`)**, gate-duration tracking, `1–4` voice-stealing repeats, independent echo duty (`12.5%` thin ghost notes), interval shimmer (`-12..+12 st`), and chorus detune.
+
+---
+
+## 🌟 Previous Features in v0.0.4: Multi-Curve Pitch Engine, Transient Clicks & Chromatic Drum Synth
 
 * **Multi-Curve Pitch Modulation Engine**:
   * **5 Pitch Envelope Shapes**: `Exponential Drop` (classic 808/chiptune kick dive), `Dual-Stage Click Dive` (ultra-steep attack transient for maximum punch), `Laser Linear Sweep` (retro arcade laser zappers), `Pitch Scoop Rise` (comic spring / boing upward glide), and `FM Chirp Modulation` (Simmons drum warp & UFO sci-fi effects).

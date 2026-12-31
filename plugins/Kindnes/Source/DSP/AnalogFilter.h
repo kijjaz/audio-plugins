@@ -26,7 +26,9 @@ public:
     void reset() noexcept
     {
         hpf1_z1_ = 0.0f;
+        hpf1_prevOut_ = 0.0f;
         hpf2_z1_ = 0.0f;
+        hpf2_prevOut_ = 0.0f;
         lpf_z1_ = 0.0f;
         lpf_z2_ = 0.0f;
         lpf_z3_ = 0.0f;

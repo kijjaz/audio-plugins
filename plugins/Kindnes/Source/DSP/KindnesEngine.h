@@ -4,6 +4,7 @@
 #include <array>
 #include <memory>
 #include <cmath>
+#include <atomic>
 #include <algorithm>
 
 #include "PulseChannel.h"
@@ -19,6 +20,8 @@
 #include "ADSREnvelope.h"
 #include "StateVariableFilter.h"
 #include "ModulationLFO.h"
+#include "NesChannelLFO.h"
+#include "TwoOscEchoEngine.h"
 
 namespace KindnesDSP
 {
@@ -60,16 +63,34 @@ class KindnesEngine
 {
 public:
     static constexpr int kMaxPolyVoices = 16;
+    static constexpr int kNumNesVoices = 5; // 0: Pulse 1, 1: Pulse 2, 2: Triangle, 3: Noise, 4: DPCM
 
     enum class PlayMode
     {
-        ClassicAPU = 0, // Authentic monophonic split
-        Polyphonic = 1, // 16-voice APU chords
-        UnisonStereo = 2 // Detuned stereo APU lead/pad
+        ClassicAPU = 0,     // Authentic 1-ch monophonic stack
+        Polyphonic = 1,     // 16-voice APU chords
+        UnisonStereo = 2,   // Detuned stereo APU lead/pad
+        Nes5VoiceModule = 3 // Strict 5-Voice Monophonic Multi-Timbral (MIDI Ch 1-5)
+    };
+
+    struct MultiOutBuffers
+    {
+        float* mainL{ nullptr };
+        float* mainR{ nullptr };
+        std::array<float*, kNumNesVoices> auxL{ nullptr, nullptr, nullptr, nullptr, nullptr };
+        std::array<float*, kNumNesVoices> auxR{ nullptr, nullptr, nullptr, nullptr, nullptr };
+        std::array<bool, kNumNesVoices> auxConnected{ false, false, false, false, false };
     };
 
     KindnesEngine()
     {
+        for (int i = 0; i < kNumNesVoices; ++i)
+        {
+            voiceMuted_[static_cast<size_t>(i)].store(false, std::memory_order_relaxed);
+            voiceSoloed_[static_cast<size_t>(i)].store(false, std::memory_order_relaxed);
+            voiceLevel4Bit_[static_cast<size_t>(i)].store(0.0f, std::memory_order_relaxed);
+            voiceAuxActive_[static_cast<size_t>(i)].store(false, std::memory_order_relaxed);
+        }
         setSampleRate(44100.0);
         reset();
     }
@@ -78,16 +99,34 @@ public:
     {
         for (auto& v : voices_)
             v.reset();
+        for (auto& mc : monoCh_)
+            mc.reset();
+
+        nesP1Osc_.reset();
+        nesP2Osc_.reset();
+        nesTriOsc_.reset();
+        echoP2Osc_.reset();
+        echoP2Env_.reset();
 
         noise_.reset();
         dpcm_.reset();
         fds_.reset();
         analogFilterL_.reset();
         analogFilterR_.reset();
+        for (int i = 0; i < kNumNesVoices; ++i)
+        {
+            auxAnalogL_[static_cast<size_t>(i)].reset();
+            auxAnalogR_[static_cast<size_t>(i)].reset();
+            auxDcL_[static_cast<size_t>(i)].reset();
+            auxDcR_[static_cast<size_t>(i)].reset();
+        }
         svFilterL_.reset();
         svFilterR_.reset();
         lfo1_.reset();
         lfo2_.reset();
+        squareLfo_.reset();
+        triangleLfo_.reset();
+        twoOscEcho_.reset();
         arp_.reset();
         vrc6_.reset();
 
@@ -104,6 +143,10 @@ public:
         drumTriFreq_ = 120.0f;
         keyHeldDrumBeat_ = false;
 
+        apuQuarterFrameAccum_ = 0.0f;
+        apuHalfFrameToggle_ = false;
+        triKickEnv_ = 0.0f;
+
         customDrumBodyEnv_ = 0.0f;
         customDrumNoiseEnv_ = 0.0f;
         customDrumTriPhase_ = 0.0f;
@@ -114,6 +157,7 @@ public:
     {
         sampleRate_ = std::max(8000.0, sampleRate);
         rateRatio_ = static_cast<float>(44100.0 / sampleRate_);
+        triKickDecayCoeff_ = std::exp(-1.0f / (0.022f * static_cast<float>(sampleRate_)));
 
         for (auto& v : voices_)
         {
@@ -122,6 +166,14 @@ public:
             v.triangle.setSampleRate(sampleRate_);
             v.ampEnv.setSampleRate(sampleRate_);
         }
+        for (auto& mc : monoCh_)
+            mc.ampEnv.setSampleRate(sampleRate_);
+
+        nesP1Osc_.setSampleRate(sampleRate_);
+        nesP2Osc_.setSampleRate(sampleRate_);
+        nesTriOsc_.setSampleRate(sampleRate_);
+        echoP2Osc_.setSampleRate(sampleRate_);
+        echoP2Env_.setSampleRate(sampleRate_);
 
         noise_.setSampleRate(sampleRate_);
         dpcm_.setSampleRate(sampleRate_);
@@ -129,10 +181,20 @@ public:
         embellishments_.setSampleRate(sampleRate_);
         analogFilterL_.setSampleRate(sampleRate_);
         analogFilterR_.setSampleRate(sampleRate_);
+        for (int i = 0; i < kNumNesVoices; ++i)
+        {
+            auxAnalogL_[static_cast<size_t>(i)].setSampleRate(sampleRate_);
+            auxAnalogR_[static_cast<size_t>(i)].setSampleRate(sampleRate_);
+            auxDcL_[static_cast<size_t>(i)].setSampleRate(sampleRate_);
+            auxDcR_[static_cast<size_t>(i)].setSampleRate(sampleRate_);
+        }
         svFilterL_.setSampleRate(sampleRate_);
         svFilterR_.setSampleRate(sampleRate_);
         lfo1_.setSampleRate(sampleRate_);
         lfo2_.setSampleRate(sampleRate_);
+        squareLfo_.setSampleRate(sampleRate_);
+        triangleLfo_.setSampleRate(sampleRate_);
+        twoOscEcho_.setSampleRate(sampleRate_);
         arp_.setSampleRate(sampleRate_);
         vrc6_.setSampleRate(sampleRate_);
     }
@@ -612,10 +674,22 @@ public:
 
     void noteOn(int noteNumber, float velocity) noexcept
     {
+        noteOn(1, noteNumber, velocity);
+    }
+
+    void noteOn(int midiChannel, int noteNumber, float velocity) noexcept
+    {
         velocity = std::clamp(velocity, 0.0f, 1.0f);
         if (velocity <= 0.0f)
         {
-            noteOff(noteNumber);
+            noteOff(midiChannel, noteNumber);
+            return;
+        }
+
+        // Strict 5-Voice Multi-Timbral NES Sound Module Mode (MIDI Ch 1..5)
+        if (playMode_ == PlayMode::Nes5VoiceModule)
+        {
+            handle5VoiceModuleNoteOn(midiChannel, noteNumber, velocity);
             return;
         }
 
@@ -689,15 +763,21 @@ public:
             dpcm_.triggerNote(noteNumber, velocity);
         }
 
-        // 2. Chiptune embellishments (attack pitch scoop, delayed vibrato trigger)
+        // 2. Chiptune embellishments, Dual NES LFOs, & 2-Oscillator Echo
         embellishments_.noteOn(noteNumber, velocity);
+        squareLfo_.triggerNote();
+        triangleLfo_.triggerNote();
+        if (twoOscEcho_.isEnabled())
+            twoOscEcho_.pushNoteOn(noteNumber, velocity, static_cast<int>(pulse1DutyMode_));
 
         // 3. FDS 2C33 Note Tracking
-        if (fds_.isEnabled())
+        if (fds_.isEnabled() && !nesHardwareMode_)
         {
             fdsMidiNote_ = noteNumber;
             fds_.setFrequency(midiToFreq(static_cast<float>(noteNumber) + pitchBendSemitones_));
         }
+
+        const PlayMode effPlayMode = nesHardwareMode_ ? PlayMode::ClassicAPU : playMode_;
 
         if (arp_.isEnabled())
         {
@@ -718,14 +798,19 @@ public:
             {
                 if (p1Vol_ > 0) v.pulse1.triggerEnvelope();
                 if (p2Vol_ > 0) v.pulse2.triggerEnvelope();
-                if (triVol_ > 0) v.triangle.triggerNote();
+                if (triVol_ > 0)
+                {
+                    v.triangle.triggerNote();
+                    if (triKickAttack_ > 0.01f)
+                        triKickEnv_ = 1.0f;
+                }
                 v.ampEnv.noteOn();
             }
 
             if (noiseVol_ > 0)
                 noise_.gate(true);
         }
-        else if (playMode_ == PlayMode::ClassicAPU)
+        else if (effPlayMode == PlayMode::ClassicAPU)
         {
             // Mono APU routing with true Legato & Last-Note Priority Stack
             auto& v = voices_[0];
@@ -736,7 +821,6 @@ public:
             v.targetFreq = midiToFreq(static_cast<float>(noteNumber));
 
             // CRITICAL FIX: True legato ONLY when ANOTHER note is currently held down!
-            // If heldNotes_.size() <= 1 or voice was in Release, this is a fresh note stroke!
             bool isLegato = (heldNotes_.size() > 1) && wasActive && (v.ampEnv.getState() != ADSREnvelope::State::Release);
 
             if (!isLegato)
@@ -747,6 +831,8 @@ public:
                 {
                     v.triangle.setFrequency(v.currentFreq);
                     v.triangle.triggerNote();
+                    if (triKickAttack_ > 0.01f)
+                        triKickEnv_ = 1.0f;
                 }
                 if (p1Vol_ > 0) v.pulse1.triggerEnvelope();
                 if (p2Vol_ > 0) v.pulse2.triggerEnvelope();
@@ -788,6 +874,8 @@ public:
             v.pulse1.triggerEnvelope();
             v.pulse2.triggerEnvelope();
             v.triangle.triggerNote();
+            if (triVol_ > 0 && triKickAttack_ > 0.01f)
+                triKickEnv_ = 1.0f;
             v.ampEnv.noteOn();
 
             if (noiseVol_ > 0)
@@ -797,6 +885,17 @@ public:
 
     void noteOff(int noteNumber) noexcept
     {
+        noteOff(1, noteNumber);
+    }
+
+    void noteOff(int midiChannel, int noteNumber) noexcept
+    {
+        if (playMode_ == PlayMode::Nes5VoiceModule)
+        {
+            handle5VoiceModuleNoteOff(midiChannel, noteNumber);
+            return;
+        }
+
         if (customDrum_.midiMode == 2 || (customDrum_.midiMode == 1 && (noteNumber == 36 || noteNumber == 38)))
             return;
 
@@ -836,16 +935,24 @@ public:
 
     void releaseNote(int noteNumber) noexcept
     {
+        if (twoOscEcho_.isEnabled())
+            twoOscEcho_.pushNoteOff(noteNumber);
+
+        const PlayMode effPlayMode = nesHardwareMode_ ? PlayMode::ClassicAPU : playMode_;
+
         if (arp_.isEnabled())
         {
             if (heldNotes_.empty() && sustainedNotes_.empty())
             {
                 voices_[0].ampEnv.noteOff();
-                if (!useAdsrEnv_)
+                if (!useAdsrEnv_ || nesHardwareMode_)
                 {
-                    voices_[0].active = false;
-                    voices_[0].pulse1.setVolume(0);
-                    voices_[0].pulse2.setVolume(0);
+                    if (!useAdsrEnv_)
+                    {
+                        voices_[0].active = false;
+                        voices_[0].pulse1.setVolume(0);
+                        voices_[0].pulse2.setVolume(0);
+                    }
                     voices_[0].triangle.setEnabled(false);
                 }
                 noise_.gate(false);
@@ -863,17 +970,20 @@ public:
                 updateVoiceFrequencies(voices_[0]);
             }
         }
-        else if (playMode_ == PlayMode::ClassicAPU)
+        else if (effPlayMode == PlayMode::ClassicAPU)
         {
             if (heldNotes_.empty() && sustainedNotes_.empty())
             {
                 // All notes released
                 voices_[0].ampEnv.noteOff();
-                if (!useAdsrEnv_)
+                if (!useAdsrEnv_ || nesHardwareMode_)
                 {
-                    voices_[0].active = false;
-                    voices_[0].pulse1.setVolume(0);
-                    voices_[0].pulse2.setVolume(0);
+                    if (!useAdsrEnv_)
+                    {
+                        voices_[0].active = false;
+                        voices_[0].pulse1.setVolume(0);
+                        voices_[0].pulse2.setVolume(0);
+                    }
                     voices_[0].triangle.setEnabled(false);
                 }
                 noise_.gate(false);
@@ -891,6 +1001,8 @@ public:
                 if (glideTime_ <= 0.001f)
                     v.currentFreq = v.targetFreq;
                 updateVoiceFrequencies(v);
+                if (triVol_ > 0)
+                    v.triangle.setEnabled(true);
                 if (v.ampEnv.getState() == ADSREnvelope::State::Release)
                     v.ampEnv.noteOn();
             }
@@ -925,6 +1037,31 @@ public:
 
     void setSustainPedal(bool down) noexcept
     {
+        setSustainPedal(1, down);
+    }
+
+    void setSustainPedal(int midiChannel, bool down) noexcept
+    {
+        if (playMode_ == PlayMode::Nes5VoiceModule)
+        {
+            if (midiChannel >= 1 && midiChannel <= kNumNesVoices)
+            {
+                auto& mc = monoCh_[static_cast<size_t>(midiChannel - 1)];
+                mc.sustainPedal = down;
+                if (!down)
+                {
+                    auto toRelease = mc.sustainedNotes;
+                    mc.sustainedNotes.clear();
+                    for (int n : toRelease)
+                    {
+                        if (std::find(mc.heldNotes.begin(), mc.heldNotes.end(), n) == mc.heldNotes.end())
+                            release5VoiceChannelNote(midiChannel - 1, n);
+                    }
+                }
+            }
+            return;
+        }
+
         sustainPedal_ = down;
         if (!sustainPedal_)
         {
@@ -956,6 +1093,11 @@ public:
                 v.triangle.setEnabled(false);
             }
         }
+        for (auto& mc : monoCh_)
+            mc.reset();
+        nesTriOsc_.setEnabled(false);
+        echoP2Env_.reset();
+        twoOscEcho_.reset();
         noise_.gate(false);
         embellishments_.noteOff();
         fdsMidiNote_ = -1;
@@ -963,6 +1105,18 @@ public:
 
     void setPitchBend(float semitones) noexcept
     {
+        setPitchBend(1, semitones);
+    }
+
+    void setPitchBend(int midiChannel, float semitones) noexcept
+    {
+        if (playMode_ == PlayMode::Nes5VoiceModule)
+        {
+            if (midiChannel >= 1 && midiChannel <= kNumNesVoices)
+                monoCh_[static_cast<size_t>(midiChannel - 1)].pitchBendSemis = semitones;
+            return;
+        }
+
         pitchBendSemitones_ = semitones;
         for (auto& v : voices_)
         {
@@ -972,25 +1126,213 @@ public:
     }
 
     // --- Parameter Setters ---
-    void setPlayMode(PlayMode mode) noexcept { playMode_ = mode; }
+    void setPlayMode(PlayMode mode) noexcept
+    {
+        if (playMode_ != mode)
+        {
+            allNotesOff();
+            playMode_ = mode;
+        }
+    }
+    [[nodiscard]] PlayMode getPlayMode() const noexcept { return playMode_; }
+
+    void setNesHardwareMode(bool enabled) noexcept
+    {
+        if (nesHardwareMode_ != enabled)
+        {
+            nesHardwareMode_ = enabled;
+            if (nesHardwareMode_ && playMode_ != PlayMode::Nes5VoiceModule)
+            {
+                for (size_t i = 1; i < voices_.size(); ++i)
+                    voices_[i].reset();
+            }
+        }
+        for (auto& v : voices_)
+        {
+            v.pulse1.setQuantizeToHardwareTimer(enabled);
+            v.pulse2.setQuantizeToHardwareTimer(enabled);
+            v.triangle.setQuantizeToHardwareTimer(enabled);
+            if (enabled)
+                v.triangle.setSteppedDacMode(true);
+        }
+        nesP1Osc_.setQuantizeToHardwareTimer(enabled);
+        nesP2Osc_.setQuantizeToHardwareTimer(enabled);
+        nesTriOsc_.setQuantizeToHardwareTimer(enabled);
+        echoP2Osc_.setQuantizeToHardwareTimer(enabled);
+        if (enabled)
+            nesTriOsc_.setSteppedDacMode(true);
+        else
+        {
+            for (auto& v : voices_)
+                v.triangle.setSteppedDacMode(authenticDac_);
+            nesTriOsc_.setSteppedDacMode(authenticDac_);
+        }
+    }
+    [[nodiscard]] bool isNesHardwareMode() const noexcept { return nesHardwareMode_; }
+
+    void setNesRegionPAL(bool isPal) noexcept
+    {
+        nesRegionPal_ = isPal;
+        for (auto& v : voices_)
+        {
+            v.pulse1.setRegionPAL(isPal);
+            v.pulse2.setRegionPAL(isPal);
+            v.triangle.setRegionPAL(isPal);
+        }
+        nesP1Osc_.setRegionPAL(isPal);
+        nesP2Osc_.setRegionPAL(isPal);
+        nesTriOsc_.setRegionPAL(isPal);
+        echoP2Osc_.setRegionPAL(isPal);
+        noise_.setRegionPAL(isPal);
+        dpcm_.setRegionPAL(isPal);
+    }
+    [[nodiscard]] bool isNesRegionPAL() const noexcept { return nesRegionPal_; }
+
+    void setHardwareEnvelopeMode(bool enabled, int decayPeriod = 6, bool loop = false) noexcept
+    {
+        hwEnvMode_ = enabled;
+        hwEnvPeriod_ = std::clamp(decayPeriod, 0, 15);
+        hwEnvLoop_ = loop;
+        for (auto& v : voices_)
+        {
+            v.pulse1.setHardwareDecayMode(enabled, loop, hwEnvPeriod_);
+            v.pulse2.setHardwareDecayMode(enabled, loop, hwEnvPeriod_);
+        }
+        nesP1Osc_.setHardwareDecayMode(enabled, loop, hwEnvPeriod_);
+        nesP2Osc_.setHardwareDecayMode(enabled, loop, hwEnvPeriod_);
+        echoP2Osc_.setHardwareDecayMode(enabled, loop, hwEnvPeriod_);
+        noise_.setHardwareDecayMode(enabled, loop, hwEnvPeriod_);
+    }
+
+    void setPulse1Sweep(bool enabled, int period, int shift, bool negate) noexcept
+    {
+        for (auto& v : voices_)
+            v.pulse1.setSweepParameters(enabled, period, shift, negate);
+        nesP1Osc_.setSweepParameters(enabled, period, shift, negate);
+    }
+
+    void setPulse2Sweep(bool enabled, int period, int shift, bool negate) noexcept
+    {
+        for (auto& v : voices_)
+            v.pulse2.setSweepParameters(enabled, period, shift, negate);
+        nesP2Osc_.setSweepParameters(enabled, period, shift, negate);
+    }
+
+    void setTriangleKickAttack(float amount) noexcept
+    {
+        triKickAttack_ = std::clamp(amount, 0.0f, 1.0f);
+    }
+
+    void setSquareLfoParameters(int wave, int syncMode, float rateHz, float pitchDepthCents,
+                                float dutyDepth, float delayMs, int squareTarget, double hostBpm) noexcept
+    {
+        squareLfo_.setParameters(
+            static_cast<NesChannelLFO::Waveform>(std::clamp(wave, 0, 5)),
+            static_cast<NesChannelLFO::SyncMode>(std::clamp(syncMode, 0, 10)),
+            rateHz, pitchDepthCents, dutyDepth, delayMs, hostBpm,
+            nesHardwareMode_, nesRegionPal_);
+        squareLfo_.setSquareTarget(static_cast<NesChannelLFO::SquareTarget>(std::clamp(squareTarget, 0, 3)));
+    }
+
+    void setTriangleLfoParameters(int wave, int syncMode, float rateHz,
+                                  float pitchDepthCents, float delayMs, double hostBpm) noexcept
+    {
+        triangleLfo_.setParameters(
+            static_cast<NesChannelLFO::Waveform>(std::clamp(wave, 0, 5)),
+            static_cast<NesChannelLFO::SyncMode>(std::clamp(syncMode, 0, 10)),
+            rateHz, pitchDepthCents, 0.0f, delayMs, hostBpm,
+            nesHardwareMode_, nesRegionPal_);
+    }
+
+    void setTwoOscEchoParameters(bool enabled, int syncMode, int noteDiv, float delayMs,
+                                 double hostBpm, float echoVol, int repeats, int echoDuty,
+                                 int pitchSemis, float detuneCents) noexcept
+    {
+        twoOscEchoConfigured_ = true;
+        twoOscEcho_.setParameters(
+            enabled,
+            static_cast<TwoOscEchoEngine::SyncMode>(std::clamp(syncMode, 0, 1)),
+            static_cast<TwoOscEchoEngine::NoteDivision>(std::clamp(noteDiv, 0, 10)),
+            delayMs, hostBpm, echoVol, repeats,
+            static_cast<TwoOscEchoEngine::EchoDutySelect>(std::clamp(echoDuty, 0, 4)),
+            pitchSemis, detuneCents,
+            nesHardwareMode_, nesRegionPal_);
+    }
+
+    [[nodiscard]] TwoOscEchoEngine& getTwoOscEcho() noexcept { return twoOscEcho_; }
+    [[nodiscard]] const TwoOscEchoEngine& getTwoOscEcho() const noexcept { return twoOscEcho_; }
+
+    // Per-Voice Mute, Solo & Live Console Strip Telemetry
+    void setVoiceMuted(int voiceIdx, bool muted) noexcept
+    {
+        if (voiceIdx >= 0 && voiceIdx < kNumNesVoices)
+            voiceMuted_[static_cast<size_t>(voiceIdx)].store(muted, std::memory_order_relaxed);
+    }
+    [[nodiscard]] bool isVoiceMuted(int voiceIdx) const noexcept
+    {
+        if (voiceIdx >= 0 && voiceIdx < kNumNesVoices)
+            return voiceMuted_[static_cast<size_t>(voiceIdx)].load(std::memory_order_relaxed);
+        return false;
+    }
+
+    void setVoiceSoloed(int voiceIdx, bool soloed) noexcept
+    {
+        if (voiceIdx >= 0 && voiceIdx < kNumNesVoices)
+            voiceSoloed_[static_cast<size_t>(voiceIdx)].store(soloed, std::memory_order_relaxed);
+    }
+    [[nodiscard]] bool isVoiceSoloed(int voiceIdx) const noexcept
+    {
+        if (voiceIdx >= 0 && voiceIdx < kNumNesVoices)
+            return voiceSoloed_[static_cast<size_t>(voiceIdx)].load(std::memory_order_relaxed);
+        return false;
+    }
+
+    [[nodiscard]] float getVoiceMeterLevel4Bit(int voiceIdx) const noexcept
+    {
+        if (voiceIdx >= 0 && voiceIdx < kNumNesVoices)
+            return voiceLevel4Bit_[static_cast<size_t>(voiceIdx)].load(std::memory_order_relaxed);
+        return 0.0f;
+    }
+
+    [[nodiscard]] bool isVoiceRoutedToAux(int voiceIdx) const noexcept
+    {
+        if (voiceIdx >= 0 && voiceIdx < kNumNesVoices)
+            return voiceAuxActive_[static_cast<size_t>(voiceIdx)].load(std::memory_order_relaxed);
+        return false;
+    }
+
     void setAuthenticDAC(bool authentic) noexcept
     {
         authenticDac_ = authentic;
+        const bool effStepped = nesHardwareMode_ ? true : authentic;
         for (auto& v : voices_)
-            v.triangle.setSteppedDacMode(authentic);
-        fds_.setSteppedDac(authentic);
+            v.triangle.setSteppedDacMode(effStepped);
+        nesTriOsc_.setSteppedDacMode(effStepped);
+        fds_.setSteppedDac(effStepped);
     }
     
     // Analog Motherboard Filter
     void setAnalogFilterEnabled(bool enabled) noexcept
     {
+        analogFilterEnabled_ = enabled;
         analogFilterL_.setEnabled(enabled);
         analogFilterR_.setEnabled(enabled);
+        for (int i = 0; i < kNumNesVoices; ++i)
+        {
+            auxAnalogL_[static_cast<size_t>(i)].setEnabled(enabled);
+            auxAnalogR_[static_cast<size_t>(i)].setEnabled(enabled);
+        }
     }
     void setFilterTone(float tone) noexcept
     {
+        filterTone_ = tone;
         analogFilterL_.setToneShaping(tone);
         analogFilterR_.setToneShaping(tone);
+        for (int i = 0; i < kNumNesVoices; ++i)
+        {
+            auxAnalogL_[static_cast<size_t>(i)].setToneShaping(tone);
+            auxAnalogR_[static_cast<size_t>(i)].setToneShaping(tone);
+        }
     }
 
     // Modern Resonant SVF
@@ -1007,6 +1349,9 @@ public:
         useAdsrEnv_ = enabled;
         for (auto& v : voices_)
             v.ampEnv.setParameters(attackMs, decayMs, sustain, releaseMs);
+        for (auto& mc : monoCh_)
+            mc.ampEnv.setParameters(attackMs, decayMs, sustain, releaseMs);
+        echoP2Env_.setParameters(attackMs, decayMs, sustain, releaseMs);
     }
 
     // Modulation LFOs
@@ -1059,6 +1404,19 @@ public:
     void setPseudoEcho(bool enabled, int delayFrames, float echoVol, int echoDuty) noexcept
     {
         embellishments_.setPseudoEcho(enabled, delayFrames, echoVol, echoDuty);
+        if (!twoOscEchoConfigured_)
+        {
+            const float frameHz = nesRegionPal_ ? 50.0070f : 60.0988f;
+            const float ms = std::clamp(static_cast<float>(delayFrames) * (1000.0f / frameHz), 10.0f, 1000.0f);
+            const int mappedDuty = std::clamp(echoDuty + 1, 1, 4);
+            twoOscEcho_.setParameters(
+                enabled,
+                TwoOscEchoEngine::SyncMode::TimeMs,
+                TwoOscEchoEngine::NoteDivision::Div_1_16,
+                ms, hostBpm_, echoVol, 1,
+                static_cast<TwoOscEchoEngine::EchoDutySelect>(mappedDuty),
+                0, 2.0f, nesHardwareMode_, nesRegionPal_);
+        }
     }
 
     // FDS 2C33 Wavetable Setters
@@ -1077,6 +1435,7 @@ public:
         pulse1DutyMode_ = static_cast<PulseChannel::DutyMode>(std::clamp(dutyIndex, 0, 4));
         for (auto& v : voices_)
             v.pulse1.setDutyMode(pulse1DutyMode_);
+        nesP1Osc_.setDutyMode(pulse1DutyMode_);
     }
 
     void setPulse2Duty(int dutyIndex) noexcept
@@ -1084,6 +1443,7 @@ public:
         pulse2DutyMode_ = static_cast<PulseChannel::DutyMode>(std::clamp(dutyIndex, 0, 4));
         for (auto& v : voices_)
             v.pulse2.setDutyMode(pulse2DutyMode_);
+        nesP2Osc_.setDutyMode(pulse2DutyMode_);
     }
 
     void setPulseContinuousPWM(float pwm) noexcept
@@ -1094,13 +1454,24 @@ public:
             v.pulse1.setContinuousDuty(continuousPWM_);
             v.pulse2.setContinuousDuty(continuousPWM_);
         }
+        nesP1Osc_.setContinuousDuty(continuousPWM_);
+        nesP2Osc_.setContinuousDuty(continuousPWM_);
+        echoP2Osc_.setContinuousDuty(continuousPWM_);
     }
 
     void setUnisonDetune(float cents) noexcept { unisonDetuneCents_ = cents; }
     void setStereoSpread(float spread) noexcept { stereoSpread_ = std::clamp(spread, 0.0f, 1.0f); }
 
-    void setNoiseMode(int mode) noexcept { noise_.setMode(mode); }
-    void setNoisePeriod(int period) noexcept { noise_.setPeriodIndex(period); }
+    void setNoiseMode(int mode) noexcept
+    {
+        noiseModeParam_ = (mode != 0) ? 1 : 0;
+        noise_.setMode(noiseModeParam_);
+    }
+    void setNoisePeriod(int period) noexcept
+    {
+        noisePeriodParam_ = std::clamp(period, 0, 15);
+        noise_.setPeriodIndex(noisePeriodParam_);
+    }
     void setNoiseVolume(int vol) noexcept { noiseVol_ = std::clamp(vol, 0, 15); }
     void setTriangleVolume(int vol) noexcept { triVol_ = std::clamp(vol, 0, 15); }
     void setPulse1Volume(int vol) noexcept { p1Vol_ = std::clamp(vol, 0, 15); }
@@ -1131,23 +1502,68 @@ public:
     }
 
     DPCMChannel& getDPCM() noexcept { return dpcm_; }
+    const DPCMChannel& getDPCM() const noexcept { return dpcm_; }
     NoiseChannel& getNoise() noexcept { return noise_; }
+    const NoiseChannel& getNoise() const noexcept { return noise_; }
     ArpeggiatorMacro& getArp() noexcept { return arp_; }
+    const ArpeggiatorMacro& getArp() const noexcept { return arp_; }
 
     /**
-     * Master audio processing block with optional external audio input.
+     * Multi-output master audio processing block.
+     * Any voice whose dedicated Aux output bus (auxConnected[0..4]) is enabled in the DAW
+     * is written to its Aux stem buffer and automatically removed from Main Out!
      */
-    void processBlock(const float* inL, const float* inR, float* outL, float* outR, int numSamples) noexcept
+    void processBlockMultiOut(const float* inL, const float* inR, const MultiOutBuffers& outs, int numSamples) noexcept
     {
-        if (numSamples <= 0 || outL == nullptr || outR == nullptr)
+        if (numSamples <= 0 || outs.mainL == nullptr || outs.mainR == nullptr)
             return;
 
-        float glideCoeff = (glideTime_ > 0.001f)
+        for (int v = 0; v < kNumNesVoices; ++v)
+            voiceAuxActive_[static_cast<size_t>(v)].store(outs.auxConnected[static_cast<size_t>(v)], std::memory_order_relaxed);
+
+        const bool effAuthenticDac = nesHardwareMode_ ? true : authenticDac_;
+        const bool effAnalogFilter = nesHardwareMode_ ? true : analogFilterEnabled_;
+        const bool effUseSvf       = !nesHardwareMode_;
+        const bool effFds          = fds_.isEnabled() && !nesHardwareMode_ && (playMode_ != PlayMode::Nes5VoiceModule);
+        const bool effVrc6         = vrc6_.isEnabled() && !nesHardwareMode_ && (playMode_ != PlayMode::Nes5VoiceModule);
+
+        analogFilterL_.setEnabled(effAnalogFilter);
+        analogFilterR_.setEnabled(effAnalogFilter);
+        for (int v = 0; v < kNumNesVoices; ++v)
+        {
+            auxAnalogL_[static_cast<size_t>(v)].setEnabled(effAnalogFilter);
+            auxAnalogR_[static_cast<size_t>(v)].setEnabled(effAnalogFilter);
+        }
+
+        const float glideCoeff = (glideTime_ > 0.001f)
             ? (1.0f - std::exp(-1.0f / (glideTime_ * static_cast<float>(sampleRate_))))
             : 1.0f;
 
+        const float quarterFrameHz = nesRegionPal_ ? 200.028f : 240.395f;
+        const float quarterFrameStep = quarterFrameHz / static_cast<float>(sampleRate_);
+
+        const bool audP1  = isVoiceAudible(0);
+        const bool audP2  = isVoiceAudible(1);
+        const bool audTri = isVoiceAudible(2);
+        const bool audNoi = isVoiceAudible(3);
+        const bool audDmc = isVoiceAudible(4);
+
+        std::array<float, kNumNesVoices> blockPeak4Bit{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+
         for (int i = 0; i < numSamples; ++i)
         {
+            // 1. 2A03 / 2A07 Hardware Frame Sequencer (240Hz Quarter-Frame & 120Hz Half-Frame)
+            apuQuarterFrameAccum_ += quarterFrameStep;
+            if (apuQuarterFrameAccum_ >= 1.0f)
+            {
+                apuQuarterFrameAccum_ -= 1.0f;
+                clockApuQuarterFrame();
+                apuHalfFrameToggle_ = !apuHalfFrameToggle_;
+                if (apuHalfFrameToggle_)
+                    clockApuHalfFrame();
+            }
+
+            // 2. Arpeggiator & Tracker Embellishments
             arp_.processSample();
             int arpOffset = arp_.getCurrentPitchOffset();
             bool isRestStep = arp_.isEnabled() && (arp_.isCurrentStepRest() || arpOffset == ArpeggiatorMacro::kRestOffset);
@@ -1155,149 +1571,411 @@ public:
             int arpVol = isRestStep ? 0 : arp_.getCurrentVolume();
             float arpVolMult = arp_.isEnabled() ? (static_cast<float>(arpVol) / 15.0f) : 1.0f;
 
-            // Chiptune Embellishments Process
-            int echoNote = 60;
-            float echoVel = 0.0f;
-            bool echoTrigger = false;
-            embellishments_.processSample(echoNote, echoVel, echoTrigger);
-
-            if (echoTrigger)
-            {
-                // Trigger pseudo-echo ghost note on Pulse 2
-                auto& v = voices_[0];
-                v.pulse2.setFrequency(midiToFreq(static_cast<float>(echoNote)));
-                v.pulse2.setDutyMode(static_cast<PulseChannel::DutyMode>(embellishments_.getEchoDuty()));
-                v.pulse2.setVolume(static_cast<int>(std::round(p2Vol_ * embellishments_.getEchoVolMult())));
-                v.pulse2.triggerEnvelope();
-            }
-
+            int legacyEchoNote = 60;
+            float legacyEchoVel = 0.0f;
+            bool legacyEchoTrig = false;
+            embellishments_.processSample(legacyEchoNote, legacyEchoVel, legacyEchoTrig);
             float embellishmentPitch = embellishments_.getCurrentPitchOffsetSemitones();
-            int activeP1Duty = (arp_.isEnabled() && pulse1DutyMode_ != PulseChannel::DutyMode::Continuous)
-                ? arpDuty
-                : embellishments_.getActiveDuty(static_cast<int>(pulse1DutyMode_));
 
-            // LFO Process
-            float lfo1Val = lfo1_.processSample(); // [-1.0, 1.0]
+            // 3. Legacy LFO1 + Dedicated Square & Triangle NES LFOs
+            float lfo1Val = lfo1_.processSample();
             float vibratoRatio = (lfo1VibratoCents_ > 0.01f)
                 ? std::pow(2.0f, (lfo1Val * lfo1VibratoCents_) / 1200.0f) : 1.0f;
-
             float dynamicPWM = std::clamp(continuousPWM_ + lfo1Val * lfo1PwmDepth_ * 0.45f, 0.02f, 0.98f);
+
+            const float sqLfoVal = squareLfo_.processSample();
+            float sqP1Val = 0.0f, sqP2Val = 0.0f;
+            squareLfo_.routeSquareValues(sqLfoVal, sqP1Val, sqP2Val);
+            const float p1LfoPitchMult = vibratoRatio * squareLfo_.computePitchRatio(sqP1Val);
+            const float p2LfoPitchMult = vibratoRatio * squareLfo_.computePitchRatio(sqP2Val);
+
+            const float triLfoVal = triangleLfo_.processSample();
+            const float triLfoPitchMult = vibratoRatio * triangleLfo_.computePitchRatio(triLfoVal);
+
+            // 4. 1-Channel Triangle Kick-into-Bass Transient
+            float triKickHzOffset = 0.0f;
+            if (triKickEnv_ > 0.001f)
+            {
+                triKickHzOffset = triKickEnv_ * triKickAttack_ * 230.0f;
+                triKickEnv_ *= triKickDecayCoeff_;
+                if (triKickEnv_ <= 0.001f)
+                    triKickEnv_ = 0.0f;
+            }
+
+            // 5. Advance 2-Oscillator Echo Queue (Pulse 1 -> Pulse 2)
+            const auto& echoState = twoOscEcho_.processSample();
+            if (echoState.retriggered)
+            {
+                echoLatchedActive_ = true;
+                echoLatchedNote_ = echoState.midiNote;
+                echoLatchedGain_ = echoState.gain;
+                echoLatchedDuty_ = echoState.dutyIndex;
+                echoLatchedDetune_ = echoState.detuneCents;
+                const float echoFreq = midiToFreq(static_cast<float>(echoLatchedNote_))
+                                     * std::pow(2.0f, echoLatchedDetune_ / 1200.0f);
+                echoP2Osc_.setFrequency(echoFreq);
+                echoP2Osc_.triggerEnvelope();
+                echoP2Env_.noteOn();
+            }
+            if (echoState.released)
+            {
+                echoP2Env_.noteOff();
+                if (!useAdsrEnv_ || nesHardwareMode_)
+                    echoLatchedActive_ = false;
+            }
 
             float sumP1_L = 0.0f, sumP1_R = 0.0f;
             float sumP2_L = 0.0f, sumP2_R = 0.0f;
             float sumTri = 0.0f;
+            float noiseSample = 0.0f;
 
             int activeVoiceCount = 0;
             float leadBaseFreq = 440.0f;
             float leadEnvGain = 0.0f;
 
-            for (size_t vIdx = 0; vIdx < voices_.size(); ++vIdx)
+            // =================================================================
+            // PATH A: STRICT 5-VOICE MONOPHONIC NES SOUND MODULE (MIDI Ch 1-5)
+            // =================================================================
+            if (playMode_ == PlayMode::Nes5VoiceModule)
             {
-                auto& v = voices_[vIdx];
-                if (!v.active)
-                    continue;
-
-                // When arp is enabled, voice 0 articulates the arpeggio stream
-                if (arp_.isEnabled() && vIdx > 0)
-                    continue;
-
-                // Portamento glide
-                v.currentFreq += (v.targetFreq - v.currentFreq) * glideCoeff;
-
-                float envGain = 1.0f;
-                if (useAdsrEnv_)
+                // --- Voice 1: Pulse 1 (MIDI Ch 1) ---
+                auto& mc1 = monoCh_[0];
+                if (mc1.active && p1Vol_ > 0)
                 {
-                    envGain = v.ampEnv.getNextSample();
-                    if (!v.ampEnv.isActive())
+                    mc1.currentFreq += (mc1.targetFreq - mc1.currentFreq) * glideCoeff;
+                    float envGain = 1.0f;
+                    if (useAdsrEnv_ && !hwEnvMode_)
                     {
-                        v.active = false;
-                        continue;
+                        envGain = mc1.ampEnv.getNextSample();
+                        if (!mc1.ampEnv.isActive())
+                            mc1.active = false;
+                    }
+                    if (mc1.active)
+                    {
+                        float f1 = mc1.currentFreq
+                                 * std::pow(2.0f, (mc1.pitchBendSemis + embellishmentPitch) / 12.0f)
+                                 * p1LfoPitchMult;
+                        nesP1Osc_.setFrequency(f1);
+
+                        int baseDuty1 = embellishments_.getActiveDuty(static_cast<int>(pulse1DutyMode_));
+                        if (pulse1DutyMode_ == PulseChannel::DutyMode::Continuous && !nesHardwareMode_)
+                        {
+                            nesP1Osc_.setDutyMode(PulseChannel::DutyMode::Continuous);
+                            float modPwm = std::clamp(dynamicPWM + sqP1Val * squareLfo_.getDutyDepth() * 0.45f, 0.02f, 0.98f);
+                            nesP1Osc_.setContinuousDuty(modPwm);
+                        }
+                        else
+                        {
+                            int effDuty1 = squareLfo_.modulateDiscreteDuty(std::clamp(baseDuty1, 0, 3), sqP1Val);
+                            nesP1Osc_.setDutyMode(static_cast<PulseChannel::DutyMode>(effDuty1));
+                        }
+
+                        if (nesHardwareMode_)
+                        {
+                            int qVol = std::clamp(static_cast<int>(std::round(static_cast<float>(p1Vol_) * envGain * mc1.velocity)), 0, 15);
+                            nesP1Osc_.setVolume(qVol);
+                            float s = nesP1Osc_.processSample();
+                            sumP1_L = s;
+                            sumP1_R = s;
+                        }
+                        else
+                        {
+                            nesP1Osc_.setVolume(p1Vol_);
+                            float s = nesP1Osc_.processSample() * envGain * mc1.velocity;
+                            sumP1_L = s;
+                            sumP1_R = s;
+                        }
                     }
                 }
 
-                activeVoiceCount++;
-                v.noteAge++;
-
-                float baseFreq = v.currentFreq;
-                if (arp_.isEnabled())
+                // --- Voice 2: Pulse 2 (MIDI Ch 2, or Ch 1 Echo when Ch 2 is free) ---
+                auto& mc2 = monoCh_[1];
+                bool ch2Overriding = false;
+                if (mc2.active && p2Vol_ > 0)
                 {
-                    int noteToFreq = v.midiNote;
-                    if (!isRestStep)
+                    mc2.currentFreq += (mc2.targetFreq - mc2.currentFreq) * glideCoeff;
+                    float envGain = 1.0f;
+                    if (useAdsrEnv_ && !hwEnvMode_)
                     {
-                        noteToFreq = ArpeggiatorMacro::isFixedNoteValue(arpOffset)
-                            ? ArpeggiatorMacro::decodeFixedNoteValue(arpOffset)
-                            : (v.midiNote + arpOffset);
+                        envGain = mc2.ampEnv.getNextSample();
+                        if (!mc2.ampEnv.isActive())
+                            mc2.active = false;
                     }
-                    baseFreq = midiToFreq(static_cast<float>(noteToFreq) + pitchBendSemitones_ + embellishmentPitch);
+                    if (mc2.active)
+                    {
+                        ch2Overriding = true;
+                        float f2 = mc2.currentFreq
+                                 * std::pow(2.0f, mc2.pitchBendSemis / 12.0f)
+                                 * p2LfoPitchMult;
+                        nesP2Osc_.setFrequency(f2);
+
+                        if (pulse2DutyMode_ == PulseChannel::DutyMode::Continuous && !nesHardwareMode_)
+                        {
+                            nesP2Osc_.setDutyMode(PulseChannel::DutyMode::Continuous);
+                            float modPwm = std::clamp(dynamicPWM + sqP2Val * squareLfo_.getDutyDepth() * 0.45f, 0.02f, 0.98f);
+                            nesP2Osc_.setContinuousDuty(modPwm);
+                        }
+                        else
+                        {
+                            int effDuty2 = squareLfo_.modulateDiscreteDuty(std::clamp(static_cast<int>(pulse2DutyMode_), 0, 3), sqP2Val);
+                            nesP2Osc_.setDutyMode(static_cast<PulseChannel::DutyMode>(effDuty2));
+                        }
+
+                        if (nesHardwareMode_)
+                        {
+                            int qVol = std::clamp(static_cast<int>(std::round(static_cast<float>(p2Vol_) * envGain * mc2.velocity)), 0, 15);
+                            nesP2Osc_.setVolume(qVol);
+                            float s = nesP2Osc_.processSample();
+                            sumP2_L = s;
+                            sumP2_R = s;
+                        }
+                        else
+                        {
+                            nesP2Osc_.setVolume(p2Vol_);
+                            float s = nesP2Osc_.processSample() * envGain * mc2.velocity;
+                            sumP2_L = s;
+                            sumP2_R = s;
+                        }
+                    }
                 }
-                else
+
+                if (!ch2Overriding && twoOscEcho_.isEnabled() && echoLatchedActive_)
                 {
-                    baseFreq = (v.currentFreq * std::pow(2.0f, (pitchBendSemitones_ + embellishmentPitch) / 12.0f));
+                    float echoSample = renderEchoPulse2Sample(mc1.pitchBendSemis, p2LfoPitchMult, sqP2Val, dynamicPWM);
+                    sumP2_L = echoSample;
+                    sumP2_R = echoSample;
                 }
 
-                baseFreq *= vibratoRatio;
-
-                if (activeVoiceCount == 1)
+                // --- Voice 3: Triangle (MIDI Ch 3) ---
+                auto& mc3 = monoCh_[2];
+                if (mc3.active && triVol_ > 0)
                 {
-                    leadBaseFreq = baseFreq;
-                    leadEnvGain = isRestStep ? 0.0f : (envGain * arpVolMult);
+                    mc3.currentFreq += (mc3.targetFreq - mc3.currentFreq) * glideCoeff;
+                    float envGain = 1.0f;
+                    if (!nesHardwareMode_ && useAdsrEnv_)
+                    {
+                        envGain = mc3.ampEnv.getNextSample();
+                        if (!mc3.ampEnv.isActive())
+                        {
+                            mc3.active = false;
+                            nesTriOsc_.setEnabled(false);
+                        }
+                    }
+                    if (mc3.active)
+                    {
+                        float f3 = mc3.currentFreq
+                                 * std::pow(2.0f, mc3.pitchBendSemis / 12.0f)
+                                 * triLfoPitchMult
+                                 + triKickHzOffset;
+                        nesTriOsc_.setFrequency(f3);
+                        float triRaw = nesTriOsc_.processSample();
+                        sumTri = nesHardwareMode_
+                            ? triRaw
+                            : (triRaw * (static_cast<float>(triVol_) / 15.0f) * envGain);
+                    }
                 }
-
-                v.pulse1.setFrequency(baseFreq);
-                float detuneRatio = std::pow(2.0f, unisonDetuneCents_ / 1200.0f);
-                v.pulse2.setFrequency(baseFreq * detuneRatio);
-                v.triangle.setFrequency(baseFreq);
-
-                v.pulse1.setDutyMode(static_cast<PulseChannel::DutyMode>(activeP1Duty));
-                if (pulse1DutyMode_ == PulseChannel::DutyMode::Continuous)
-                    v.pulse1.setContinuousDuty(dynamicPWM);
-
-                v.pulse2.setDutyMode(pulse2DutyMode_);
-                if (pulse2DutyMode_ == PulseChannel::DutyMode::Continuous)
-                    v.pulse2.setContinuousDuty(dynamicPWM);
-
-                v.pulse1.setVolume(p1Vol_);
-                v.pulse2.setVolume(p2Vol_);
-
-                float p1Raw = v.pulse1.processSample();
-                float p2Raw = v.pulse2.processSample();
-                float triRaw = (triVol_ > 0)
-                    ? (v.triangle.processSample() * (static_cast<float>(triVol_) / 15.0f))
-                    : 0.0f;
-
-                float p1Sample = isRestStep ? 0.0f : (p1Raw * envGain * arpVolMult);
-                float p2Sample = isRestStep ? 0.0f : (p2Raw * envGain * arpVolMult);
-                float triSample = isRestStep ? 0.0f : (triRaw * envGain);
-
-                if (playMode_ == PlayMode::UnisonStereo)
+                else if (nesHardwareMode_ && triVol_ > 0)
                 {
-                    float pan = stereoSpread_ * 0.5f;
-                    sumP1_L += p1Sample * (1.0f + pan);
-                    sumP1_R += p1Sample * (1.0f - pan);
-                    sumP2_L += p2Sample * (1.0f - pan);
-                    sumP2_R += p2Sample * (1.0f + pan);
-                }
-                else
-                {
-                    sumP1_L += p1Sample;
-                    sumP1_R += p1Sample;
-                    sumP2_L += p2Sample;
-                    sumP2_R += p2Sample;
+                    // Authentic 2A03 halted Triangle holds its latched 4-bit DAC step
+                    sumTri = nesTriOsc_.processSample();
                 }
 
-                sumTri += triSample;
+                // --- Voice 4: Noise (MIDI Ch 4) ---
+                auto& mc4 = monoCh_[3];
+                if (mc4.active)
+                {
+                    float envGain = 1.0f;
+                    if (useAdsrEnv_ && !hwEnvMode_)
+                    {
+                        envGain = mc4.ampEnv.getNextSample();
+                        if (!mc4.ampEnv.isActive())
+                        {
+                            mc4.active = false;
+                            noise_.gate(false);
+                        }
+                    }
+                    if (mc4.active)
+                    {
+                        const int baseNoiVol = (noiseVol_ > 0) ? noiseVol_ : 13;
+                        if (nesHardwareMode_)
+                        {
+                            int qVol = std::clamp(static_cast<int>(std::round(static_cast<float>(baseNoiVol) * envGain * mc4.velocity)), 0, 15);
+                            noise_.setVolume(qVol);
+                            noiseSample = noise_.processSample();
+                        }
+                        else
+                        {
+                            noise_.setVolume(baseNoiVol);
+                            noiseSample = noise_.processSample() * envGain * mc4.velocity;
+                        }
+                    }
+                }
             }
+            // =================================================================
+            // PATH B: CLASSIC 1-CH MONO, POLYPHONIC & UNISON STEREO MODES
+            // =================================================================
+            else
+            {
+                int baseActiveP1Duty = (arp_.isEnabled() && pulse1DutyMode_ != PulseChannel::DutyMode::Continuous)
+                    ? arpDuty
+                    : embellishments_.getActiveDuty(static_cast<int>(pulse1DutyMode_));
 
-            float targetScale = (activeVoiceCount > 1)
-                ? (1.0f / std::sqrt(static_cast<float>(activeVoiceCount)))
-                : 1.0f;
-            polyScaleSmooth_ += (targetScale - polyScaleSmooth_) * 0.01f;
+                for (size_t vIdx = 0; vIdx < voices_.size(); ++vIdx)
+                {
+                    auto& v = voices_[vIdx];
+                    if (!v.active)
+                        continue;
 
-            sumP1_L *= polyScaleSmooth_;
-            sumP1_R *= polyScaleSmooth_;
-            sumP2_L *= polyScaleSmooth_;
-            sumP2_R *= polyScaleSmooth_;
-            sumTri *= polyScaleSmooth_;
+                    if ((arp_.isEnabled() || nesHardwareMode_) && vIdx > 0)
+                        continue;
+
+                    // Portamento glide
+                    v.currentFreq += (v.targetFreq - v.currentFreq) * glideCoeff;
+
+                    float envGain = 1.0f;
+                    if (useAdsrEnv_ && !hwEnvMode_)
+                    {
+                        envGain = v.ampEnv.getNextSample();
+                        if (!v.ampEnv.isActive())
+                        {
+                            v.active = false;
+                            continue;
+                        }
+                    }
+
+                    activeVoiceCount++;
+                    v.noteAge++;
+
+                    float baseFreq = v.currentFreq;
+                    if (arp_.isEnabled())
+                    {
+                        int noteToFreq = v.midiNote;
+                        if (!isRestStep)
+                        {
+                            noteToFreq = ArpeggiatorMacro::isFixedNoteValue(arpOffset)
+                                ? ArpeggiatorMacro::decodeFixedNoteValue(arpOffset)
+                                : (v.midiNote + arpOffset);
+                        }
+                        baseFreq = midiToFreq(static_cast<float>(noteToFreq) + pitchBendSemitones_ + embellishmentPitch);
+                    }
+                    else
+                    {
+                        baseFreq = (v.currentFreq * std::pow(2.0f, (pitchBendSemitones_ + embellishmentPitch) / 12.0f));
+                    }
+
+                    if (activeVoiceCount == 1)
+                    {
+                        leadBaseFreq = baseFreq * p1LfoPitchMult;
+                        leadEnvGain = isRestStep ? 0.0f : (envGain * arpVolMult);
+                    }
+
+                    v.pulse1.setFrequency(baseFreq * p1LfoPitchMult);
+                    float detuneRatio = nesHardwareMode_ ? 1.0f : std::pow(2.0f, unisonDetuneCents_ / 1200.0f);
+                    v.pulse2.setFrequency(baseFreq * detuneRatio * p2LfoPitchMult);
+                    v.triangle.setFrequency(baseFreq * triLfoPitchMult + triKickHzOffset);
+
+                    if (pulse1DutyMode_ == PulseChannel::DutyMode::Continuous && !nesHardwareMode_)
+                    {
+                        v.pulse1.setDutyMode(PulseChannel::DutyMode::Continuous);
+                        float modPwm1 = std::clamp(dynamicPWM + sqP1Val * squareLfo_.getDutyDepth() * 0.45f, 0.02f, 0.98f);
+                        v.pulse1.setContinuousDuty(modPwm1);
+                    }
+                    else
+                    {
+                        int effP1Duty = squareLfo_.modulateDiscreteDuty(std::clamp(baseActiveP1Duty, 0, 3), sqP1Val);
+                        v.pulse1.setDutyMode(static_cast<PulseChannel::DutyMode>(effP1Duty));
+                    }
+
+                    if (pulse2DutyMode_ == PulseChannel::DutyMode::Continuous && !nesHardwareMode_)
+                    {
+                        v.pulse2.setDutyMode(PulseChannel::DutyMode::Continuous);
+                        float modPwm2 = std::clamp(dynamicPWM + sqP2Val * squareLfo_.getDutyDepth() * 0.45f, 0.02f, 0.98f);
+                        v.pulse2.setContinuousDuty(modPwm2);
+                    }
+                    else
+                    {
+                        int effP2Duty = squareLfo_.modulateDiscreteDuty(std::clamp(static_cast<int>(pulse2DutyMode_), 0, 3), sqP2Val);
+                        v.pulse2.setDutyMode(static_cast<PulseChannel::DutyMode>(effP2Duty));
+                    }
+
+                    float p1Sample = 0.0f;
+                    float p2Sample = 0.0f;
+                    float triSample = 0.0f;
+
+                    if (nesHardwareMode_)
+                    {
+                        const int qP1Vol = isRestStep ? 0 : std::clamp(static_cast<int>(std::round(static_cast<float>(p1Vol_) * envGain * arpVolMult)), 0, 15);
+                        const int qP2Vol = isRestStep ? 0 : std::clamp(static_cast<int>(std::round(static_cast<float>(p2Vol_) * envGain * arpVolMult)), 0, 15);
+                        v.pulse1.setVolume(qP1Vol);
+                        v.pulse2.setVolume(qP2Vol);
+                        p1Sample = v.pulse1.processSample();
+                        p2Sample = twoOscEcho_.isEnabled() ? 0.0f : v.pulse2.processSample();
+                        const bool triGateOpen = !isRestStep && (!heldNotes_.empty() || !sustainedNotes_.empty());
+                        v.triangle.setEnabled(triGateOpen);
+                        triSample = (triVol_ > 0) ? v.triangle.processSample() : 0.0f;
+                    }
+                    else
+                    {
+                        v.pulse1.setVolume(p1Vol_);
+                        v.pulse2.setVolume(p2Vol_);
+                        float p1Raw = v.pulse1.processSample();
+                        float p2Raw = twoOscEcho_.isEnabled() ? 0.0f : v.pulse2.processSample();
+                        float triRaw = (triVol_ > 0)
+                            ? (v.triangle.processSample() * (static_cast<float>(triVol_) / 15.0f))
+                            : 0.0f;
+
+                        p1Sample = isRestStep ? 0.0f : (p1Raw * envGain * arpVolMult);
+                        p2Sample = isRestStep ? 0.0f : (p2Raw * envGain * arpVolMult);
+                        triSample = isRestStep ? 0.0f : (triRaw * envGain);
+                    }
+
+                    if (playMode_ == PlayMode::UnisonStereo && !nesHardwareMode_)
+                    {
+                        float pan = stereoSpread_ * 0.5f;
+                        sumP1_L += p1Sample * (1.0f + pan);
+                        sumP1_R += p1Sample * (1.0f - pan);
+                        sumP2_L += p2Sample * (1.0f - pan);
+                        sumP2_R += p2Sample * (1.0f + pan);
+                    }
+                    else
+                    {
+                        sumP1_L += p1Sample;
+                        sumP1_R += p1Sample;
+                        sumP2_L += p2Sample;
+                        sumP2_R += p2Sample;
+                    }
+
+                    sumTri += triSample;
+                }
+
+                float targetScale = (activeVoiceCount > 1)
+                    ? (1.0f / std::sqrt(static_cast<float>(activeVoiceCount)))
+                    : 1.0f;
+                polyScaleSmooth_ += (targetScale - polyScaleSmooth_) * 0.01f;
+
+                sumP1_L *= polyScaleSmooth_;
+                sumP1_R *= polyScaleSmooth_;
+                sumP2_L *= polyScaleSmooth_;
+                sumP2_R *= polyScaleSmooth_;
+                sumTri *= polyScaleSmooth_;
+
+                // Dedicated 2-Oscillator Echo rendering onto Pulse 2
+                if (twoOscEcho_.isEnabled() && echoLatchedActive_)
+                {
+                    float echoSample = renderEchoPulse2Sample(pitchBendSemitones_, p2LfoPitchMult, sqP2Val, dynamicPWM);
+                    if (playMode_ == PlayMode::UnisonStereo && !nesHardwareMode_)
+                    {
+                        float pan = stereoSpread_ * 0.5f;
+                        sumP2_L += echoSample * (1.0f - pan);
+                        sumP2_R += echoSample * (1.0f + pan);
+                    }
+                    else
+                    {
+                        sumP2_L += echoSample;
+                        sumP2_R += echoSample;
+                    }
+                }
+            }
 
             // Built-in 16th-Note Hybrid 8-Bit Drum Beat Sequencer (when Demo Beat or Key-Held Drum Beat is active)
             if (dpcm_.isDemoBeatEnabled() || keyHeldDrumBeat_)
@@ -1308,7 +1986,6 @@ public:
                 {
                     drumBeatPhase_ -= 1.0f;
                     int bankBase = getActiveDrumBank() * 8;
-                    // Classic 16-step Arcade Drum Groove (Kick, Closed Hat, Open Hat, Snare, Clap, High/Low Tom, Crash):
                     static constexpr int kPrimaryPadOffset[16] = {
                         0, 2, 2, 3,  1, 2, 0, 2,  0, 2, 0, 3,  1, 5, 6, 4
                     };
@@ -1323,7 +2000,7 @@ public:
                 }
             }
 
-            // Noise channel (combines sustained noiseVol_ shaped by voice envelope and 2A03 Drum Noise transient)
+            // Drum & Algorithmic Noise Layers
             float drumNoiseBoost = 0.0f;
             if (drumNoiseEnv_ > 0.001f)
             {
@@ -1334,36 +2011,35 @@ public:
                 if (drumNoiseEnv_ <= 0.001f)
                 {
                     drumNoiseEnv_ = 0.0f;
-                    if (activeKeyCount_ == 0)
+                    if (activeKeyCount_ == 0 && !monoCh_[3].active)
                         noise_.gate(false);
                 }
             }
 
-            // Custom Algorithmic Drum Noise Layer
             if (customDrumNoiseEnv_ > 0.001f)
             {
                 float patternGain = 1.0f;
                 customDrumNoiseTimer_++;
-                if (customDrum_.noisePattern == 1) // Multi-Flam Clap (3 micro bursts)
+                if (customDrum_.noisePattern == 1)
                 {
                     float tMs = (static_cast<float>(customDrumNoiseTimer_) / static_cast<float>(sampleRate_)) * 1000.0f;
                     if (tMs < 14.0f) patternGain = 1.0f - (tMs / 14.0f) * 0.7f;
                     else if (tMs < 28.0f) patternGain = 1.0f - ((tMs - 14.0f) / 14.0f) * 0.7f;
                     else if (tMs < 42.0f) patternGain = 1.0f - ((tMs - 28.0f) / 14.0f) * 0.5f;
                 }
-                else if (customDrum_.noisePattern == 2) // Gated Snare Plateau
+                else if (customDrum_.noisePattern == 2)
                 {
                     float tMs = (static_cast<float>(customDrumNoiseTimer_) / static_cast<float>(sampleRate_)) * 1000.0f;
                     if (tMs < 45.0f) patternGain = 1.0f;
                     else patternGain = std::exp(-(tMs - 45.0f) * 0.15f);
                 }
-                else if (customDrum_.noisePattern == 3) // Low-Rumble Swell (Sub-bass rumble for dramatic explosions)
+                else if (customDrum_.noisePattern == 3)
                 {
                     float t = static_cast<float>(customDrumNoiseTimer_) / static_cast<float>(sampleRate_);
                     float swell = std::sin(std::min(1.0f, t / 0.15f) * 1.570796f);
                     patternGain = swell * 1.1f;
                 }
-                else if (customDrum_.noisePattern == 4) // Glitch Frame Stutter
+                else if (customDrum_.noisePattern == 4)
                 {
                     float tMs = (static_cast<float>(customDrumNoiseTimer_) / static_cast<float>(sampleRate_)) * 1000.0f;
                     int frame = static_cast<int>(tMs / 18.0f);
@@ -1376,17 +2052,33 @@ public:
                 if (customDrumNoiseEnv_ <= 0.001f)
                 {
                     customDrumNoiseEnv_ = 0.0f;
-                    if (activeKeyCount_ == 0 && drumNoiseEnv_ <= 0.001f)
+                    if (activeKeyCount_ == 0 && drumNoiseEnv_ <= 0.001f && !monoCh_[3].active)
                         noise_.gate(false);
                 }
             }
 
-            float noiseSample = drumNoiseBoost;
-            if (noiseVol_ > 0 && activeVoiceCount > 0 && drumNoiseEnv_ <= 0.001f && customDrumNoiseEnv_ <= 0.001f)
+            if (playMode_ != PlayMode::Nes5VoiceModule)
             {
-                noise_.gate(true);
-                noise_.setVolume(noiseVol_);
-                noiseSample = noise_.processSample() * leadEnvGain;
+                noiseSample = drumNoiseBoost;
+                if (noiseVol_ > 0 && activeVoiceCount > 0 && drumNoiseEnv_ <= 0.001f && customDrumNoiseEnv_ <= 0.001f)
+                {
+                    noise_.gate(true);
+                    if (nesHardwareMode_)
+                    {
+                        int qVol = std::clamp(static_cast<int>(std::round(static_cast<float>(noiseVol_) * leadEnvGain)), 0, 15);
+                        noise_.setVolume(qVol);
+                        noiseSample = noise_.processSample();
+                    }
+                    else
+                    {
+                        noise_.setVolume(noiseVol_);
+                        noiseSample = noise_.processSample() * leadEnvGain;
+                    }
+                }
+            }
+            else if (drumNoiseBoost > 0.0f)
+            {
+                noiseSample = std::max(noiseSample, drumNoiseBoost);
             }
 
             // 2A03 Hardware Drum Triangle Pitch-Dive Transient (Kick / Tom / Laser)
@@ -1412,13 +2104,13 @@ public:
 
                 switch (customDrum_.pitchCurve)
                 {
-                    case 0: // Exponential Drop (classic punch)
+                    case 0:
                     {
                         float factor = std::exp(-tMs / std::max(1.0f, customDrum_.pitchTimeMs));
                         customDrumTriFreq_ = customDrumEndPitchFinal_ + (customDrumStartPitchFinal_ - customDrumEndPitchFinal_) * factor;
                         break;
                     }
-                    case 1: // Dual-Stage Drop (steep 12ms click dive, followed by body decay)
+                    case 1:
                     {
                         if (tMs < 12.0f)
                         {
@@ -1432,7 +2124,7 @@ public:
                         }
                         break;
                     }
-                    case 2: // Laser Linear Sweep (constant frequency glide)
+                    case 2:
                     {
                         float sweepDur = std::max(5.0f, customDrum_.pitchTimeMs);
                         if (tMs < sweepDur)
@@ -1448,7 +2140,7 @@ public:
                         }
                         break;
                     }
-                    case 3: // Pitch Scoop Rise (rising pitch bend for boings / comic springs)
+                    case 3:
                     {
                         float riseDur = std::max(10.0f, customDrum_.pitchTimeMs);
                         if (tMs < riseDur)
@@ -1462,7 +2154,7 @@ public:
                         }
                         break;
                     }
-                    case 4: // FM Chirp Modulation (vibrato/chirp for Simmons toms & UFO sirens)
+                    case 4:
                     {
                         float baseFactor = std::exp(-tMs / std::max(1.0f, customDrum_.pitchTimeMs));
                         float mod = std::sin((tMs * 0.001f) * customDrum_.fmRateHz * 6.2831853f) * customDrum_.fmDepthHz * baseFactor;
@@ -1481,36 +2173,35 @@ public:
                 float waveOut = 0.0f;
                 switch (customDrum_.bodyWaveform)
                 {
-                    case 0: // 2A03 32-step Triangle
+                    case 0:
                     {
                         int stepIdx = static_cast<int>(customDrumTriPhase_ * 32.0f) & 31;
                         waveOut = static_cast<float>(TriangleChannel::kTriangleTable[stepIdx]);
                         break;
                     }
-                    case 1: // Saturated Sine
+                    case 1:
                         waveOut = (std::tanh(std::sin(customDrumTriPhase_ * 6.2831853f) * 2.2f) * 0.5f + 0.5f) * 15.0f;
                         break;
-                    case 2: // VRC6 Saw Overdrive
+                    case 2:
                     {
                         int step7 = static_cast<int>(customDrumTriPhase_ * 7.0f) % 7;
                         waveOut = static_cast<float>(((step7 * 50) & 0xFF) >> 3);
                         break;
                     }
-                    case 3: // 2A03 25% Pulse
+                    case 3:
                         waveOut = (customDrumTriPhase_ < 0.25f) ? 15.0f : 0.0f;
                         break;
                 }
 
-                // Transient Click Layer Injection
                 float clickSample = 0.0f;
                 if (customDrumClickCountdown_ > 0)
                 {
                     customDrumClickCountdown_--;
-                    if (customDrum_.clickType == 1) // 2A03 Impulse Spike
+                    if (customDrum_.clickType == 1)
                         clickSample = 15.0f;
-                    else if (customDrum_.clickType == 2) // Square Pop
+                    else if (customDrum_.clickType == 2)
                         clickSample = ((customDrumClickCountdown_ % 4) < 2) ? 15.0f : -15.0f;
-                    else if (customDrum_.clickType == 3) // Noise Snap
+                    else if (customDrum_.clickType == 3)
                         clickSample = noise_.processSample() * 15.0f;
                     clickSample *= customDrum_.clickLevel;
                 }
@@ -1522,12 +2213,76 @@ public:
                     customDrumBodyEnv_ = 0.0f;
             }
 
-            // DPCM sampler
+            // DPCM sampler (neutral resting counter = 64.0f)
             float dpcmSample = dpcm_.processSample();
 
-            // FDS 2C33 Wavetable & FM channel (tracks active voice pitch, arp, vibrato, & envelope)
+            // Apply Per-Voice Mute / Solo Masks
+            if (!audP1)  { sumP1_L = 0.0f; sumP1_R = 0.0f; }
+            if (!audP2)  { sumP2_L = 0.0f; sumP2_R = 0.0f; }
+            if (!audTri) { sumTri = 0.0f; }
+            if (!audNoi) { noiseSample = 0.0f; }
+            if (!audDmc) { dpcmSample = 64.0f; }
+
+            // Update block peak telemetry (0..15 scale)
+            blockPeak4Bit[0] = std::max(blockPeak4Bit[0], 0.5f * (sumP1_L + sumP1_R));
+            blockPeak4Bit[1] = std::max(blockPeak4Bit[1], 0.5f * (sumP2_L + sumP2_R));
+            blockPeak4Bit[2] = std::max(blockPeak4Bit[2], sumTri);
+            blockPeak4Bit[3] = std::max(blockPeak4Bit[3], noiseSample);
+            blockPeak4Bit[4] = std::max(blockPeak4Bit[4], std::abs(dpcmSample - 64.0f) * (15.0f / 63.0f));
+
+            constexpr float kNominalMasterGain = 0.85f;
+
+            // =================================================================
+            // MULTI-OUTPUT STEM ROUTING & AUTO-REMOVAL FROM MAIN OUT
+            // =================================================================
+            auto writeAuxStem = [&](int vIdx, float rawStemL, float rawStemR) noexcept
+            {
+                const size_t u = static_cast<size_t>(vIdx);
+                if (!outs.auxConnected[u] || outs.auxL[u] == nullptr)
+                    return;
+
+                float sL = auxDcL_[u].process(rawStemL);
+                float sR = auxDcR_[u].process(rawStemR);
+                sL = auxAnalogL_[u].processSample(sL) * kNominalMasterGain;
+                sR = auxAnalogR_[u].processSample(sR) * kNominalMasterGain;
+
+                outs.auxL[u][i] = sL;
+                if (outs.auxR[u] != nullptr && outs.auxR[u] != outs.auxL[u])
+                    outs.auxR[u][i] = sR;
+            };
+
+            if (outs.auxConnected[0])
+                writeAuxStem(0, NonLinearDAC::stemPulse(sumP1_L, effAuthenticDac), NonLinearDAC::stemPulse(sumP1_R, effAuthenticDac));
+            if (outs.auxConnected[1])
+                writeAuxStem(1, NonLinearDAC::stemPulse(sumP2_L, effAuthenticDac), NonLinearDAC::stemPulse(sumP2_R, effAuthenticDac));
+            if (outs.auxConnected[2])
+            {
+                const float st = NonLinearDAC::stemTriangle(sumTri, effAuthenticDac);
+                writeAuxStem(2, st, st);
+            }
+            if (outs.auxConnected[3])
+            {
+                const float sn = NonLinearDAC::stemNoise(noiseSample, effAuthenticDac);
+                writeAuxStem(3, sn, sn);
+            }
+            if (outs.auxConnected[4])
+            {
+                const float sd = NonLinearDAC::stemDpcm(dpcmSample, effAuthenticDac);
+                writeAuxStem(4, sd, sd);
+            }
+
+            // Auto-remove voices whose Aux output bus is enabled in the DAW from Main Out!
+            const float mainP1_L = outs.auxConnected[0] ? 0.0f : sumP1_L;
+            const float mainP1_R = outs.auxConnected[0] ? 0.0f : sumP1_R;
+            const float mainP2_L = outs.auxConnected[1] ? 0.0f : sumP2_L;
+            const float mainP2_R = outs.auxConnected[1] ? 0.0f : sumP2_R;
+            const float mainTri  = outs.auxConnected[2] ? 0.0f : sumTri;
+            const float mainNoi  = outs.auxConnected[3] ? 0.0f : noiseSample;
+            const float mainDmc  = outs.auxConnected[4] ? 64.0f : dpcmSample;
+
+            // FDS 2C33 Wavetable & FM channel
             float fdsSample = 0.0f;
-            if (fds_.isEnabled() && activeVoiceCount > 0 && !isRestStep)
+            if (effFds && activeVoiceCount > 0 && !isRestStep)
             {
                 fds_.setFrequency(leadBaseFreq);
                 fdsSample = fds_.processSample() * leadEnvGain;
@@ -1542,47 +2297,65 @@ public:
                 throughSampleR = (inR != nullptr) ? dpcm_.processThroughAudio(inR[i]) : throughSampleL;
             }
 
-            // Non-linear resistive DAC mixing for Left & Right
-            float mixedL = NonLinearDAC::mix(sumP1_L, sumP2_L, sumTri, noiseSample, dpcmSample, authenticDac_);
-            float mixedR = NonLinearDAC::mix(sumP1_R, sumP2_R, sumTri, noiseSample, dpcmSample, authenticDac_);
+            // Non-linear resistive DAC mixing for Main Out Left & Right
+            float mixedL = NonLinearDAC::mix(mainP1_L, mainP2_L, mainTri, mainNoi, mainDmc, effAuthenticDac);
+            float mixedR = NonLinearDAC::mix(mainP1_R, mainP2_R, mainTri, mainNoi, mainDmc, effAuthenticDac);
 
-            // FDS Expansion audio injection
-            if (fds_.isEnabled())
+            if (effFds)
             {
                 mixedL += fdsSample * 0.45f;
                 mixedR += fdsSample * 0.45f;
             }
 
-            // Through-DPCM external audio injection
             if (throughDpcm_ && inL != nullptr)
             {
                 mixedL += throughSampleL * 0.45f;
                 mixedR += throughSampleR * 0.45f;
             }
 
-            // VRC6 Expansion audio injection (Sawtooth + 1/16th thin pulse accompaniment)
-            if (vrc6_.isEnabled() && activeVoiceCount > 0 && !isRestStep)
+            if (effVrc6 && activeVoiceCount > 0 && !isRestStep)
             {
                 vrc6_.setSawtooth(leadBaseFreq, vrc6SawVol_);
-                vrc6_.setPulse1(leadBaseFreq, 0, vrc6SawVol_ / 2); // 1/16 (6.25%) VRC6 pulse bite
+                vrc6_.setPulse1(leadBaseFreq, 0, vrc6SawVol_ / 2);
                 float vrcSample = vrc6_.processSample() * leadEnvGain;
                 mixedL += vrcSample;
                 mixedR += vrcSample;
             }
 
-            // Resonant State Variable Filter (ZDF)
-            float svfL = svFilterL_.processSample(mixedL);
-            float svfR = svFilterR_.processSample(mixedR);
+            // Resonant State Variable Filter (ZDF) - bypassed in Pure NES Hardware Mode
+            float svfL = effUseSvf ? svFilterL_.processSample(mixedL) : mixedL;
+            float svfR = effUseSvf ? svFilterR_.processSample(mixedR) : mixedR;
 
             // Motherboard Analog Filtering (HPF + LPF)
             float filteredL = analogFilterL_.processSample(svfL);
             float filteredR = analogFilterR_.processSample(svfR);
 
-            // Master level calibration (-14.4 dBFS nominal at 0.0 dB trim)
-            constexpr float kNominalMasterGain = 0.85f;
-            outL[i] = filteredL * kNominalMasterGain;
-            outR[i] = filteredR * kNominalMasterGain;
+            outs.mainL[i] = filteredL * kNominalMasterGain;
+            outs.mainR[i] = filteredR * kNominalMasterGain;
         }
+
+        // Smooth decay update for Console Strip 4-bit voice meters
+        const float meterDecay = std::exp(-static_cast<float>(numSamples) / (0.090f * static_cast<float>(sampleRate_)));
+        for (int v = 0; v < kNumNesVoices; ++v)
+        {
+            const size_t u = static_cast<size_t>(v);
+            float prev = voiceLevel4Bit_[u].load(std::memory_order_relaxed);
+            float next = std::max(std::clamp(blockPeak4Bit[u], 0.0f, 15.0f), prev * meterDecay);
+            if (next < 0.05f)
+                next = 0.0f;
+            voiceLevel4Bit_[u].store(next, std::memory_order_relaxed);
+        }
+    }
+
+    /**
+     * Single-bus master audio processing block (backward-compatible wrapper).
+     */
+    void processBlock(const float* inL, const float* inR, float* outL, float* outR, int numSamples) noexcept
+    {
+        MultiOutBuffers outs;
+        outs.mainL = outL;
+        outs.mainR = outR;
+        processBlockMultiOut(inL, inR, outs, numSamples);
     }
 
     void processBlock(float* outL, float* outR, int numSamples) noexcept
@@ -1591,6 +2364,343 @@ public:
     }
 
 private:
+    struct MonoChannelState
+    {
+        std::vector<int> heldNotes;
+        std::vector<int> sustainedNotes;
+        bool sustainPedal{ false };
+        bool active{ false };
+        int midiNote{ -1 };
+        float velocity{ 0.0f };
+        float targetFreq{ 440.0f };
+        float currentFreq{ 440.0f };
+        float pitchBendSemis{ 0.0f };
+        ADSREnvelope ampEnv;
+
+        void reset()
+        {
+            heldNotes.clear();
+            sustainedNotes.clear();
+            sustainPedal = false;
+            active = false;
+            midiNote = -1;
+            velocity = 0.0f;
+            pitchBendSemis = 0.0f;
+            ampEnv.reset();
+        }
+    };
+
+    struct OnePoleDCBlocker
+    {
+        float prevIn{ 0.0f };
+        float prevOut{ 0.0f };
+        float R{ 0.997f };
+
+        void setSampleRate(double sr) noexcept
+        {
+            R = std::clamp(1.0f - (125.6637f / static_cast<float>(std::max(8000.0, sr))), 0.98f, 0.9995f);
+        }
+        void reset() noexcept
+        {
+            prevIn = 0.0f;
+            prevOut = 0.0f;
+        }
+        inline float process(float x) noexcept
+        {
+            const float y = x - prevIn + R * prevOut;
+            prevIn = x;
+            prevOut = y;
+            return y;
+        }
+    };
+
+    [[nodiscard]] bool isVoiceAudible(int voiceIdx) const noexcept
+    {
+        const size_t u = static_cast<size_t>(std::clamp(voiceIdx, 0, kNumNesVoices - 1));
+        if (voiceMuted_[u].load(std::memory_order_relaxed))
+            return false;
+
+        bool anySolo = false;
+        for (int i = 0; i < kNumNesVoices; ++i)
+        {
+            if (voiceSoloed_[static_cast<size_t>(i)].load(std::memory_order_relaxed))
+            {
+                anySolo = true;
+                break;
+            }
+        }
+        if (anySolo)
+            return voiceSoloed_[u].load(std::memory_order_relaxed);
+        return true;
+    }
+
+    void clockApuQuarterFrame() noexcept
+    {
+        for (auto& v : voices_)
+        {
+            if (v.active)
+            {
+                v.pulse1.clockEnvelope();
+                v.pulse2.clockEnvelope();
+                v.triangle.clockLinearCounter();
+            }
+        }
+        nesP1Osc_.clockEnvelope();
+        nesP2Osc_.clockEnvelope();
+        nesTriOsc_.clockLinearCounter();
+        echoP2Osc_.clockEnvelope();
+        noise_.clockEnvelope();
+    }
+
+    void clockApuHalfFrame() noexcept
+    {
+        for (auto& v : voices_)
+        {
+            if (v.active)
+            {
+                v.pulse1.clockSweep();
+                v.pulse2.clockSweep();
+                v.triangle.clockLengthCounter();
+            }
+        }
+        nesP1Osc_.clockSweep();
+        nesP2Osc_.clockSweep();
+        nesTriOsc_.clockLengthCounter();
+        echoP2Osc_.clockSweep();
+    }
+
+    float renderEchoPulse2Sample(float pitchBendSemis, float p2LfoPitchMult, float sqP2Val, float dynamicPWM) noexcept
+    {
+        float envGain = 1.0f;
+        if (useAdsrEnv_ && !hwEnvMode_ && !nesHardwareMode_)
+        {
+            envGain = echoP2Env_.getNextSample();
+            if (!echoP2Env_.isActive())
+            {
+                echoLatchedActive_ = false;
+                return 0.0f;
+            }
+        }
+
+        const float freq = midiToFreq(static_cast<float>(echoLatchedNote_) + pitchBendSemis)
+                         * std::pow(2.0f, echoLatchedDetune_ / 1200.0f)
+                         * p2LfoPitchMult;
+        echoP2Osc_.setFrequency(freq);
+
+        if (echoLatchedDuty_ == 4 && !nesHardwareMode_)
+        {
+            echoP2Osc_.setDutyMode(PulseChannel::DutyMode::Continuous);
+            float modPwm = std::clamp(dynamicPWM + sqP2Val * squareLfo_.getDutyDepth() * 0.45f, 0.02f, 0.98f);
+            echoP2Osc_.setContinuousDuty(modPwm);
+        }
+        else
+        {
+            int effDuty = squareLfo_.modulateDiscreteDuty(std::clamp(echoLatchedDuty_, 0, 3), sqP2Val);
+            echoP2Osc_.setDutyMode(static_cast<PulseChannel::DutyMode>(effDuty));
+        }
+
+        const int refCeilingVol = (p1Vol_ > 0) ? p1Vol_ : ((p2Vol_ > 0) ? p2Vol_ : 14);
+        if (nesHardwareMode_)
+        {
+            const int qVol = std::clamp(static_cast<int>(std::round(static_cast<float>(refCeilingVol) * echoLatchedGain_ * envGain)), 0, 15);
+            echoP2Osc_.setVolume(qVol);
+            return echoP2Osc_.processSample();
+        }
+
+        echoP2Osc_.setVolume(refCeilingVol);
+        return echoP2Osc_.processSample() * echoLatchedGain_ * envGain;
+    }
+
+    void handle5VoiceModuleNoteOn(int midiChannel, int noteNumber, float velocity) noexcept
+    {
+        if (midiChannel < 1 || midiChannel > kNumNesVoices)
+            return; // Strict MIDI Ch 1..5 Multi-Timbral routing
+
+        const int chIdx = midiChannel - 1;
+        auto& mc = monoCh_[static_cast<size_t>(chIdx)];
+
+        auto it = std::find(mc.heldNotes.begin(), mc.heldNotes.end(), noteNumber);
+        if (it != mc.heldNotes.end())
+            mc.heldNotes.erase(it);
+        mc.heldNotes.push_back(noteNumber);
+
+        auto sit = std::find(mc.sustainedNotes.begin(), mc.sustainedNotes.end(), noteNumber);
+        if (sit != mc.sustainedNotes.end())
+            mc.sustainedNotes.erase(sit);
+
+        const bool wasActive = mc.active;
+        const bool isLegato = (mc.heldNotes.size() > 1) && wasActive
+                           && (mc.ampEnv.getState() != ADSREnvelope::State::Release);
+
+        mc.active = true;
+        mc.midiNote = noteNumber;
+        mc.velocity = velocity;
+        mc.targetFreq = midiToFreq(static_cast<float>(noteNumber));
+        if (!isLegato || glideTime_ <= 0.001f)
+            mc.currentFreq = mc.targetFreq;
+
+        if (chIdx == 0) // Ch 1: Pulse 1
+        {
+            embellishments_.noteOn(noteNumber, velocity);
+            if (!isLegato)
+            {
+                nesP1Osc_.setFrequency(mc.currentFreq);
+                nesP1Osc_.triggerEnvelope();
+                mc.ampEnv.noteOn();
+                squareLfo_.triggerNote();
+            }
+            else if (mc.ampEnv.getState() == ADSREnvelope::State::Release)
+            {
+                mc.ampEnv.noteOn();
+            }
+
+            if (twoOscEcho_.isEnabled())
+                twoOscEcho_.pushNoteOn(noteNumber, velocity, static_cast<int>(pulse1DutyMode_));
+        }
+        else if (chIdx == 1) // Ch 2: Pulse 2
+        {
+            if (!isLegato)
+            {
+                nesP2Osc_.setFrequency(mc.currentFreq);
+                nesP2Osc_.triggerEnvelope();
+                mc.ampEnv.noteOn();
+                if (!monoCh_[0].active)
+                    squareLfo_.triggerNote();
+            }
+            else if (mc.ampEnv.getState() == ADSREnvelope::State::Release)
+            {
+                mc.ampEnv.noteOn();
+            }
+        }
+        else if (chIdx == 2) // Ch 3: Triangle
+        {
+            nesTriOsc_.setFrequency(mc.currentFreq);
+            nesTriOsc_.setEnabled(true);
+            if (!isLegato)
+            {
+                nesTriOsc_.triggerNote();
+                mc.ampEnv.noteOn();
+                triangleLfo_.triggerNote();
+                if (triKickAttack_ > 0.01f)
+                    triKickEnv_ = 1.0f;
+            }
+            else if (mc.ampEnv.getState() == ADSREnvelope::State::Release)
+            {
+                mc.ampEnv.noteOn();
+            }
+        }
+        else if (chIdx == 3) // Ch 4: 2A03 15-Bit LFSR Noise (16 hardware periods)
+        {
+            // Below C4 (60): Mode 0 White Noise (or UI-forced Mode 1); C4+: Mode 1 93-Step Metallic!
+            const int effMode = (noiseModeParam_ == 1 || noteNumber >= 60) ? 1 : 0;
+            const int baseNote = (noteNumber >= 60) ? 60 : 36;
+            const int semiOffset = std::clamp(noteNumber - baseNote, 0, 15);
+            const int periodIdx = 15 - semiOffset; // Higher MIDI note -> shorter period -> brighter/higher pitch!
+
+            noise_.setMode(effMode);
+            noise_.setPeriodIndex(periodIdx);
+            noise_.gate(true);
+            mc.ampEnv.noteOn();
+        }
+        else if (chIdx == 4) // Ch 5: 1-Bit DPCM Sampler / 32-Voice ROM
+        {
+            if (dpcmChromatic_)
+            {
+                dpcm_.triggerNote(noteNumber, velocity);
+            }
+            else
+            {
+                const int pad = mapMidiNoteToDrumPad(noteNumber);
+                dpcm_.triggerPad(pad, velocity);
+            }
+            mc.ampEnv.noteOn();
+        }
+    }
+
+    void handle5VoiceModuleNoteOff(int midiChannel, int noteNumber) noexcept
+    {
+        if (midiChannel < 1 || midiChannel > kNumNesVoices)
+            return;
+
+        const int chIdx = midiChannel - 1;
+        auto& mc = monoCh_[static_cast<size_t>(chIdx)];
+
+        auto it = std::find(mc.heldNotes.begin(), mc.heldNotes.end(), noteNumber);
+        if (it != mc.heldNotes.end())
+            mc.heldNotes.erase(it);
+
+        if (mc.sustainPedal)
+        {
+            if (std::find(mc.sustainedNotes.begin(), mc.sustainedNotes.end(), noteNumber) == mc.sustainedNotes.end())
+                mc.sustainedNotes.push_back(noteNumber);
+            return;
+        }
+
+        release5VoiceChannelNote(chIdx, noteNumber);
+    }
+
+    void release5VoiceChannelNote(int chIdx, int noteNumber) noexcept
+    {
+        auto& mc = monoCh_[static_cast<size_t>(chIdx)];
+
+        if (chIdx == 0 && twoOscEcho_.isEnabled())
+            twoOscEcho_.pushNoteOff(noteNumber);
+
+        if (mc.heldNotes.empty() && mc.sustainedNotes.empty())
+        {
+            mc.ampEnv.noteOff();
+            if (chIdx == 0)
+            {
+                embellishments_.noteOff();
+                if (!useAdsrEnv_ || hwEnvMode_)
+                    mc.active = false;
+            }
+            else if (chIdx == 1)
+            {
+                if (!useAdsrEnv_ || hwEnvMode_)
+                    mc.active = false;
+            }
+            else if (chIdx == 2)
+            {
+                if (nesHardwareMode_ || !useAdsrEnv_)
+                {
+                    mc.active = false;
+                    nesTriOsc_.setEnabled(false); // Latches current 4-bit DAC step
+                }
+            }
+            else if (chIdx == 3)
+            {
+                if (!useAdsrEnv_ || hwEnvMode_)
+                {
+                    mc.active = false;
+                    noise_.gate(false);
+                }
+            }
+            else if (chIdx == 4)
+            {
+                mc.active = false;
+            }
+        }
+        else if (!mc.heldNotes.empty())
+        {
+            // Last-note priority monophonic fallback
+            const int fallback = mc.heldNotes.back();
+            mc.midiNote = fallback;
+            mc.targetFreq = midiToFreq(static_cast<float>(fallback));
+            if (glideTime_ <= 0.001f)
+                mc.currentFreq = mc.targetFreq;
+
+            if (chIdx == 3)
+            {
+                const int effMode = (noiseModeParam_ == 1 || fallback >= 60) ? 1 : 0;
+                const int baseNote = (fallback >= 60) ? 60 : 36;
+                const int periodIdx = 15 - std::clamp(fallback - baseNote, 0, 15);
+                noise_.setMode(effMode);
+                noise_.setPeriodIndex(periodIdx);
+            }
+        }
+    }
+
     static inline float midiToFreq(float note) noexcept
     {
         return 440.0f * std::pow(2.0f, (note - 69.0f) / 12.0f);
@@ -1602,7 +2712,7 @@ private:
         float baseFreq = midiToFreq(totalNote);
 
         v.pulse1.setFrequency(baseFreq);
-        float detuneRatio = std::pow(2.0f, unisonDetuneCents_ / 1200.0f);
+        float detuneRatio = nesHardwareMode_ ? 1.0f : std::pow(2.0f, unisonDetuneCents_ / 1200.0f);
         v.pulse2.setFrequency(baseFreq * detuneRatio);
         v.triangle.setFrequency(baseFreq);
     }
@@ -1659,7 +2769,15 @@ private:
     float rateRatio_{ 1.0f };
 
     PlayMode playMode_{ PlayMode::Polyphonic };
+    bool nesHardwareMode_{ false };
+    bool nesRegionPal_{ false };
+    bool hwEnvMode_{ false };
+    int hwEnvPeriod_{ 6 };
+    bool hwEnvLoop_{ false };
+
     bool authenticDac_{ true };
+    bool analogFilterEnabled_{ true };
+    float filterTone_{ 0.5f };
     bool useAdsrEnv_{ true };
     float glideTime_{ 0.0f };
 
@@ -1669,6 +2787,45 @@ private:
     float polyScaleSmooth_{ 1.0f };
 
     std::array<PolyVoice, kMaxPolyVoices> voices_;
+
+    // Dedicated 5-Voice Multi-Timbral NES Sound Module Oscillators & States
+    std::array<MonoChannelState, kNumNesVoices> monoCh_;
+    PulseChannel nesP1Osc_{ true };
+    PulseChannel nesP2Osc_{ false };
+    TriangleChannel nesTriOsc_;
+
+    // Dedicated 2-Oscillator Echo Pulse 2 Voice
+    PulseChannel echoP2Osc_{ false };
+    ADSREnvelope echoP2Env_;
+    TwoOscEchoEngine twoOscEcho_;
+    bool twoOscEchoConfigured_{ false };
+    bool echoLatchedActive_{ false };
+    int echoLatchedNote_{ 60 };
+    float echoLatchedGain_{ 0.5f };
+    int echoLatchedDuty_{ 1 };
+    float echoLatchedDetune_{ 0.0f };
+
+    // Dedicated Square & Triangle NES LFOs
+    NesChannelLFO squareLfo_;
+    NesChannelLFO triangleLfo_;
+
+    // APU Frame Sequencer & 1-Channel Triangle Kick Macro
+    float apuQuarterFrameAccum_{ 0.0f };
+    bool apuHalfFrameToggle_{ false };
+    float triKickAttack_{ 0.0f };
+    float triKickEnv_{ 0.0f };
+    float triKickDecayCoeff_{ 0.999f };
+
+    // Multi-Output Stem Filters, DC Blockers, Mute/Solo & Telemetry
+    std::array<AnalogFilter, kNumNesVoices> auxAnalogL_;
+    std::array<AnalogFilter, kNumNesVoices> auxAnalogR_;
+    std::array<OnePoleDCBlocker, kNumNesVoices> auxDcL_;
+    std::array<OnePoleDCBlocker, kNumNesVoices> auxDcR_;
+    std::array<std::atomic<bool>, kNumNesVoices> voiceMuted_;
+    std::array<std::atomic<bool>, kNumNesVoices> voiceSoloed_;
+    std::array<std::atomic<float>, kNumNesVoices> voiceLevel4Bit_;
+    std::array<std::atomic<bool>, kNumNesVoices> voiceAuxActive_;
+
     NoiseChannel noise_;
     DPCMChannel dpcm_;
     FDSChannel fds_;
@@ -1690,6 +2847,8 @@ private:
     int p2Vol_{ 12 };
     int triVol_{ 15 };
     int noiseVol_{ 0 };
+    int noiseModeParam_{ 0 };
+    int noisePeriodParam_{ 0 };
     int vrc6SawVol_{ 0 };
 
     float unisonDetuneCents_{ 6.0f };

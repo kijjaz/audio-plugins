@@ -14,56 +14,81 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-windows:
-    name: Build Windows VST3
+    name: Build Windows VST3 & Verify
     runs-on: windows-latest
-    
+
     steps:
-    - uses: actions/checkout@v4
-    
+    - uses: actions/checkout@v7
+
     - name: Configure CMake
       run: cmake -S plugins/Kindnes -B build -DCMAKE_BUILD_TYPE=Release
-      
+
     - name: Build
-      run: cmake --build build --config Release --parallel
-      
+      run: cmake --build build --config Release --parallel 4
+
+    - name: Run v0.0.5 Unit Tests, Loudness Calibration & 96 kHz Invariance
+      run: |
+        ./build/Release/test_kindnes_v005.exe
+        ./build/Release/calibrate_kindnes.exe
+        ./build/Release/test_kindnes_96k.exe
+
     - name: Upload VST3 Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: Kindnes-Windows-VST3
         path: build/Kindnes_artefacts/Release/VST3/Kindnes.vst3
         if-no-files-found: error
 
   build-macos:
-    name: Build macOS VST3/AU/Standalone
-    runs-on: macos-latest
-    
+    name: Build macOS VST3/AU/Standalone & Verify
+    runs-on: macos-15-intel
+
     steps:
-    - uses: actions/checkout@v4
-    
+    - uses: actions/checkout@v7
+
     - name: Configure CMake
-      run: cmake -S plugins/Kindnes -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-      
+      run: cmake -S plugins/Kindnes -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0"
+
     - name: Build
-      run: cmake --build build --config Release --parallel
-      
+      run: cmake --build build --config Release --parallel 4
+
+    - name: Run v0.0.5 Unit Tests, Loudness Calibration & 96 kHz Invariance
+      run: |
+        ./build/test_kindnes_v005
+        ./build/calibrate_kindnes
+        ./build/test_kindnes_96k
+
+    - name: Strip Detritus & Ad-Hoc Sign
+      run: |
+        xattr -cr "build/Kindnes_artefacts/Release/VST3/Kindnes.vst3" || true
+        codesign --force --deep -s - "build/Kindnes_artefacts/Release/VST3/Kindnes.vst3" || true
+        xattr -cr "build/Kindnes_artefacts/Release/AU/Kindnes.component" || true
+        codesign --force --deep -s - "build/Kindnes_artefacts/Release/AU/Kindnes.component" || true
+        xattr -cr "build/Kindnes_artefacts/Release/Standalone/Kindnes.app" || true
+        codesign --force --deep -s - "build/Kindnes_artefacts/Release/Standalone/Kindnes.app" || true
+
     - name: Upload VST3 Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: Kindnes-macOS-VST3
         path: build/Kindnes_artefacts/Release/VST3/Kindnes.vst3
         if-no-files-found: error
 
     - name: Upload AU Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: Kindnes-macOS-AU
         path: build/Kindnes_artefacts/Release/AU/Kindnes.component
         if-no-files-found: error
 
     - name: Upload Standalone Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: Kindnes-macOS-Standalone
         path: build/Kindnes_artefacts/Release/Standalone/Kindnes.app
@@ -78,25 +103,25 @@ jobs:
       contents: write
     steps:
       - name: Download Windows VST3
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: Kindnes-Windows-VST3
           path: windows_vst3/Kindnes.vst3
 
       - name: Download macOS VST3
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: Kindnes-macOS-VST3
           path: macos_bundle/Kindnes.vst3
 
       - name: Download macOS AU
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: Kindnes-macOS-AU
           path: macos_bundle/Kindnes.component
 
       - name: Download macOS Standalone
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: Kindnes-macOS-Standalone
           path: macos_bundle/Kindnes.app
@@ -104,55 +129,40 @@ jobs:
       - name: Package Zip Bundles
         run: |
           mkdir -p release_pkgs
-          # Zip macOS Universal Bundle
           cd macos_bundle
           zip -r ../release_pkgs/Kindnes-macOS-Universal.zip Kindnes.vst3 Kindnes.component Kindnes.app
           cd ..
-          # Zip Windows VST3 Bundle
           cd windows_vst3
           zip -r ../release_pkgs/Kindnes-Windows-x64.zip Kindnes.vst3
           cd ..
-          # Copy SFZ Sample Pack if present
-          if [ -f "Kindnes-SFZ-Pack-96k-24bit.zip" ]; then
-            cp Kindnes-SFZ-Pack-96k-24bit.zip release_pkgs/
-          fi
 
       - name: Create or Update GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          tag_name: kindnes-v0.0.4
-          name: "Kindnes v0.0.4 — Multi-Curve Pitch Engine, Transient Clicks & Chromatic Drum Synth"
+          tag_name: kindnes-v0.0.5
+          name: "Kindnes v0.0.5 — 5-Voice Multi-Out 2A03 NES Sound Module, Dual NES LFOs, Pure NES Mode & 2-Osc Echo"
           fail_on_unmatched_files: false
           body: |
-            ### Kindnes v0.0.4 — High-Fidelity 8-Bit 2A03 APU, FDS 2C33 & VRC6 Synthesizer Suite & Advanced Drum Designer
-            
-            #### 📦 Direct Downloads:
-            - **[Kindnes-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.4/Kindnes-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS (Apple Silicon arm64 & Intel x86_64).
-            - **[Kindnes-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.4/Kindnes-Windows-x64.zip)** — VST3 64-bit for Windows.
-            - **[Kindnes-SFZ-Pack-96k-24bit.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.4/Kindnes-SFZ-Pack-96k-24bit.zip)** — Complete 96kHz 24-bit SFZ Sample Pack containing 11 basic waveform instruments, 61 chromatic drum/sfx voices, and 36 arcade game speech voices.
-            
-            #### 🌟 What's New in v0.0.4:
-            - **Multi-Curve Pitch Modulation Engine**:
-              - 5 pitch envelope shapes: Exponential Drop, Dual-Stage Click Dive (steep transient punch), Laser Linear Sweep, Pitch Scoop Rise (comic spring/boing), and FM Chirp Modulation (Simmons toms/UFO warps).
-              - Dedicated Pitch Sweep Time knob ($5\text{ ms}\dots 300\text{ ms}$) and FM Rate/Depth controls.
-            - **Dedicated Transient Click Layer**:
-              - 4 transient attack modes: Off, 2A03 Impulse Spike, Square Pop, and Noise Snap with level control to slice through dense chiptune mixes.
-            - **Expanded Noise Patterns & Extended Decays (Explosion Engine)**:
-              - Added Low-Rumble Swell and Glitch Frame Stutter patterns.
-              - Noise decay extended up to $4.0\text{ seconds}$ for dramatic cinematic boss defeats.
-            - **Direct DAW MIDI Integration & Tuned Chromatic Synth Mode**:
-              - Trigger custom drums on Note 36 (C1 Kick) & Note 38 (D1 Snare), or switch to *Tuned Chromatic Synth* to play tuned 8-bit 808 sub-bass, tuned toms, and lasers across the entire keyboard!
-              - **Live Audition Pad**: Real-time audition button for testing drum tweaks instantly.
-              - **15 Instant Algorithmic Drum Presets**: One-click recall for Kicks, Snares, Claps, Toms, Cymbals, Cowbells, and Lasers.
-            - **Expanded 61-Voice Drum & SFX SFZ Library**:
-              - Graded explosions (short pops, medium arcade bombs, large sub rumbles, and dramatic 2.6s & 3.6s boss cataclysms).
-              - Physical turntable vinyl scratch modeling with forward/backward velocity scrubbing.
-              - Authentic Fairlight CMI tutti orchestra hits with brass bite and bass drum punch.
-              - Crisp, resonant chiptune maraca / shaker centered at 6.2 kHz.
-            - **36 Authentic Vintage 8-Bit Arcade Game Speech Voices**:
-              - 1-Bit DPCM delta modulation speech library mapped chromatically across 3 octaves (C3 to B5 in `8Bit_Game_Speech.sfz`).
-            - **32 Studio-Calibrated Factory Presets**: All resting at `trim = 0.0 dB` (unity gain) and verified sample-rate invariant at 44.1 kHz, 48 kHz, and 96 kHz.
+            ### Kindnes v0.0.5 — 5-Voice Multi-Out 2A03 NES Sound Module, Dual NES LFOs, FDS 2C33, VRC6 & Drum Designer
+
+            #### 📦 Direct 1-Click Downloads:
+            - **[Kindnes-macOS-Universal.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.5/Kindnes-macOS-Universal.zip)** — VST3, AU (Audio Unit), and Standalone App for macOS 11.0+ (Universal Apple Silicon arm64 & Intel x86_64).
+            - **[Kindnes-Windows-x64.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.5/Kindnes-Windows-x64.zip)** — VST3 64-bit for Windows.
+            - **[Kindnes-SFZ-Pack-96k-24bit.zip](https://github.com/kijjaz/audio-plugins/releases/download/kindnes-v0.0.4/Kindnes-SFZ-Pack-96k-24bit.zip)** — Complete 96kHz 24-bit SFZ Sample Pack (11 basic waveforms, 61 chromatic drum/SFX voices, and 36 vintage arcade speech voices).
+
+            #### 🌟 What's New in v0.0.5:
+            - **5-Voice Monophonic NES Sound Module & Multi-Output DAW Stems (`5-Voice NES (Ch 1-5)`)**:
+              - Strict Multi-Timbral MIDI Channels `1–5`: `Ch 1 = Pulse 1`, `Ch 2 = Pulse 2`, `Ch 3 = Triangle`, `Ch 4 = 15-Bit LFSR Noise` (16 hardware shift periods mapped chromatically across keys; Mode 0 White below `C4`, Mode 1 93-Step Metallic from `C4` up), and `Ch 5 = 1-Bit DPCM / 32-Voice ROM`.
+              - 6 Named Output Buses (`Main Out` + `Pulse 1`, `Pulse 2`, `Triangle`, `Noise`, `DPCM`): enabling any voice's dedicated Aux output bus (`Out 2..6`) in your DAW outputs an isolated, analog-conditioned stem and **automatically removes that voice from `Main Out`**.
+            - **Built-In NES-Style LFOs for Square & Triangle**:
+              - **Square LFO (Shared by Pulse 1 & Pulse 2)**: 6 shapes (`NES Stepped Tri`, `Square Trill (+)`, `Square (+/-)`, `NES Saw Fall`, `LFSR Glitch S&H`, `Smooth Sine`), authentic 60Hz/50Hz VBlank frame dividers (`2f Trill`, `4f Fast`, `8f Vib`, `12f Med`), host BPM beat sync, onset delay, discrete 4-step 2A03 duty cycling (or continuous PWM), and `P1+P2 / P1 / P2 / P1+P2 Inverted` phase routing.
+              - **Triangle LFO (Dedicated)**: Independent pitch vibrato and interval trills so lead vibrato never wobbles a bassline (or vice versa).
+            - **1-Click `PURE 2A03 NES MODE` (`NTSC 60Hz` / `PAL 50Hz`) & Hardware Extras**:
+              - Always-accessible top-bar mode controls enforcing 11-bit CPU timer quantization (`1.789773 MHz` NTSC / `1.662607 MHz` PAL), 60Hz/50Hz frame-tick modulation latching, 240Hz/120Hz APU Frame Sequencer hardware decay envelopes & `$4001`/`$4005` hardware pitch sweeps, binary-gated 4-bit Triangle staircase, and 1-channel **`Tri Kick -> Bass`** attack transients.
+              - **Live 5-Voice Console Strip**: Real-time 8-segment 4-bit LED meters (`CH1..CH5`), per-voice `M` (Mute) & `S` (Solo) toggles, and live `MAIN` vs `OUT 2..6` routing badges.
+            - **True 2-Oscillator Artificial Echo (`Pulse 1 -> Pulse 2`)**:
+              - Decouples Pulse 2 into a sample-accurate monophonic echo channel supporting **Tempo-Synced Note Values** (`1/64` to `1/4`, dotted & triplet) or **Milliseconds (`10–1000 ms`)**, gate-duration tracking, `1–4` voice-stealing repeats, independent echo duty (`12.5%` thin ghost notes), semitone shimmer, and chorus detune.
+            - **37 Studio-Calibrated Factory Presets**: All resting strictly at `masterTrim = 0.0 dB` (unity gain), verified sample-rate invariant at 44.1 kHz and 96.0 kHz (`<= 0.17 dB` delta) and `AU VALIDATION SUCCEEDED`.
           files: |
             release_pkgs/Kindnes-macOS-Universal.zip
             release_pkgs/Kindnes-Windows-x64.zip
-            release_pkgs/Kindnes-SFZ-Pack-96k-24bit.zip

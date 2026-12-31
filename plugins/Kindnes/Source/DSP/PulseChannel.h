@@ -39,8 +39,10 @@ public:
     {
         phase_ = 0.0f;
         timerPeriod_ = 0;
+        sweepTimerPeriod_ = 0;
         frequency_ = 440.0f;
         amplitude_ = 15; // 0 to 15
+        maxVolume_ = 15;
         dutyMode_ = DutyMode::Duty50_0;
         continuousDuty_ = 0.5f;
         
@@ -71,26 +73,43 @@ public:
         rateRatio_ = 44100.0f / sampleRate_;
     }
 
+    void setRegionPAL(bool isPal) noexcept
+    {
+        cpuClockHz_ = isPal ? 1662607.0f : 1789773.0f;
+    }
+
+    void setQuantizeToHardwareTimer(bool quantize) noexcept
+    {
+        quantizeToTimer_ = quantize;
+    }
+
     void setFrequency(float freqHz) noexcept
     {
         frequency_ = std::max(10.0f, std::min(freqHz, sampleRate_ * 0.49f));
         // Compute 11-bit timer equivalent: f = fCPU / (16 * (t + 1))
-        // => t = (fCPU / (16 * f)) - 1
-        constexpr float fCPU = 1789773.0f; // NTSC 2A03 CPU clock
-        float t = (fCPU / (16.0f * frequency_)) - 1.0f;
-        timerPeriod_ = std::clamp(static_cast<int>(std::round(t)), 0, 2047);
+        float t = (cpuClockHz_ / (16.0f * frequency_)) - 1.0f;
+        int newPeriod = std::clamp(static_cast<int>(std::round(t)), 0, 2047);
+        if (!sweepEnabled_ || sweepShift_ == 0)
+        {
+            timerPeriod_ = newPeriod;
+            sweepTimerPeriod_ = newPeriod;
+        }
+        else
+        {
+            timerPeriod_ = newPeriod;
+        }
         checkSweepMute();
     }
 
     void setTimerPeriod(int period) noexcept
     {
         timerPeriod_ = std::clamp(period, 0, 2047);
-        constexpr float fCPU = 1789773.0f;
-        frequency_ = fCPU / (16.0f * static_cast<float>(timerPeriod_ + 1));
+        sweepTimerPeriod_ = timerPeriod_;
+        frequency_ = cpuClockHz_ / (16.0f * static_cast<float>(timerPeriod_ + 1));
         checkSweepMute();
     }
 
-    [[nodiscard]] int getTimerPeriod() const noexcept { return timerPeriod_; }
+    [[nodiscard]] int getTimerPeriod() const noexcept { return (sweepEnabled_ && sweepShift_ > 0) ? sweepTimerPeriod_ : timerPeriod_; }
     [[nodiscard]] float getFrequency() const noexcept { return frequency_; }
 
     void setDutyMode(DutyMode mode) noexcept
@@ -111,15 +130,37 @@ public:
             case DutyMode::Duty25_0: return 0.250f;
             case DutyMode::Duty50_0: return 0.500f;
             case DutyMode::Duty75_0: return 0.750f;
-            case DutyMode::Continuous: return continuousDuty_;
+            case DutyMode::Continuous:
+                if (quantizeToTimer_)
+                {
+                    if (continuousDuty_ < 0.1875f) return 0.125f;
+                    if (continuousDuty_ < 0.375f)  return 0.250f;
+                    if (continuousDuty_ < 0.625f)  return 0.500f;
+                    return 0.750f;
+                }
+                return continuousDuty_;
         }
         return 0.5f;
     }
 
     void setVolume(int vol) noexcept
     {
-        amplitude_ = std::clamp(vol, 0, 15);
-        constantVolume_ = true;
+        maxVolume_ = std::clamp(vol, 0, 15);
+        if (constantVolume_)
+            amplitude_ = maxVolume_;
+        else
+            amplitude_ = (decayCounter_ * maxVolume_ + 7) / 15;
+    }
+
+    void setHardwareDecayMode(bool hwDecayEnabled, bool loop, int period) noexcept
+    {
+        constantVolume_ = !hwDecayEnabled;
+        envelopeLoop_ = loop;
+        envelopePeriod_ = std::clamp(period, 0, 15);
+        if (constantVolume_)
+            amplitude_ = maxVolume_;
+        else
+            amplitude_ = (decayCounter_ * maxVolume_ + 7) / 15;
     }
 
     void setEnvelopeParameters(bool constantVol, bool loop, int period) noexcept
@@ -128,35 +169,55 @@ public:
         envelopeLoop_ = loop;
         envelopePeriod_ = std::clamp(period, 0, 15);
         if (constantVolume_)
+        {
+            maxVolume_ = envelopePeriod_;
             amplitude_ = envelopePeriod_;
+        }
     }
 
     void triggerEnvelope() noexcept
     {
         envelopeStartFlag_ = true;
+        decayCounter_ = 15;
+        envelopeDivider_ = envelopePeriod_;
+        sweepTimerPeriod_ = timerPeriod_;
+        sweepReload_ = true;
+        checkSweepMute();
+        if (!constantVolume_)
+            amplitude_ = maxVolume_;
     }
 
     void setSweepParameters(bool enabled, int period, int shift, bool negate) noexcept
     {
+        bool newlyEnabled = enabled && (!sweepEnabled_ || shift != sweepShift_);
         sweepEnabled_ = enabled;
         sweepPeriod_ = std::clamp(period, 0, 7);
         sweepShift_ = std::clamp(shift, 0, 7);
         sweepNegate_ = negate;
-        sweepReload_ = true;
+        if (newlyEnabled)
+        {
+            sweepTimerPeriod_ = timerPeriod_;
+            sweepReload_ = true;
+        }
         checkSweepMute();
     }
 
+    [[nodiscard]] int getCurrent4BitVolume() const noexcept
+    {
+        return (muted_ || getTimerPeriod() < 8) ? 0 : amplitude_;
+    }
+
     /**
-     * Ticked by APU Frame Sequencer at 120 Hz (half-frame).
+     * Ticked by APU Frame Sequencer at 120 Hz NTSC / 100 Hz PAL (half-frame).
      */
     void clockSweep() noexcept
     {
         if (sweepDivider_ == 0 && sweepEnabled_ && sweepShift_ > 0 && !muted_)
         {
             int target = computeSweepTarget();
-            if (target <= 2047 && timerPeriod_ >= 8)
+            if (target >= 8 && target <= 2047 && sweepTimerPeriod_ >= 8)
             {
-                setTimerPeriod(target);
+                sweepTimerPeriod_ = target;
             }
         }
 
@@ -173,7 +234,7 @@ public:
     }
 
     /**
-     * Ticked by APU Frame Sequencer at 240 Hz (quarter-frame).
+     * Ticked by APU Frame Sequencer at 240 Hz NTSC / 200 Hz PAL (quarter-frame).
      */
     void clockEnvelope() noexcept
     {
@@ -204,7 +265,9 @@ public:
         }
 
         if (!constantVolume_)
-            amplitude_ = decayCounter_;
+            amplitude_ = (decayCounter_ * maxVolume_ + 7) / 15;
+        else
+            amplitude_ = maxVolume_;
     }
 
     /**
@@ -213,10 +276,24 @@ public:
      */
     float processSample() noexcept
     {
-        if (muted_ || timerPeriod_ < 8 || frequency_ > sampleRate_ * 0.49f)
+        const int activePeriod = getTimerPeriod();
+        if (muted_ || activePeriod < 8)
             return 0.0f;
 
-        float dt = frequency_ / sampleRate_;
+        float effFreq = frequency_;
+        if (sweepEnabled_ && sweepShift_ > 0)
+        {
+            effFreq = cpuClockHz_ / (16.0f * static_cast<float>(activePeriod + 1));
+        }
+        else if (quantizeToTimer_)
+        {
+            effFreq = cpuClockHz_ / (16.0f * static_cast<float>(timerPeriod_ + 1));
+        }
+
+        if (effFreq > sampleRate_ * 0.49f)
+            return 0.0f;
+
+        float dt = effFreq / sampleRate_;
         float duty = getActiveDuty();
 
         // PolyBLEP pulse in [-1.0, +1.0]
@@ -240,42 +317,48 @@ public:
 private:
     int computeSweepTarget() const noexcept
     {
+        const int p = (sweepEnabled_ && sweepShift_ > 0) ? sweepTimerPeriod_ : timerPeriod_;
         if (sweepShift_ == 0)
-            return timerPeriod_;
+            return p;
 
-        int delta = timerPeriod_ >> sweepShift_;
+        int delta = p >> sweepShift_;
         if (sweepNegate_)
         {
             // Hardware quirk: Pulse 1 subtracts (delta + 1), Pulse 2 subtracts delta
-            return isPulse1Channel_ ? (timerPeriod_ - delta - 1) : (timerPeriod_ - delta);
+            return isPulse1Channel_ ? (p - delta - 1) : (p - delta);
         }
-        return timerPeriod_ + delta;
+        return p + delta;
     }
 
     void checkSweepMute() noexcept
     {
-        if (timerPeriod_ < 8)
+        const int p = getTimerPeriod();
+        if (p < 8)
         {
             muted_ = true;
             return;
         }
-        if (sweepShift_ == 0)
+        if (!sweepEnabled_ || sweepShift_ == 0)
         {
             muted_ = false;
             return;
         }
         int target = computeSweepTarget();
-        muted_ = (target > 2047);
+        muted_ = (target > 2047 || target < 8);
     }
 
     bool isPulse1Channel_{ true };
     float sampleRate_{ 44100.0f };
     float rateRatio_{ 1.0f };
+    float cpuClockHz_{ 1789773.0f };
+    bool quantizeToTimer_{ false };
 
     float phase_{ 0.0f };
     float frequency_{ 440.0f };
     int timerPeriod_{ 0 };
+    int sweepTimerPeriod_{ 0 };
     int amplitude_{ 15 };
+    int maxVolume_{ 15 };
 
     DutyMode dutyMode_{ DutyMode::Duty50_0 };
     float continuousDuty_{ 0.5f };

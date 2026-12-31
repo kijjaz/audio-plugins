@@ -82,8 +82,31 @@ int main()
         engine.setUnisonDetune(p.unisonDetune);
         engine.setStereoSpread(p.stereoSpread);
 
-        // Play standard test C4 note
-        engine.noteOn(60, 0.8f);
+        // v0.0.5 parameters
+        engine.setNesRegionPAL(p.nesRegion == 1);
+        engine.setNesHardwareMode(p.nesMode);
+        engine.setHardwareEnvelopeMode(p.hwEnvMode, p.hwEnvPeriod, false);
+        engine.setPulse1Sweep(p.p1SweepShift > 0, 2, p.p1SweepShift, p.p1SweepNeg);
+        engine.setPulse2Sweep(p.p2SweepShift > 0, 2, p.p2SweepShift, p.p2SweepNeg);
+        engine.setTriangleKickAttack(p.triKickAttack);
+
+        engine.setSquareLfoParameters(
+            p.sqLfoWave, p.sqLfoSync, p.sqLfoRate, p.sqLfoPitch,
+            p.sqLfoDuty, p.sqLfoDelay, p.sqLfoTarget, 120.0);
+        engine.setTriangleLfoParameters(
+            p.triLfoWave, p.triLfoSync, p.triLfoRate, p.triLfoPitch,
+            p.triLfoDelay, 120.0);
+
+        const float resolvedEchoMs = (p.echoTimeMs >= 10.0f)
+            ? p.echoTimeMs
+            : std::clamp(static_cast<float>(p.pseudoEchoDelay) * (1000.0f / 60.0988f), 10.0f, 1000.0f);
+        engine.setTwoOscEchoParameters(
+            p.pseudoEcho, p.echoSyncMode, p.echoNoteDiv, resolvedEchoMs,
+            120.0, p.pseudoEchoVol, p.echoRepeats, p.echoDuty,
+            p.echoPitchSemi, p.echoDetune);
+
+        // Play standard test C4 note (MIDI Ch 1)
+        engine.noteOn(1, 60, 0.8f);
 
         // Process audio
         engine.processBlock(bufL.data(), bufR.data(), kNumSamples);

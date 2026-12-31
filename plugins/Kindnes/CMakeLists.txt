@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Kindnes VERSION 0.0.4 LANGUAGES CXX C)
+project(Kindnes VERSION 0.0.5 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,7 +24,7 @@ FetchContent_MakeAvailable(juce)
 # --- Plugin Definition ---
 juce_add_plugin(Kindnes
     COMPANY_NAME "Kijjaz"
-    VERSION "0.0.4"
+    VERSION "0.0.5"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
@@ -62,6 +62,8 @@ target_sources(Kindnes
         Source/DSP/ADSREnvelope.h
         Source/DSP/StateVariableFilter.h
         Source/DSP/ModulationLFO.h
+        Source/DSP/NesChannelLFO.h
+        Source/DSP/TwoOscEchoEngine.h
         Source/DSP/KindnesEngine.h
 )
 
@@ -119,3 +121,6 @@ target_include_directories(calibrate_kindnes PRIVATE Source)
 
 add_executable(test_kindnes_96k tools/TestSineSweep96k.cpp)
 target_include_directories(test_kindnes_96k PRIVATE Source)
+
+add_executable(test_kindnes_v005 tools/TestKindnesV005.cpp)
+target_include_directories(test_kindnes_v005 PRIVATE Source)

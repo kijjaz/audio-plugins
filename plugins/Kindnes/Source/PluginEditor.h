@@ -27,12 +27,23 @@ public:
 
 private:
     void setupSlider(juce::Slider& slider, juce::Label& label, const juce::String& text);
+    void setupLinearSlider(juce::Slider& slider, juce::Label& label, const juce::String& text);
     void setupComboBox(juce::ComboBox& box, juce::Label& label, const juce::String& text, const juce::StringArray& items);
 
     KindnesAudioProcessor& audioProcessor;
     KindnesUI::KindnesLookAndFeel lookAndFeel_;
 
     KindnesUI::APUVisualizer visualizer_;
+
+    // Always-Visible Top Header NES Hardware Mode & Play Mode Controls
+    juce::ComboBox playModeBox_;
+    juce::Label playModeLabel_;
+    juce::TextButton nesModeBtn_{ "PURE 2A03 NES MODE" };
+    juce::ComboBox nesRegionBox_;
+
+    // Live 5-Voice NES Console Strip Mute & Solo Buttons (P1, P2, TRI, NOI, DPCM)
+    std::array<juce::TextButton, 5> voiceMuteBtns_;
+    std::array<juce::TextButton, 5> voiceSoloBtns_;
 
     // Tabbed Deck Navigation
     enum class DeckTab
@@ -45,7 +56,7 @@ private:
     };
     DeckTab activeTab_ = DeckTab::ApuSynth;
 
-    juce::TextButton tabSynthBtn_{ "1. APU & VRC6" };
+    juce::TextButton tabSynthBtn_{ "1. APU, LFO & ECHO" };
     juce::TextButton tabDrumsBtn_{ "2. DRUM ROM (32)" };
     juce::TextButton tabDesignerBtn_{ "3. DRUM DESIGNER" };
     juce::TextButton tabTrackerBtn_{ "4. TRACKER FX" };
@@ -53,41 +64,100 @@ private:
 
     void selectDeckTab(DeckTab tab);
     void updateDeckVisibility();
+    bool lastNesHardwareState_{ false };
 
     // Presets Bar
     juce::ComboBox presetBox_;
     juce::TextButton prevPresetBtn_{ "<" };
     juce::TextButton nextPresetBtn_{ ">" };
 
-    // --- Bay 1: Core APU & Play Mode ---
-    juce::ComboBox playModeBox_;
-    juce::Label playModeLabel_;
+    // --- Tab 1 Card 1: Core 2A03 APU Voices & Hardware Sweep / Decay ---
     juce::ToggleButton authenticDacToggle_{ "Non-linear DAC" };
 
     juce::ComboBox pulse1DutyBox_;
     juce::Label pulse1DutyLabel_;
     juce::Slider pulse1VolSlider_;
     juce::Label pulse1VolLabel_;
+    juce::Slider p1SweepSlider_;
+    juce::Label p1SweepLabel_;
+    juce::ToggleButton p1SweepUpToggle_{ "P1 Up" };
 
     juce::ComboBox pulse2DutyBox_;
     juce::Label pulse2DutyLabel_;
     juce::Slider pulse2VolSlider_;
     juce::Label pulse2VolLabel_;
+    juce::Slider p2SweepSlider_;
+    juce::Label p2SweepLabel_;
+    juce::ToggleButton p2SweepUpToggle_{ "P2 Up" };
 
     juce::Slider triVolSlider_;
     juce::Label triVolLabel_;
+    juce::Slider triKickSlider_;
+    juce::Label triKickLabel_;
 
     juce::Slider noiseVolSlider_;
     juce::Label noiseVolLabel_;
     juce::ComboBox noiseModeBox_;
     juce::Label noiseModeLabel_;
+    juce::Slider noisePeriodSlider_;
+    juce::Label noisePeriodLabel_;
 
+    juce::ToggleButton hwEnvToggle_{ "240Hz 4-Bit HW Env" };
+    juce::Slider hwEnvPeriodSlider_;
+    juce::Label hwEnvPeriodLabel_;
+
+    // --- Tab 1 Card 2: Built-In NES-Style LFOs (Square LFO & Triangle LFO) ---
+    juce::ComboBox sqLfoWaveBox_;
+    juce::Label sqLfoWaveLabel_;
+    juce::ComboBox sqLfoSyncBox_;
+    juce::Label sqLfoSyncLabel_;
+    juce::ComboBox sqLfoTargetBox_;
+    juce::Label sqLfoTargetLabel_;
+    juce::Slider sqLfoRateSlider_;
+    juce::Label sqLfoRateLabel_;
+    juce::Slider sqLfoPitchSlider_;
+    juce::Label sqLfoPitchLabel_;
+    juce::Slider sqLfoDutySlider_;
+    juce::Label sqLfoDutyLabel_;
+    juce::Slider sqLfoDelaySlider_;
+    juce::Label sqLfoDelayLabel_;
+
+    juce::ComboBox triLfoWaveBox_;
+    juce::Label triLfoWaveLabel_;
+    juce::ComboBox triLfoSyncBox_;
+    juce::Label triLfoSyncLabel_;
+    juce::Slider triLfoRateSlider_;
+    juce::Label triLfoRateLabel_;
+    juce::Slider triLfoPitchSlider_;
+    juce::Label triLfoPitchLabel_;
+    juce::Slider triLfoDelaySlider_;
+    juce::Label triLfoDelayLabel_;
+
+    // --- Tab 1 Card 3A: 2-Oscillator Artificial Echo (Pulse 1 -> Pulse 2) ---
+    juce::ToggleButton echoEnableTab1Toggle_{ "2-OSC ECHO ON" };
+    juce::ComboBox echoSyncModeBox_;
+    juce::Label echoSyncModeLabel_;
+    juce::ComboBox echoNoteDivBox_;
+    juce::Label echoNoteDivLabel_;
+    juce::Slider echoTimeMsSlider_;
+    juce::Label echoTimeMsLabel_;
+    juce::ComboBox echoDutyBox_;
+    juce::Label echoDutyLabel_;
+    juce::Slider echoVolTab1Slider_;
+    juce::Label echoVolTab1Label_;
+    juce::Slider echoRepeatsSlider_;
+    juce::Label echoRepeatsLabel_;
+    juce::Slider echoPitchSemiSlider_;
+    juce::Label echoPitchSemiLabel_;
+    juce::Slider echoDetuneSlider_;
+    juce::Label echoDetuneLabel_;
+
+    // --- Tab 1 Card 3B: Cartridge Expansions (VRC6 & FDS 2C33) ---
     juce::ToggleButton vrc6Toggle_{ "VRC6 Saw" };
     juce::Slider vrc6SawVolSlider_;
     juce::Label vrc6SawVolLabel_;
 
-    // --- Bay 2: FDS 2C33 Wavetable & FM Unit ---
-    juce::ToggleButton fdsToggle_{ "FDS 2C33 FM" };
+    juce::ToggleButton fdsToggle_{ "FDS 2C33" };
     juce::ComboBox fdsWaveBox_;
     juce::Label fdsWaveLabel_;
     juce::Slider fdsVolSlider_;
@@ -99,7 +169,7 @@ private:
     juce::ComboBox fdsModWaveBox_;
     juce::Label fdsModWaveLabel_;
 
-    // --- Bay 2b: Chiptune Embellishments ---
+    // --- Tab 4: Chiptune Embellishments ---
     juce::Slider scoopSemiSlider_;
     juce::Label scoopSemiLabel_;
     juce::Slider scoopTimeSlider_;
@@ -109,13 +179,13 @@ private:
     juce::Slider delayedVibDepthSlider_;
     juce::Label delayedVibDepthLabel_;
     juce::ToggleButton dutyMorphToggle_{ "Duty Morph" };
-    juce::ToggleButton pseudoEchoToggle_{ "Pseudo Echo" };
+    juce::ToggleButton pseudoEchoToggle_{ "2-Osc Echo" };
     juce::Slider pseudoEchoDelaySlider_;
     juce::Label pseudoEchoDelayLabel_;
     juce::Slider pseudoEchoVolSlider_;
     juce::Label pseudoEchoVolLabel_;
 
-    // --- Bay 3: Supercharged 1-Bit DPCM Sampler & Drum Pads ---
+    // --- Tab 2: Supercharged 1-Bit DPCM Sampler & Drum Pads ---
     juce::ComboBox dpcmSampleBox_;
     juce::Label dpcmSampleLabel_;
     juce::ComboBox drumBankBox_;
@@ -134,7 +204,7 @@ private:
     juce::Label dpcmVolLabel_;
     std::array<juce::TextButton, 8> drumPads_;
 
-    // --- Bay 4: Filter & Envelope ---
+    // --- Tab 5: Filter & Envelope ---
     juce::ComboBox filterModeBox_;
     juce::Label filterModeLabel_;
     juce::Slider cutoffSlider_;
@@ -186,7 +256,7 @@ private:
     juce::Label drumTemplateLabel_;
     juce::ComboBox drumMidiModeBox_;
     juce::Label drumMidiModeLabel_;
-    juce::TextButton testDrumBtn_{ "▶ TEST DRUM SOUND (AUDITION)" };
+    juce::TextButton testDrumBtn_{ "> TEST DRUM SOUND (AUDITION)" };
 
     // Easy Mode Macros
     juce::Slider drumPunchSlider_;

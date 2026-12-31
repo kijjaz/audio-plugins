@@ -91,6 +91,42 @@ struct Preset
 
     // MANDATORY STANDARD (AGENTS.md): Trim is strictly 0.0 dB for all factory presets
     float masterTrimDb{ 0.0f };
+
+    // v0.0.5 Additions (appended after masterTrimDb for aggregate compatibility)
+    bool nesMode{ false };
+    int nesRegion{ 0 };          // 0: NTSC 60Hz (2A03), 1: PAL 50Hz (2A07)
+    bool hwEnvMode{ false };
+    int hwEnvPeriod{ 6 };
+    int p1SweepShift{ 0 };       // 0: Off, 1..7: Hardware Sweep
+    bool p1SweepNeg{ false };
+    int p2SweepShift{ 0 };
+    bool p2SweepNeg{ false };
+    float triKickAttack{ 0.0f };
+
+    // Square NES LFO (Shared by Pulse 1 & 2)
+    int sqLfoWave{ 0 };          // 0: SteppedTri, 1: SqTrill+, 2: Sq+/-, 3: SawFall, 4: LFSR S&H, 5: Sine
+    int sqLfoSync{ 0 };          // 0: FreeHz, 1: 2f, 2: 4f, 3: 8f, 4: 12f, 5..10: Beats
+    float sqLfoRate{ 6.0f };
+    float sqLfoPitch{ 0.0f };    // Cents (100 = 1 semitone, 1200 = 1 octave)
+    float sqLfoDuty{ 0.0f };     // 0..1
+    float sqLfoDelay{ 0.0f };    // ms
+    int sqLfoTarget{ 0 };        // 0: P1+P2, 1: P1, 2: P2, 3: P1+P2 Inv
+
+    // Triangle NES LFO
+    int triLfoWave{ 0 };
+    int triLfoSync{ 0 };
+    float triLfoRate{ 5.5f };
+    float triLfoPitch{ 0.0f };
+    float triLfoDelay{ 0.0f };
+
+    // 2-Oscillator Artificial Echo (Pulse 1 -> Pulse 2)
+    int echoSyncMode{ 1 };       // 0: Tempo Sync, 1: Time (ms)
+    int echoNoteDiv{ 8 };        // 8: 1/8D
+    float echoTimeMs{ -1.0f };   // < 0 derives from legacy pseudoEchoDelay frames
+    int echoRepeats{ 1 };
+    int echoDuty{ 1 };           // 0: Match P1, 1: 12.5%, 2: 25%, 3: 50%, 4: 75%
+    int echoPitchSemi{ 0 };
+    float echoDetune{ 2.0f };
 };
 
 inline const std::vector<Preset>& getFactoryPresets()
@@ -570,6 +606,100 @@ inline const std::vector<Preset>& getFactoryPresets()
             true, 2, 14, 16.0f, 0.70f, 2, true, // FDS Laser Sweep Modulator!
             12.0f, 80.0f, 0.0f, 0.0f, false, true, 3, 0.5f,
             6.0f, 0.4f, 0.0f
+        },
+
+        // =====================================================================
+        // CATEGORY 8: v0.0.5 5-VOICE NES MODULE, DUAL LFO & 2-OSC ECHO (33 - 37)
+        // =====================================================================
+        {
+            "33. [NES 5-CH] 2A03 5-Voice Multi-Out Module", "NES 5-Voice",
+            3, true, true, 0.45f,
+            4, 18000.0f, 0.707f,
+            true, 1.0f, 180.0f, 0.85f, 90.0f,
+            6.0f, 0.0f, 0.0f, 0.0f,
+            2, 1, 0.5f, 15, 13, 15, 13, 0, 3,
+            0, false, 2, 15, 15, false, 0.25f, false,
+            false, 0, 0, { 0 },
+            false, 0,
+            false, 0, 15, 6.0f, 0.0f, 0, true,
+            0.0f, 40.0f, 0.0f, 0.0f, false, false, 4, 0.55f,
+            0.0f, 0.0f, 0.0f,
+            true, 0, false, 6, 0, false, 0, false, 0.35f,
+            0, 3, 7.5f, 14.0f, 0.0f, 180.0f, 1,
+            0, 4, 5.0f, 0.0f, 220.0f,
+            0, 8, 180.0f, 2, 1, 0, 3.0f
+        },
+        {
+            "34. [NES MONO] Pure 1985 NTSC Hardware Lead", "NES Hardware",
+            0, true, true, 0.48f,
+            4, 18000.0f, 0.707f,
+            true, 1.0f, 160.0f, 0.80f, 70.0f,
+            6.0f, 0.0f, 0.0f, 14.0f,
+            1, 2, 0.5f, 15, 0, 15, 0, 0, 0,
+            0, false, 2, 15, 13, false, 0.0f, false,
+            false, 0, 0, { 0 },
+            false, 0,
+            false, 0, 15, 6.0f, 0.0f, 0, true,
+            -2.0f, 32.0f, 0.0f, 0.0f, true, false, 4, 0.5f,
+            0.0f, 0.0f, 0.0f,
+            true, 0, false, 6, 0, false, 0, false, 0.0f,
+            0, 3, 7.5f, 22.0f, 0.35f, 160.0f, 0,
+            0, 0, 5.0f, 0.0f, 0.0f,
+            0, 8, 180.0f, 2, 1, 0, 2.0f
+        },
+        {
+            "35. [ECHO] Sunsoft Dotted-1/8 Dual-Pulse Lead", "2-Osc Echo",
+            0, true, true, 0.42f,
+            0, 18000.0f, 0.85f,
+            true, 1.5f, 190.0f, 0.78f, 110.0f,
+            6.0f, 0.0f, 0.0f, 10.0f,
+            2, 0, 0.5f, 15, 12, 11, 0, 0, 0,
+            0, false, 2, 15, 13, false, 0.0f, false,
+            false, 0, 0, { 0 },
+            false, 0,
+            false, 0, 15, 6.0f, 0.0f, 0, true,
+            -1.5f, 30.0f, 0.0f, 0.0f, true, true, 6, 0.58f,
+            0.0f, 0.0f, 0.0f,
+            true, 0, false, 6, 0, false, 0, false, 0.0f,
+            0, 3, 7.5f, 18.0f, 0.0f, 170.0f, 0,
+            0, 0, 5.5f, 0.0f, 0.0f,
+            0, 8, 375.0f, 3, 1, 0, 3.5f
+        },
+        {
+            "36. [LFO] Square Trill + Stepped Tri Flute", "NES LFO",
+            0, true, true, 0.45f,
+            4, 18000.0f, 0.707f,
+            true, 2.0f, 220.0f, 0.85f, 130.0f,
+            6.0f, 0.0f, 0.0f, 0.0f,
+            1, 0, 0.5f, 12, 9, 15, 0, 0, 0,
+            0, false, 2, 15, 13, false, 0.0f, false,
+            false, 0, 0, { 0 },
+            false, 0,
+            false, 0, 15, 6.0f, 0.0f, 0, true,
+            0.0f, 30.0f, 0.0f, 0.0f, false, true, 4, 0.45f,
+            0.0f, 0.0f, 0.0f,
+            true, 0, false, 6, 0, false, 0, false, 0.0f,
+            1, 2, 15.0f, 700.0f, 0.40f, 120.0f, 1,
+            0, 3, 7.5f, 24.0f, 200.0f,
+            0, 7, 250.0f, 2, 1, 12, 2.5f
+        },
+        {
+            "37. [BASS] 1-Ch Triangle Kick-into-Bass", "NES Hardware",
+            0, true, true, 0.50f,
+            4, 16000.0f, 0.707f,
+            true, 1.0f, 160.0f, 0.85f, 65.0f,
+            5.0f, 0.0f, 0.0f, 0.0f,
+            0, 1, 0.5f, 7, 0, 15, 0, 0, 0,
+            0, false, 2, 15, 13, false, 0.0f, false,
+            false, 0, 0, { 0 },
+            false, 0,
+            false, 0, 15, 6.0f, 0.0f, 0, true,
+            0.0f, 25.0f, 0.0f, 0.0f, true, false, 4, 0.4f,
+            0.0f, 0.0f, 0.0f,
+            true, 0, false, 5, 0, false, 0, false, 0.82f,
+            0, 0, 6.0f, 0.0f, 0.0f, 0.0f, 0,
+            0, 0, 5.0f, 0.0f, 0.0f,
+            1, 4, 125.0f, 1, 1, 0, 0.0f
         }
     };
     return kPresets;

@@ -28,6 +28,9 @@ public:
     static constexpr uint16_t kDPCMRatesNTSC[16] = {
         428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54
     };
+    static constexpr uint16_t kDPCMRatesPAL[16] = {
+        398, 354, 316, 298, 276, 236, 210, 198, 176, 148, 132, 118, 98, 78, 66, 50
+    };
 
     struct SubVoice
     {
@@ -84,6 +87,20 @@ public:
     {
         sampleRate_ = static_cast<float>(std::max(8000.0, sampleRate));
         updateBasePlaybackFrequency();
+    }
+
+    void setRegionPAL(bool isPal) noexcept
+    {
+        isPal_ = isPal;
+        updateBasePlaybackFrequency();
+    }
+
+    [[nodiscard]] bool isAnyVoicePlaying() const noexcept
+    {
+        for (const auto& v : voices_)
+            if (v.isPlaying)
+                return true;
+        return false;
     }
 
     void setRateIndex(int index) noexcept
@@ -435,8 +452,9 @@ private:
 
     void updateBasePlaybackFrequency() noexcept
     {
-        constexpr float fCPU = 1789773.0f;
-        basePlaybackFreqHz_ = fCPU / static_cast<float>(kDPCMRatesNTSC[rateIndex_]);
+        const float fCPU = isPal_ ? 1662607.0f : 1789773.0f;
+        const uint16_t div = isPal_ ? kDPCMRatesPAL[rateIndex_] : kDPCMRatesNTSC[rateIndex_];
+        basePlaybackFreqHz_ = fCPU / static_cast<float>(div);
     }
 
     struct BuiltinSample
@@ -1017,6 +1035,7 @@ private:
     }
 
     float sampleRate_{ 44100.0f };
+    bool isPal_{ false };
     int rateIndex_{ 15 };
     float basePlaybackFreqHz_{ 33144.0f };
 

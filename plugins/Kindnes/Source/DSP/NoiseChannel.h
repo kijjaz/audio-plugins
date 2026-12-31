@@ -20,9 +20,12 @@ namespace KindnesDSP
 class NoiseChannel
 {
 public:
-    // 16 Standard 2A03 NTSC timer periods (CPU cycles per shift)
+    // 16 Standard 2A03 NTSC & 2A07 PAL timer periods (CPU cycles per shift)
     static constexpr uint16_t kNoisePeriodsNTSC[16] = {
         4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068
+    };
+    static constexpr uint16_t kNoisePeriodsPAL[16] = {
+        4, 8, 14, 30, 60, 88, 118, 148, 188, 236, 354, 472, 708, 944, 1890, 3778
     };
 
     NoiseChannel()
@@ -37,6 +40,7 @@ public:
         periodIndex_ = 0;
         phaseAccumulator_ = 0.0f;
         amplitude_ = 15;
+        maxVolume_ = 15;
         continuousPitch_ = false;
         customFrequency_ = 1000.0f;
 
@@ -57,6 +61,12 @@ public:
         sampleRate_ = static_cast<float>(sampleRate);
         if (sampleRate_ < 8000.0f)
             sampleRate_ = 44100.0f;
+    }
+
+    void setRegionPAL(bool isPal) noexcept
+    {
+        isPal_ = isPal;
+        cpuClockHz_ = isPal ? 1662607.0f : 1789773.0f;
     }
 
     void setMode(int mode) noexcept
@@ -80,8 +90,22 @@ public:
 
     void setVolume(int vol) noexcept
     {
-        amplitude_ = std::clamp(vol, 0, 15);
-        constantVolume_ = true;
+        maxVolume_ = std::clamp(vol, 0, 15);
+        if (constantVolume_)
+            amplitude_ = maxVolume_;
+        else
+            amplitude_ = (decayCounter_ * maxVolume_ + 7) / 15;
+    }
+
+    void setHardwareDecayMode(bool hwDecayEnabled, bool loop, int period) noexcept
+    {
+        constantVolume_ = !hwDecayEnabled;
+        envelopeLoop_ = loop;
+        envelopePeriod_ = std::clamp(period, 0, 15);
+        if (constantVolume_)
+            amplitude_ = maxVolume_;
+        else
+            amplitude_ = (decayCounter_ * maxVolume_ + 7) / 15;
     }
 
     void setEnvelopeParameters(bool constantVol, bool loop, int period) noexcept
@@ -90,7 +114,15 @@ public:
         envelopeLoop_ = loop;
         envelopePeriod_ = std::clamp(period, 0, 15);
         if (constantVolume_)
+        {
+            maxVolume_ = envelopePeriod_;
             amplitude_ = envelopePeriod_;
+        }
+    }
+
+    [[nodiscard]] int getCurrent4BitVolume() const noexcept
+    {
+        return (!enabled_ || !gated_) ? 0 : amplitude_;
     }
 
     void triggerEnvelope() noexcept
@@ -113,11 +145,13 @@ public:
             envelopeStartFlag_ = true;
             decayCounter_ = 15;
             envelopeDivider_ = envelopePeriod_;
+            if (!constantVolume_)
+                amplitude_ = maxVolume_;
         }
     }
 
     /**
-     * Ticked by Frame Sequencer at 240 Hz.
+     * Ticked by Frame Sequencer at 240 Hz NTSC / 200 Hz PAL.
      */
     void clockEnvelope() noexcept
     {
@@ -140,9 +174,9 @@ public:
                 {
                     decayCounter_ = 15;
                 }
-                else
+                else if (!constantVolume_)
                 {
-                    // Envelope ended
+                    // Hardware decay finished
                     gated_ = false;
                 }
             }
@@ -153,7 +187,9 @@ public:
         }
 
         if (!constantVolume_)
-            amplitude_ = decayCounter_;
+            amplitude_ = (decayCounter_ * maxVolume_ + 7) / 15;
+        else
+            amplitude_ = maxVolume_;
     }
 
     /**
@@ -165,9 +201,9 @@ public:
             return 0.0f;
 
         // Shift clock rate in Hz:
-        constexpr float fCPU = 1789773.0f;
+        const uint16_t periodCycles = isPal_ ? kNoisePeriodsPAL[periodIndex_] : kNoisePeriodsNTSC[periodIndex_];
         float shiftRateHz = continuousPitch_ ? customFrequency_
-                                             : (fCPU / static_cast<float>(kNoisePeriodsNTSC[periodIndex_]));
+                                             : (cpuClockHz_ / static_cast<float>(periodCycles));
 
         float phaseStep = shiftRateHz / sampleRate_;
 
@@ -211,11 +247,14 @@ private:
     }
 
     float sampleRate_{ 44100.0f };
+    float cpuClockHz_{ 1789773.0f };
+    bool isPal_{ false };
     uint16_t shiftRegister_{ 1 };
     int mode_{ 0 };
     int periodIndex_{ 0 };
     float phaseAccumulator_{ 0.0f };
     int amplitude_{ 15 };
+    int maxVolume_{ 15 };
 
     bool continuousPitch_{ false };
     float customFrequency_{ 1000.0f };
