@@ -116,7 +116,7 @@ inline const std::array<FactoryPreset, 20>& getFactoryPresets() noexcept
                            kIronNickelMaster, 45.0f, 110.0f, 1.1f, kMatrixMidSide, 2.8f, 118.0f, 95.0f, kTpLimit, -1.0f) },
         { "19. 808 Thrust Steel Mix Bus", "Mix Bus",
           makePresetParams(2.35f, 0.68f, 15.0f, 0.02f, 0.01f,  0.14f, 0.10f, kEqNAB,  true, 100.0f, 0.01f, kFormula456Grand,  90.0f, 0.08f, 0.16f, 115.0f, false,
-                           kIronSteelBus, 65.0f, 155.0f, 1.4f, kMatrixStereoLR, 0.0f, 106.0f, 65.0f, kTpSoft, -0.5f) },
+                           kIronSteelBus, 65.0f, 155.0f, 1.4f, kMatrixStereoLR, 0.0f, 106.0f, 65.0f, kTpSoft, -1.0f) },
         { "20. Nickel Vinyl & Stream Master", "Mastering Deck",
           makePresetParams(1.85f, 0.36f, 15.0f, 0.02f, 0.01f,  0.12f, 0.08f, kEqNAB,  true, 100.0f, 0.00f, kFormula456Grand,  94.0f, 0.05f, 0.08f, 120.0f, false,
                            kIronNickelMaster, 55.0f, 120.0f, 1.5f, kMatrixMidSide, 1.6f, 114.0f, 125.0f, kTpLimit, -1.0f) }

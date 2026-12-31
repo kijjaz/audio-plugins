@@ -189,6 +189,77 @@ VacuumTapeSimAudioProcessorEditor::VacuumTapeSimAudioProcessorEditor(VacuumTapeS
     analysisPanel = std::make_unique<vts::AnalysisPanelComponent>(&audioProcessor.tapeEngine);
     content.addAndMakeVisible(analysisPanel.get());
 
+    // Easy / Pro View Mode Toggle & Quick-Start Mix-Bus / Mastering Pills
+    easyProBtn.onClick = [this]
+    {
+        audioProcessor.setEasyMode(!audioProcessor.isEasyMode());
+        updateViewMode();
+    };
+    content.addAndMakeVisible(easyProBtn);
+
+    auto setupQuickPresetPill = [this](juce::TextButton& btn, int presetIdx, const char* tip)
+    {
+        btn.setTooltip(tip);
+        btn.onClick = [this, presetIdx]
+        {
+            audioProcessor.setCurrentProgram(presetIdx);
+            presetBox.setSelectedId(presetIdx + 1, juce::dontSendNotification);
+        };
+        content.addAndMakeVisible(btn);
+    };
+    setupQuickPresetPill(pillMixBus, 18, "Load 808 Thrust Steel Mix Bus: punchy low-end iron glue with kick-safe tube sag.");
+    setupQuickPresetPill(pillMaster, 16, "Load ATR-102 Servo Master: clean 30 IPS mastering polish with -1.0 dBTP ceiling.");
+    setupQuickPresetPill(pillWarm,    5, "Load 2-Inch Mix Bus Slam: warm 15 IPS vintage tape weight and smooth saturation.");
+    setupQuickPresetPill(pillLoFi,   12, "Load Wobbly Cassette Deck: nostalgic pitch drift, hiss, and narrow-track grit.");
+
+    ceilStreamBtn.setTooltip("Engage 4x True-Peak Brickwall Limiter (normalled to -1.0 dBTP; adjust with CEILING knob).");
+    ceilLoudBtn.setTooltip("Engage 0-latency 4x True-Peak Soft-Clipper (normalled to -1.0 dBTP; adjust with CEILING knob).");
+    ceilOffBtn.setTooltip("Turn True-Peak Ceiling OFF (un-limited floating-point output; 4x dBTP meter stays active).");
+    ceilStreamBtn.onClick = [this] { applyQuickTpMode(vts::kTpLimit); };
+    ceilLoudBtn.onClick   = [this] { applyQuickTpMode(vts::kTpSoft); };
+    ceilOffBtn.onClick    = [this] { applyQuickTpMode(vts::kTpOff); };
+    content.addAndMakeVisible(ceilStreamBtn);
+    content.addAndMakeVisible(ceilLoudBtn);
+    content.addAndMakeVisible(ceilOffBtn);
+
+    // Plain-English Hover Tooltips (pure 7-bit ASCII)
+    easyProBtn.setTooltip("Switch between EASY (essential mix-bus & mastering controls) and PRO (full 21-knob calibration deck).");
+    driveSlider.setTooltip("Input warmth & tape saturation intensity. Higher values add thicker harmonic glue.");
+    sagSlider.setTooltip("Tube power-supply compression (B+ sag). Glues transients together smoothly.");
+    biasSlider.setTooltip("Ultrasonic AC bias: higher = smoother velvet highs; lower = edgier rock grit.");
+    asymSlider.setTooltip("Tube triode even-harmonic asymmetry for richer 2nd-order warmth.");
+    ipsSlider.setTooltip("Tape speed (7.5 to 30 IPS): 30 IPS is cleanest/airiest, 15 IPS is punchy, 7.5 IPS is dark/vintage.");
+    headBumpSlider.setTooltip("Low-frequency tape head-bump bass weight (100% = classic studio contour).");
+    hissSlider.setTooltip("Analog magnetic Barkhausen tape hiss floor.");
+    wowSlider.setTooltip("Slow capstan pitch drift (wow). Keep near 0 for clean mastering.");
+    flutterSlider.setTooltip("Fast mechanical tape pitch modulation (flutter).");
+    scrapeSlider.setTooltip("Subtle 3.1 kHz idler-roller scrape texture.");
+    linkSlider.setTooltip("Stereo linking of tube compression between Left and Right channels.");
+    xtalkSlider.setTooltip("Analog head/transformer bleed between Left and Right channels.");
+    mixSlider.setTooltip("Parallel Wet/Dry blend (100% = full tape, 30-60% = parallel glue).");
+    outputSlider.setTooltip("Master output trim in dB (0.0 dB = unity gain).");
+    ironModeBox.setTooltip("Transformer electronics: Servo Direct (clean), Steel Bus (punchy lows), Nickel Master (silky air).");
+    ironDriveSlider.setTooltip("Low-frequency transformer core saturation depth (active in Steel Bus & Nickel Master).");
+    sagHpfSlider.setTooltip("High-pass on the tube sag detector so kicks and 808s punch through without pumping.");
+    hfReproSlider.setTooltip("Post-tape high-frequency air/tone shelf (-4.5 to +4.5 dB).");
+    matrixModeBox.setTooltip("Stereo L/R or Mid-Side (M/S) tape processing.");
+    monitorModeBox.setTooltip("Audition Stereo, Mid, Side, or Mono (automatically forced to Stereo during DAW bounce).");
+    tpModeBox.setTooltip("4x True-Peak finalizer: OFF, LIMIT (1.5 ms brickwall), or SOFT (zero-latency soft-clip).");
+    sideDriveSlider.setTooltip("Extra tape saturation on the Stereo Sides (active when Matrix is M/S).");
+    widthSlider.setTooltip("Stereo image width (100% = normal, <100% = narrower, >100% = wider).");
+    monoBassSlider.setTooltip("Folds sub-bass below this frequency cleanly to mono (20 Hz = OFF).");
+    tpCeilingSlider.setTooltip("Maximum inter-sample True-Peak ceiling in dBTP (active when TP is LIMIT or SOFT).");
+    formulaBox.setTooltip("Magnetic tape oxide formulation: 456 Grand, GP9 Modern, 250 Vintage, or Fe2O3 Cassette.");
+    eqBox.setTooltip("Tape emphasis EQ calibration standard: NAB (warm US), CCIR (airy EU), or FLAT.");
+    oversampleBox.setTooltip("Internal oversampling rate for alias-free saturation (HQ 8x auto-engages on export).");
+    tzfButton.setTooltip("Through-Zero Flanging: aligns dry deck center for classic 2-deck tape jet sweeps.");
+    tapeStopButton.setTooltip("Inertial mechanical tape brake (you can also click the spinning reels).");
+    mixLockButton.setTooltip("Keep your current Mix % locked while browsing presets.");
+    autoGainButton.setTooltip("Automatically compensates loudness as you adjust Drive and Sag.");
+    deltaBtn.setTooltip("Audition only the difference (Wet - Dry) added by the tape machine.");
+    hqBtn.setTooltip("Automatically render at 8x oversampling during DAW offline bounce.");
+    bypassBtn.setTooltip("Click-free latency-preserved soft bypass.");
+
     // Aspect-locked corner resizing (80% .. 140%)
     setResizable(true, true);
     getConstrainer()->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
@@ -196,6 +267,7 @@ VacuumTapeSimAudioProcessorEditor::VacuumTapeSimAudioProcessorEditor(VacuumTapeS
                     juce::roundToInt(kBaseWidth * 1.40f), juce::roundToInt(kBaseHeight * 1.40f));
 
     content.setBounds(0, 0, kBaseWidth, kBaseHeight);
+    updateViewMode();
     applyZoom(audioProcessor.getUiZoomPercent());
     startTimerHz(30);
 }
@@ -205,6 +277,73 @@ VacuumTapeSimAudioProcessorEditor::~VacuumTapeSimAudioProcessorEditor()
     stopTimer();
     content.setLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
+}
+
+void VacuumTapeSimAudioProcessorEditor::applyQuickTpMode(int tpModeIdx)
+{
+    if (auto* pMode = audioProcessor.apvts.getParameter("tp_mode"))
+        pMode->setValueNotifyingHost(pMode->convertTo0to1(static_cast<float>(tpModeIdx)));
+}
+
+void VacuumTapeSimAudioProcessorEditor::updateViewMode()
+{
+    const bool easy = audioProcessor.isEasyMode();
+    easyProBtn.setButtonText(easy ? "EASY VIEW" : "PRO VIEW");
+    easyProBtn.setColour(juce::TextButton::buttonColourId,
+        easy ? vts::CarbonGoldLookAndFeel::goldAccent.withAlpha(0.28f) : juce::Colour(0xff23262b));
+    easyProBtn.setColour(juce::TextButton::textColourOffId,
+        easy ? vts::CarbonGoldLookAndFeel::goldHighlight : vts::CarbonGoldLookAndFeel::textOffWhite);
+
+    // Easy-only quick-start & ceiling pills
+    pillMixBus.setVisible(easy);
+    pillMaster.setVisible(easy);
+    pillWarm.setVisible(easy);
+    pillLoFi.setVisible(easy);
+    ceilStreamBtn.setVisible(easy);
+    ceilLoudBtn.setVisible(easy);
+    ceilOffBtn.setVisible(easy);
+
+    // Pro-only calibration controls (CEILING stays visible in Easy mode so user can adjust from -1.0 dBTP!)
+    const bool pro = !easy;
+    ironDriveSlider.setVisible(pro);  ironDriveLabel.setVisible(pro);
+    sagHpfSlider.setVisible(pro);     sagHpfLabel.setVisible(pro);
+    sideDriveSlider.setVisible(pro);  sideDriveLabel.setVisible(pro);
+    tpCeilingSlider.setVisible(true); tpCeilingLabel.setVisible(true);
+    tpModeBox.setVisible(pro);
+
+    biasSlider.setVisible(pro);       biasLabel.setVisible(pro);
+    asymSlider.setVisible(pro);       asymLabel.setVisible(pro);
+    ipsSlider.setVisible(pro);        ipsLabel.setVisible(pro);
+    hissSlider.setVisible(pro);       hissLabel.setVisible(pro);
+    wowSlider.setVisible(pro);        wowLabel.setVisible(pro);
+    flutterSlider.setVisible(pro);    flutterLabel.setVisible(pro);
+    scrapeSlider.setVisible(pro);     scrapeLabel.setVisible(pro);
+    linkSlider.setVisible(pro);       linkLabel.setVisible(pro);
+    xtalkSlider.setVisible(pro);      xtalkLabel.setVisible(pro);
+
+    eqBox.setVisible(pro);            eqLabel.setVisible(pro);
+    oversampleBox.setVisible(pro);    oversampleLabel.setVisible(pro);
+    tzfButton.setVisible(pro);
+    tapeStopButton.setVisible(pro);
+
+    // Friendly plain-English labels in Easy Mode vs hardware engineering labels in Pro Mode
+    driveLabel.setText(easy    ? "WARMTH"       : "DRIVE",       juce::dontSendNotification);
+    sagLabel.setText(easy      ? "TUBE GLUE"    : "B+ SAG",      juce::dontSendNotification);
+    headBumpLabel.setText(easy ? "BASS WEIGHT"  : "HEAD BUMP",   juce::dontSendNotification);
+    hfReproLabel.setText(easy  ? "AIR / TONE"   : "HF REPRO",    juce::dontSendNotification);
+    widthLabel.setText(easy    ? "STEREO WIDTH" : "WIDTH",       juce::dontSendNotification);
+    monoBassLabel.setText(easy ? "MONO BASS"    : "MONO Hz",     juce::dontSendNotification);
+    mixLabel.setText(easy      ? "WET / DRY"    : "MIX",         juce::dontSendNotification);
+    outputLabel.setText(easy   ? "OUTPUT"       : "OUTPUT",      juce::dontSendNotification);
+
+    // Match text-box & label sizing cleanly between Easy (large knobs) and Pro (bay trimpots)
+    for (auto* s : { &hfReproSlider, &widthSlider, &monoBassSlider })
+        s->setTextBoxStyle(juce::Slider::TextBoxBelow, false, easy ? 68 : 52, easy ? 18 : 15);
+    for (auto* l : { &hfReproLabel, &widthLabel, &monoBassLabel })
+        l->setFont(juce::Font(easy ? 10.5f : 8.6f, juce::Font::bold));
+
+    resized();
+    repaint();
 }
 
 void VacuumTapeSimAudioProcessorEditor::applyZoom(int zoomPct)
@@ -372,7 +511,10 @@ void VacuumTapeSimAudioProcessorEditor::paint(juce::Graphics& g)
     }
     g.setColour(vts::CarbonGoldLookAndFeel::goldAccent);
     g.setFont(juce::Font(8.5f, juce::Font::bold));
-    g.drawText("MIX BUS & IRON", 200, 276, 98, 16, juce::Justification::centredLeft);
+    const bool easy = audioProcessor.isEasyMode();
+    g.drawText(easy ? "QUICK-START ROLES" : "MIX BUS & IRON", 200, 276, 120, 16, juce::Justification::centredLeft);
+    if (easy)
+        g.drawText("MASTER CEILING", 534, 276, 100, 16, juce::Justification::centredLeft);
 
     const auto leftReelRect = leftReelBounds.toFloat();
     const auto rightReelRect = rightReelBounds.toFloat();
@@ -474,18 +616,37 @@ void VacuumTapeSimAudioProcessorEditor::timerCallback()
     if (mixLockButton.getToggleState() != audioProcessor.isMixLocked())
         mixLockButton.setToggleState(audioProcessor.isMixLocked(), juce::dontSendNotification);
 
-    // Dim Side Drive trimpot visually when Matrix Mode is Stereo L/R
+    // Dim context-inactive trimpots visually so users immediately know what is active
     const bool isMs = static_cast<int>(audioProcessor.apvts.getRawParameterValue("matrix_mode")->load()) == vts::kMatrixMidSide;
-    sideDriveSlider.setAlpha(isMs ? 1.0f : 0.48f);
-    sideDriveLabel.setAlpha(isMs ? 1.0f : 0.48f);
+    sideDriveSlider.setAlpha(isMs ? 1.0f : 0.42f);
+    sideDriveLabel.setAlpha(isMs ? 1.0f : 0.42f);
 
     const bool isServo = static_cast<int>(audioProcessor.apvts.getRawParameterValue("iron_mode")->load()) == vts::kIronServoDirect;
-    ironDriveSlider.setAlpha(isServo ? 0.48f : 1.0f);
-    ironDriveLabel.setAlpha(isServo ? 0.48f : 1.0f);
+    ironDriveSlider.setAlpha(isServo ? 0.42f : 1.0f);
+    ironDriveLabel.setAlpha(isServo ? 0.42f : 1.0f);
+
+    const int tpMode = static_cast<int>(audioProcessor.apvts.getRawParameterValue("tp_mode")->load());
+    const float ceilDb = audioProcessor.apvts.getRawParameterValue("tp_ceiling")->load();
+    tpCeilingSlider.setAlpha(tpMode == vts::kTpOff ? 0.42f : 1.0f);
+    tpCeilingLabel.setAlpha(tpMode == vts::kTpOff ? 0.42f : 1.0f);
+
+    if (audioProcessor.isEasyMode())
+    {
+        auto styleCeil = [](juce::TextButton& b, bool active)
+        {
+            b.setColour(juce::TextButton::buttonColourId,
+                active ? vts::CarbonGoldLookAndFeel::goldAccent.withAlpha(0.32f) : juce::Colour(0xff1e2126));
+            b.setColour(juce::TextButton::textColourOffId,
+                active ? vts::CarbonGoldLookAndFeel::goldHighlight : vts::CarbonGoldLookAndFeel::textOffWhite);
+        };
+        styleCeil(ceilStreamBtn, tpMode == vts::kTpLimit);
+        styleCeil(ceilLoudBtn,   tpMode == vts::kTpSoft);
+        styleCeil(ceilOffBtn,    tpMode == vts::kTpOff);
+    }
 
     if (analysisPanel)
     {
-        analysisPanel->setTargetCeilingDb(audioProcessor.apvts.getRawParameterValue("tp_ceiling")->load());
+        analysisPanel->setTargetCeilingDb(ceilDb);
         analysisPanel->repaint();
     }
     repaint();
@@ -517,6 +678,58 @@ void VacuumTapeSimAudioProcessorEditor::resized()
         analysisPanel->setBounds(24, 66, kBaseWidth - 48, 192);
 
     // Recessed Deck-Plate Bays (Y: 272 .. 380)
+    const bool easy = audioProcessor.isEasyMode();
+    if (easy)
+    {
+        // Left Bay: 4 1-Click Quick-Start Role Pills (2x2 grid)
+        pillMixBus.setBounds(200, 300, 108, 30);
+        pillMaster.setBounds(316, 300, 108, 30);
+        pillWarm.setBounds(200, 338, 108, 30);
+        pillLoFi.setBounds(316, 338, 108, 30);
+
+        // Right Bay: Matrix + Monitor in header, LIMITER/SOFT CLIP/OFF buttons + user-adjustable CEILING knob (normalled -1.0 dBTP)
+        matrixModeBox.setBounds(630, 275, 56, 19);
+        monitorModeBox.setBounds(690, 275, 72, 19);
+        ceilStreamBtn.setBounds(534, 300, 146, 22);
+        ceilLoudBtn.setBounds(534, 326, 146, 22);
+        ceilOffBtn.setBounds(534, 352, 146, 22);
+        tpCeilingLabel.setBounds(688, 296, 72, 12);
+        tpCeilingSlider.setBounds(694, 307, 60, 69);
+
+        // Mode Strip inside Lower Console Card (Y: 438, H: 24)
+        easyProBtn.setBounds(36, 438, 86, 24);
+        formulaLabel.setBounds(132, 438, 46, 24);
+        formulaBox.setBounds(180, 438, 134, 24);
+        ironModeBox.setBounds(326, 438, 134, 24);
+        mixLockButton.setBounds(712, 438, 96, 24);
+        autoGainButton.setBounds(818, 438, 106, 24);
+
+        // Spacious 4 + 4 Easy Musical Knob Grid
+        auto layoutEasyRow = [](int rowY, juce::Slider* sliders[], juce::Label* labels[])
+        {
+            const int cardLeft = 48;
+            const int cardW = kBaseWidth - 96;
+            const int colW = cardW / 4;
+            const int knobW = 86;
+            const int knobH = 88;
+            for (int i = 0; i < 4; ++i)
+            {
+                const int cx = cardLeft + i * colW + colW / 2;
+                labels[i]->setBounds(cx - 64, rowY, 128, 15);
+                sliders[i]->setBounds(cx - knobW / 2, rowY + 15, knobW, knobH);
+            }
+        };
+        juce::Slider* e1S[4] = { &driveSlider, &sagSlider, &headBumpSlider, &hfReproSlider };
+        juce::Label*  e1L[4] = { &driveLabel,  &sagLabel,  &headBumpLabel,  &hfReproLabel };
+        layoutEasyRow(478, e1S, e1L);
+
+        juce::Slider* e2S[4] = { &widthSlider, &monoBassSlider, &mixSlider, &outputSlider };
+        juce::Label*  e2L[4] = { &widthLabel,  &monoBassLabel,  &mixLabel,  &outputLabel };
+        layoutEasyRow(590, e2S, e2L);
+        return;
+    }
+
+    // PRO VIEW: Full 21-Knob Calibration Console
     // Left Bay (X: 192 .. 434): Iron Topology + 3 Mix-Bus Trimpots
     ironModeBox.setBounds(300, 275, 128, 19);
     {
@@ -550,18 +763,19 @@ void VacuumTapeSimAudioProcessorEditor::resized()
     }
 
     // Mode Selector & Transport Feature Strip inside Lower Console Card (Y: 438, H: 24)
-    formulaLabel.setBounds(36, 438, 46, 24);
-    formulaBox.setBounds(84, 438, 130, 24);
+    easyProBtn.setBounds(36, 438, 78, 24);
+    formulaLabel.setBounds(118, 438, 44, 24);
+    formulaBox.setBounds(164, 438, 122, 24);
 
-    eqLabel.setBounds(220, 438, 28, 24);
-    eqBox.setBounds(250, 438, 102, 24);
+    eqLabel.setBounds(290, 438, 24, 24);
+    eqBox.setBounds(316, 438, 94, 24);
 
-    oversampleLabel.setBounds(358, 438, 26, 24);
-    oversampleBox.setBounds(386, 438, 68, 24);
+    oversampleLabel.setBounds(414, 438, 24, 24);
+    oversampleBox.setBounds(440, 438, 60, 24);
 
-    tzfButton.setBounds(468, 438, 58, 24);
-    tapeStopButton.setBounds(534, 438, 96, 24);
-    mixLockButton.setBounds(638, 438, 92, 24);
+    tzfButton.setBounds(508, 438, 52, 24);
+    tapeStopButton.setBounds(566, 438, 86, 24);
+    mixLockButton.setBounds(658, 438, 86, 24);
     autoGainButton.setBounds(818, 438, 106, 24);
 
     // Symmetric 7 + 7 Precision Rotary Knob Grid

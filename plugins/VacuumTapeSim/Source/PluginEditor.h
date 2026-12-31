@@ -20,10 +20,13 @@ public:
 private:
     void timerCallback() override;
     void applyZoom(int zoomPct);
+    void updateViewMode();
+    void applyQuickTpMode(int tpModeIdx);
 
     VacuumTapeSimAudioProcessor& audioProcessor;
     vts::CarbonGoldLookAndFeel customLookAndFeel;
     juce::Component content;
+    juce::TooltipWindow tooltipWindow { this, 500 };
 
     static constexpr int kBaseWidth = 960;
     static constexpr int kBaseHeight = 720;
@@ -68,6 +71,16 @@ private:
     juce::ComboBox tpModeBox;
     juce::Slider   sideDriveSlider, widthSlider, monoBassSlider, tpCeilingSlider;
     juce::Label    sideDriveLabel, widthLabel, monoBassLabel, tpCeilingLabel;
+
+    // Easy-Mode Quick-Start Role Pills & Mastering Ceiling Buttons
+    juce::TextButton easyProBtn    { "MODE: EASY" };
+    juce::TextButton pillMixBus    { "MIX BUS GLUE" };
+    juce::TextButton pillMaster    { "MASTER POLISH" };
+    juce::TextButton pillWarm      { "WARM VINTAGE" };
+    juce::TextButton pillLoFi      { "LO-FI TAPE" };
+    juce::TextButton ceilStreamBtn { "LIMITER" };
+    juce::TextButton ceilLoudBtn   { "SOFT CLIP" };
+    juce::TextButton ceilOffBtn    { "OFF" };
 
     // Mode Strip controls
     juce::ComboBox     formulaBox;

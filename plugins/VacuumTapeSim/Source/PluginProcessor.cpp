@@ -398,6 +398,7 @@ void VacuumTapeSimAudioProcessor::getStateInformation(juce::MemoryBlock& destDat
     state.setProperty("uiZoomPercent", uiZoomPercent, nullptr);
     state.setProperty("currentProgram", currentProgram, nullptr);
     state.setProperty("mixLocked", mixLocked, nullptr);
+    state.setProperty("uiEasyMode", uiEasyMode, nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     copyXmlToBinary(*xml, destData);
 }
@@ -414,6 +415,8 @@ void VacuumTapeSimAudioProcessor::setStateInformation(const void* data, int size
             currentProgram = juce::jlimit(0, getNumPrograms() - 1, static_cast<int>(tree.getProperty("currentProgram")));
         if (tree.hasProperty("mixLocked"))
             mixLocked = static_cast<bool>(tree.getProperty("mixLocked"));
+        if (tree.hasProperty("uiEasyMode"))
+            uiEasyMode = static_cast<bool>(tree.getProperty("uiEasyMode"));
         apvts.replaceState(tree);
         // Never restore temporary solo/monitor state across fresh session loads if desired?
         // Actually restoring monitorMode or resetting solo is fine since offline bounce always guards it!

@@ -47,6 +47,9 @@ public:
     bool isMixLocked() const noexcept { return mixLocked; }
     void setMixLocked(bool locked) noexcept { mixLocked = locked; }
 
+    bool isEasyMode() const noexcept { return uiEasyMode; }
+    void setEasyMode(bool easy) noexcept { uiEasyMode = easy; }
+
     juce::AudioProcessorValueTreeState apvts;
     vts::StereoTapeEngine tapeEngine;
 
@@ -59,6 +62,7 @@ private:
     juce::ValueTree slotStates[2];
     int uiZoomPercent = 100;
     bool mixLocked = false;
+    bool uiEasyMode = true;
     int lastReportedLatency = -1;
 
     // Cached atomic parameter pointers (zero string lookup on RT audio thread)
