@@ -1,25 +1,36 @@
 cmake_minimum_required(VERSION 3.22)
 
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment target" FORCE)
+    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")
+endif()
+
 project(Kindnes VERSION 0.0.5 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(APPLE)
-    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")
     set(PLUGIN_FORMATS VST3 AU Standalone)
 else()
     set(PLUGIN_FORMATS VST3 Standalone)
 endif()
 
-# --- Dependencies: JUCE ---
-include(FetchContent)
-FetchContent_Declare(
-    juce
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG        7.0.12
-)
-FetchContent_MakeAvailable(juce)
+# --- Dependencies: JUCE 8 ---
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../JUCE")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../JUCE" JUCE)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/JUCE" JUCE)
+else()
+    include(FetchContent)
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG        8.0.4
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(JUCE)
+endif()
 
 # --- Plugin Definition ---
 juce_add_plugin(Kindnes
